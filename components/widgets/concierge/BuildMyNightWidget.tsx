@@ -17,7 +17,8 @@ import {
     Sparkles,
     Users,
     Wine,
-    Zap
+    Zap,
+    X
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -209,9 +210,24 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [addedToCart, setAddedToCart] = React.useState(false);
+    const [checkoutOpen, setCheckoutOpen] = React.useState(false);
     const [ageConfirmed, setAgeConfirmed] = React.useState(false);
     const [preferencesLoaded, setPreferencesLoaded] = React.useState(false);
     const { addBundleToCart } = useCart();
+
+    React.useEffect(() => {
+        if (!checkoutOpen) return;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setCheckoutOpen(false);
+        };
+        window.addEventListener('keydown', closeOnEscape);
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            window.removeEventListener('keydown', closeOnEscape);
+        };
+    }, [checkoutOpen]);
 
     React.useEffect(() => {
         try {
@@ -528,6 +544,7 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
     };
 
     return (
+        <>
         <section className={cn(
             'w-full bg-[#faf9f6] px-4 py-6 text-slate-900 sm:px-7',
             compact ? 'min-h-full' : 'min-h-[calc(100dvh-5rem)] py-8 sm:py-12'
@@ -828,9 +845,15 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
                         {loading && <p className="mt-3 text-sm text-slate-600" role="status">Finding available picks for your night…</p>}
                         {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error}</p>}
                         {addedToCart && (
-                            <Link href="/cart" className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 underline underline-offset-4">
-                                Your plan is in the bag. Review cart <ArrowRight size={15} aria-hidden="true" />
-                            </Link>
+                            <div className="mt-3 flex flex-wrap items-center gap-3">
+                                <span className="text-sm font-semibold text-emerald-800">Your plan is in the bag.</span>
+                                <Link href="/cart" className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-800 underline underline-offset-4">
+                                    Review cart <ArrowRight size={15} aria-hidden="true" />
+                                </Link>
+                                <Button type="button" onClick={() => setCheckoutOpen(true)} className="h-10 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white transition hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2">
+                                    Checkout here <ArrowRight size={15} aria-hidden="true" />
+                                </Button>
+                            </div>
                         )}
                     </Card>
 
@@ -871,5 +894,22 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
                 </div>
             </div>
         </section>
+        {checkoutOpen && (
+            <div className="fixed inset-0 z-[3000] flex flex-col bg-slate-950/70 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="concierge-checkout-title">
+                <div className="mx-auto flex h-full w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                    <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 sm:px-6">
+                        <div>
+                            <h2 id="concierge-checkout-title" className="text-sm font-bold text-slate-900 sm:text-base">Checkout your night</h2>
+                            <p className="text-xs text-slate-500">Your selected plan is ready in your cart.</p>
+                        </div>
+                        <button type="button" onClick={() => setCheckoutOpen(false)} aria-label="Close checkout and return to your plan" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600">
+                            <X size={20} aria-hidden="true" />
+                        </button>
+                    </header>
+                    <iframe title="Online Bar checkout" src="/checkout" className="min-h-0 w-full flex-1 border-0 bg-white" />
+                </div>
+            </div>
+        )}
+        </>
     );
 }

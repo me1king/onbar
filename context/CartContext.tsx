@@ -143,6 +143,7 @@ const CartContext = createContext<CartContextProps | undefined>(undefined);
 
 export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartHydrated, setCartHydrated] = useState(false);
   const [compareList, setCompareList] = useState<Product[]>([]);
 
   useEffect(() => {
@@ -156,11 +157,13 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         setCart([]);
       }
     }
+    setCartHydrated(true);
   }, []);
 
   useEffect(() => {
+    if (!cartHydrated) return;
     localStorage.setItem("cart", JSON.stringify(cart));
-  }, [cart]);
+  }, [cart, cartHydrated]);
 
   const addToCart = async (item: CartItem): Promise<AddToCartResult> => {
     const hasAvailabilitySnapshot = item.stock !== undefined || item.variant_stock !== undefined;

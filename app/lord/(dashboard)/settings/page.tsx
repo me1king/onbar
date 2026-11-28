@@ -419,6 +419,7 @@ export default function AdminSettingsPage() {
                 finalValue = updatedHomepageLocal;
                 setHomepage(updatedHomepageLocal as typeof homepage);
                 setHeroFile(null);
+                setHeroPreview(typeof updatedHomepageLocal.hero_image_url === 'string' ? updatedHomepageLocal.hero_image_url || null : null);
             }
 
             await saveSettings([{ key, value: finalValue, is_published: publish }]);
@@ -518,6 +519,7 @@ export default function AdminSettingsPage() {
             setLogoFile(null);
             setFaviconFile(null);
             setHeroFile(null);
+            setHeroPreview(typeof updatedHomepageLocal.hero_image_url === 'string' ? updatedHomepageLocal.hero_image_url || null : null);
 
             setMessage({ type: 'success', text: "All changes synchronized to the live bar menu." });
         } catch (err: unknown) {
@@ -828,31 +830,57 @@ export default function AdminSettingsPage() {
                                     </div>
 
                                     <div className="space-y-2">
-                                        <label className="text-[10px] font-black uppercase text-muted-foreground ml-1">Hero Visual Payload (Image)</label>
+                                        <label className="text-[10px] font-black uppercase text-muted-foreground ml-1">Homepage Hero Photo</label>
                                         <input
                                             type="file"
                                             ref={heroInputRef}
                                             className="hidden"
                                             accept="image/*"
-                                            onChange={(e) => {
-                                                const file = e.target.files?.[0];
+                                            onChange={(event) => {
+                                                const file = event.target.files?.[0];
                                                 if (file) {
+                                                    if (heroPreview?.startsWith('blob:')) URL.revokeObjectURL(heroPreview);
                                                     setHeroFile(file);
                                                     setHeroPreview(URL.createObjectURL(file));
                                                 }
+                                                event.target.value = '';
                                             }}
                                         />
-                                        <div
+                                        <button
+                                            type="button"
                                             onClick={() => heroInputRef.current?.click()}
-                                            className="w-full h-64 rounded-[2.5rem] border-2 border-dashed border-border bg-secondary flex flex-col items-center justify-center gap-4 cursor-pointer hover:border-primary/30 transition-all overflow-hidden group"
+                                            aria-label={heroPreview ? 'Replace homepage hero photo' : 'Select homepage hero photo'}
+                                            className="relative flex h-64 w-full flex-col items-center justify-center gap-4 overflow-hidden rounded-[2.5rem] border-2 border-dashed border-border bg-secondary transition-all hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                         >
                                             {heroPreview ? (
-                                                <Image src={heroPreview} fill alt="Hero Preview" className="h-full w-full object-cover" />
+                                                <>
+                                                    <Image src={heroPreview} fill alt="Homepage hero photo preview" className="object-cover" />
+                                                    <span className="absolute inset-x-4 bottom-4 rounded-xl bg-slate-950/75 px-4 py-2 text-xs font-bold text-white">Click to replace photo</span>
+                                                </>
                                             ) : (
                                                 <>
-                                                    <ImageIcon className="h-10 w-10 text-muted-foreground group-hover:text-primary transition-colors" />
-                                                    <p className="text-[10px] font-black uppercase text-muted-foreground">Select Bar Backdrop</p>
+                                                    <ImageIcon className="h-10 w-10 text-muted-foreground transition-colors" />
+                                                    <span className="text-sm font-bold text-foreground">Choose a homepage hero photo</span>
+                                                    <span className="text-xs text-muted-foreground">Select an image from your device</span>
                                                 </>
+                                            )}
+                                        </button>
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            <p className="text-xs text-muted-foreground">This photo appears in the homepage hero. Save Homepage to publish it.</p>
+                                            {heroPreview && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    onClick={() => {
+                                                        if (heroPreview.startsWith('blob:')) URL.revokeObjectURL(heroPreview);
+                                                        setHeroFile(null);
+                                                        setHeroPreview(null);
+                                                        setHomepage({ ...homepage, hero_image_url: '' });
+                                                    }}
+                                                    className="rounded-xl"
+                                                >
+                                                    Remove photo
+                                                </Button>
                                             )}
                                         </div>
                                     </div>
