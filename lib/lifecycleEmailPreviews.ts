@@ -19,6 +19,19 @@ export type LifecycleEmailPreviewId = typeof LIFECYCLE_EMAIL_PREVIEWS[number]['i
 export const WAITLIST_LAUNCH_SUBJECT = 'You’re in. Online Bar is open 🎉';
 export const WAITLIST_LAUNCH_MESSAGE = 'It’s finally here. Thank you for waiting. Online Bar is open, and you’re one of the first to order. Drinks, snacks and street food, delivered to your door.';
 export const WAITLIST_LAUNCH_GIFT_MESSAGE = 'Your first paid order comes with a mystery gift, included at no extra charge. The gift is a surprise—we’re keeping it under wraps for now.';
+export const WAITLIST_CHANNELS_UPDATE_CAMPAIGN_NAME = 'One-time waitlist communication channels update';
+export const WAITLIST_CHANNELS_UPDATE_SUBJECT = 'A quick update from Online Bar';
+
+export function renderWaitlistChannelsUpdateEmail(input: {
+  firstName: string;
+  unsubscribeUrl: string;
+}) {
+  const firstName = escapeHtml(input.firstName || 'there');
+  const unsubscribeUrl = escapeHtml(input.unsubscribeUrl);
+  const text = `Hi ${input.firstName || 'there'},\n\nWe want you to know we’re still here, and we’re working to make it easier to hear from us. Email is available now while we work on adding WhatsApp and SMS updates.\n\nThis is a one-time service update about your Online Bar waitlist sign-up. It does not sign you up for promotional emails. We’ll only send promotional email if you choose to opt in.\n\nIf you don’t want email updates from us, you can unsubscribe here: ${input.unsubscribeUrl}\n\nThank you for your patience,\nOnline Bar · Nairobi, Kenya`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${WAITLIST_CHANNELS_UPDATE_SUBJECT}</title></head><body style="margin:0;background:#eef0f4;font-family:Arial,Helvetica,sans-serif;color:#141a2b"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef0f4;padding:24px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border:1px solid #e5e7eb;border-radius:18px;overflow:hidden"><tr><td style="background:#0b1020;padding:18px 26px;color:#fff;font:bold 15px Arial,sans-serif;letter-spacing:2px">ONLINE <span style="color:#f59e0b">BAR</span></td></tr><tr><td style="padding:30px 28px"><p style="margin:0;color:#d97706;font:bold 11px Arial,sans-serif;letter-spacing:2px">A NOTE FOR OUR WAITLIST</p><h1 style="margin:12px 0;color:#111827;font:bold 28px/1.2 Arial,sans-serif">We’re still here, ${firstName}.</h1><p style="color:#344054;font:16px/1.65 Arial,sans-serif">We want you to know we’re working to make it easier to hear from us. Email is available now while we work on adding WhatsApp and SMS updates.</p><p style="color:#344054;font:16px/1.65 Arial,sans-serif">This is a one-time service update about your Online Bar waitlist sign-up. It does not sign you up for promotional emails. We’ll only send promotional email if you choose to opt in.</p><p style="color:#344054;font:16px/1.65 Arial,sans-serif">If you don’t want email updates from us, you can <a href="${unsubscribeUrl}" style="color:#9a5c00">unsubscribe here</a>.</p><p style="margin:26px 0 0;color:#344054;font:15px/1.6 Arial,sans-serif">Thank you for your patience,<br><strong>Online Bar · Nairobi, Kenya</strong></p></td></tr><tr><td style="background:#f3f4f6;padding:18px 28px;color:#667085;font:12px/1.65 Arial,sans-serif">18+ only for alcohol products. Please drink responsibly.</td></tr></table></td></tr></table></body></html>`;
+  return { subject: WAITLIST_CHANNELS_UPDATE_SUBJECT, text, html };
+}
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({

@@ -82,6 +82,127 @@ function maskPhone(phone: string): string {
   return digits.length >= 4 ? `****${digits.slice(-4)}` : '';
 }
 
+const POPUP_EVENT_BY_STATUS: Record<CustomerNotificationStatus, string> = {
+  Pending: 'ORDER_CREATED',
+  Confirmed: 'ORDER_CONFIRMED',
+  'Payment Failed': 'PAYMENT_FAILED',
+  Paid: 'ORDER_PAID',
+  Dispatched: 'ORDER_DISPATCHED',
+  'Picked Up': 'ORDER_PICKED_UP',
+  'Out for Delivery': 'ORDER_OUT_FOR_DELIVERY',
+  Delivered: 'ORDER_DELIVERED'
+};
+
+const POPUP_DEFAULTS: Record<CustomerNotificationStatus, { title: string; message: string }> = {
+  Pending: { title: 'Order received', message: 'We received order #{{order_id}}. Payment may still be pending.' },
+  Confirmed: { title: 'Order confirmed', message: 'Your order #{{order_id}} is confirmed.' },
+  'Payment Failed': { title: 'Payment needs attention', message: 'Payment for order #{{order_id}} was not confirmed.' },
+  Paid: { title: 'Payment received', message: 'Payment for order #{{order_id}} is confirmed. We are preparing your order.' },
+  Dispatched: { title: 'Order dispatched', message: 'Your order #{{order_id}} is on its way.' },
+  'Picked Up': { title: 'Order picked up', message: 'Your order #{{order_id}} has been picked up.' },
+  'Out for Delivery': { title: 'Out for delivery', message: 'Your order #{{order_id}} is on its way to you.' },
+  Delivered: { title: 'Order delivered', message: 'Your order #{{order_id}} has been delivered. Enjoy!' }
+};
+
+function hydratePopupTemplate(template: string, context: Record<string, string | number>) {
+  return template.replace(/{{(.*?)}}/g, (match, key: string) => {
+    const value = context[key.trim()];
+    return value === undefined ? match : String(value);
+  });
+}
+
+async function dispatchOrderPopup(
+  database: NonNullable<ReturnType<typeof createServerSupabaseClient>>,
+  order: {
+    id: number;
+    user_id: string | null;
+    customer_name: string | null;
+    total_price: number | string;
+    payment_method: string | null;
+    notification_in_app_opt_in: boolean | null;
+  },
+  status: CustomerNotificationStatus
+) {
+  if (!order.user_id || order.notification_in_app_opt_in === false) return 'skipped';
+
+  const eventType = POPUP_EVENT_BY_STATUS[status];
+  const { data: activeTemplates, error: templateError } = await database
+    .from('notification_templates')
+    .select('id, title, message, icon, style, duration, cta_url, is_active')
+    .eq('event_type', eventType)
+    .eq('is_active', true)
+    .order('priority', { ascending: false })
+    .limit(1);
+  if (templateError) throw templateError;
+
+  const template = activeTemplates?.[0];
+  if (!template) {
+    const { data: inactiveTemplate, error: inactiveError } = await database
+      .from('notification_templates')
+      .select('id')
+      .eq('event_type', eventType)
+      .limit(1)
+      .maybeSingle();
+    if (inactiveError) throw inactiveError;
+    if (inactiveTemplate) return 'disabled';
+  }
+
+  const context = {
+    order_id: order.id,
+    customer_name: order.customer_name || 'there',
+    total: `KES ${Number(order.total_price).toLocaleString('en-KE')}`,
+    payment_method: order.payment_method || ''
+  };
+  const payload = {
+    notification_status: status,
+    ...context,
+    title: template ? hydratePopupTemplate(template.title, context) : POPUP_DEFAULTS[status].title,
+    message: template ? hydratePopupTemplate(template.message, context) : hydratePopupTemplate(POPUP_DEFAULTS[status].message, context),
+    icon: template?.icon || 'Bell',
+    style: template?.style || (status === 'Payment Failed' ? 'warning' : 'success'),
+    duration: Number(template?.duration) || 7,
+    action_url: template?.cta_url
+      ? hydratePopupTemplate(template.cta_url, context)
+      : `/track?id=${encodeURIComponent(String(order.id))}`
+  };
+
+  const { data: existing, error: existingError } = await database
+    .from('notifications_log')
+    .select('id')
+    .eq('user_id', order.user_id)
+    .eq('order_id', order.id)
+    .contains('payload', { notification_status: status })
+    .limit(1)
+    .maybeSingle();
+  if (existingError) throw existingError;
+  if (existing) return 'already_sent';
+
+  const { data: logEntry, error: logError } = await database
+    .from('notifications_log')
+    .insert({
+      user_id: order.user_id,
+      order_id: order.id,
+      template_id: template?.id || null,
+      payload
+    })
+    .select('id')
+    .single();
+  if (logError) throw logError;
+
+  const { error: inboxError } = await database.from('user_notifications').insert({
+    user_id: order.user_id,
+    title: payload.title,
+    message: payload.message,
+    icon: payload.icon,
+    style: payload.style,
+    action_url: payload.action_url
+  });
+  if (inboxError) {
+    console.error('[CustomerNotification] Popup was queued but could not be added to the customer inbox:', logEntry.id, inboxError);
+  }
+  return 'sent';
+}
+
 async function sendEmail(
   to: string,
   subject: string,
@@ -263,7 +384,7 @@ export async function POST(request: Request) {
 
   const { data: order, error: orderError } = await database
     .from('orders')
-    .select('id, user_id, customer_email, customer_name, customer_phone, status, total_price, delivery_cost, payment_method, rider_name, rider_phone, delivery_eta_minutes, notification_sms_opt_in, notification_whatsapp_opt_in, created_at')
+    .select('id, user_id, customer_email, customer_name, customer_phone, status, total_price, delivery_cost, payment_method, rider_name, rider_phone, delivery_eta_minutes, notification_in_app_opt_in, notification_sms_opt_in, notification_whatsapp_opt_in, created_at')
     .eq('id', orderId)
     .maybeSingle();
   if (orderError) {
@@ -272,6 +393,14 @@ export async function POST(request: Request) {
   }
   if (!order || order.status !== status) {
     return NextResponse.json({ error: 'The order does not currently have that status.' }, { status: 409 });
+  }
+
+  let popupStatus = 'skipped';
+  try {
+    popupStatus = await dispatchOrderPopup(database, order, status);
+  } catch (popupError) {
+    console.error('[CustomerNotification] Could not dispatch the in-app order popup:', popupError);
+    popupStatus = 'failed';
   }
 
   let paymentReceipt = '';
@@ -517,6 +646,6 @@ export async function POST(request: Request) {
     }
   }
 
-  const failed = results.some(result => result.status === 'failed');
-  return NextResponse.json({ ok: !failed, results }, { status: failed ? 502 : 200 });
+  const failed = results.some(result => result.status === 'failed') || popupStatus === 'failed';
+  return NextResponse.json({ ok: !failed, popup: popupStatus, results }, { status: failed ? 502 : 200 });
 }

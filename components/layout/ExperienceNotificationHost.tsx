@@ -7,8 +7,8 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 
 interface NotificationLog {
     id: string;
-    template_id: string;
-    payload: Record<string, string | number>;
+    template_id: string | null;
+    payload: Record<string, unknown>;
 }
 
 export default function ExperienceNotificationHost() {
@@ -22,50 +22,120 @@ export default function ExperienceNotificationHost() {
         let channel: RealtimeChannel | null = null;
         let activeUserId: string | null = null;
         const handledNotifications = new Set<string>();
+        const processingNotifications = new Set<string>();
 
-        function hydrateTemplate(text: string, context: Record<string, string | number | undefined>): string {
+        function hydrateTemplate(text: string, context: Record<string, unknown>): string {
             return text.replace(/{{(.*?)}}/g, (match, key) => {
                 const value = context[key.trim()];
-                return value !== undefined ? String(value) : match;
+                return typeof value === 'string' || typeof value === 'number' ? String(value) : match;
             });
         }
 
-        async function showNotification(notification: NotificationLog) {
-            if (!isMounted || !supabase || handledNotifications.has(notification.id)) return;
-            handledNotifications.add(notification.id);
-
+        function rememberNotification(id: string, userId: string) {
+            handledNotifications.add(id);
             try {
-                const { data: template, error } = await supabase
-                    .from('notification_templates')
-                    .select('*')
-                    .eq('id', notification.template_id)
-                    .maybeSingle();
-                if (error) throw error;
-                if (!template) {
-                    console.warn('[ExperienceHost] Notification template is missing or inactive:', notification.template_id);
-                    return;
+                const key = `ob_seen_notifications:${userId}`;
+                const saved = sessionStorage.getItem(key);
+                const ids = saved ? JSON.parse(saved) as unknown : [];
+                const seen = Array.isArray(ids) ? ids.filter((value): value is string => typeof value === 'string') : [];
+                sessionStorage.setItem(key, JSON.stringify([...new Set([...seen, id])].slice(-100)));
+            } catch (error) {
+                console.warn('[ExperienceHost] Could not persist notification history for this session:', error);
+            }
+        }
+
+        async function showNotification(notification: NotificationLog, userId: string) {
+            if (!isMounted || !supabase || handledNotifications.has(notification.id)
+                || processingNotifications.has(notification.id)) return;
+            processingNotifications.add(notification.id);
+            try {
+                const payload = notification.payload || {};
+                let title = typeof payload.title === 'string' ? payload.title : '';
+                let message = typeof payload.message === 'string' ? payload.message : '';
+                let icon = typeof payload.icon === 'string' ? payload.icon : 'Bell';
+                let style = typeof payload.style === 'string' ? payload.style : 'info';
+                let actionUrl = typeof payload.action_url === 'string' ? payload.action_url : undefined;
+                let duration = typeof payload.duration === 'number' ? payload.duration : 7;
+
+                if (notification.template_id) {
+                    const { data: template, error } = await supabase
+                        .from('notification_templates')
+                        .select('title, message, icon, style, cta_url, duration')
+                        .eq('id', notification.template_id)
+                        .maybeSingle();
+                    if (error) throw error;
+                    if (!template) {
+                        console.warn('[ExperienceHost] Notification template is missing:', notification.template_id);
+                        return;
+                    }
+                    title = hydrateTemplate(template.title, payload);
+                    message = hydrateTemplate(template.message, payload);
+                    icon = template.icon;
+                    style = template.style;
+                    actionUrl = template.cta_url ? hydrateTemplate(template.cta_url, payload) : undefined;
+                    duration = Number(template.duration) || 7;
                 }
 
-                const payload = notification.payload || {};
+                if (!title || !message) {
+                    console.warn('[ExperienceHost] Skipping notification without a title or message:', notification.id);
+                    return;
+                }
+                if (!isMounted || activeUserId !== userId) return;
+                rememberNotification(notification.id, userId);
                 const toast: ToastProps = {
                     id: notification.id,
-                    title: hydrateTemplate(template.title, payload),
-                    message: hydrateTemplate(template.message, payload),
-                    icon: template.icon,
-                    style: template.style,
-                    actionUrl: template.cta_url ? hydrateTemplate(template.cta_url, payload) : undefined,
-                    duration: template.duration,
+                    title,
+                    message,
+                    icon,
+                    style,
+                    actionUrl,
+                    duration,
                     onClose: removeToast
                 };
                 setToasts(current => [toast, ...current].slice(0, 3));
-            } catch (err) {
-                console.error('[ExperienceHost] Payload processing failed:', err);
+            } catch (error) {
+                console.error('[ExperienceHost] Could not display notification:', error);
+            } finally {
+                processingNotifications.delete(notification.id);
+            }
+        }
+
+        async function loadRecentNotifications(userId: string) {
+            if (!supabase || !isMounted) return;
+            const key = `ob_seen_notifications:${userId}`;
+            try {
+                const saved = sessionStorage.getItem(key);
+                const ids = saved ? JSON.parse(saved) as unknown : [];
+                if (Array.isArray(ids)) {
+                    ids.forEach(id => {
+                        if (typeof id === 'string') handledNotifications.add(id);
+                    });
+                }
+            } catch (error) {
+                console.warn('[ExperienceHost] Could not restore notification history for this session:', error);
+            }
+
+            const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+            const { data, error } = await supabase
+                .from('notifications_log')
+                .select('id, template_id, payload')
+                .eq('user_id', userId)
+                .gte('created_at', cutoff)
+                .order('created_at', { ascending: false })
+                .limit(10);
+            if (error) {
+                console.error('[ExperienceHost] Unable to load recent notifications:', error);
+                return;
+            }
+            for (const notification of (data || []).reverse()) {
+                void showNotification(notification as NotificationLog, userId);
             }
         }
 
         async function connectToUser(userId: string | null) {
             if (!supabase || !isMounted || activeUserId === userId) return;
             activeUserId = userId;
+            setToasts([]);
             if (channel) {
                 await supabase.removeChannel(channel);
                 channel = null;
@@ -83,12 +153,14 @@ export default function ExperienceNotificationHost() {
                         filter: `user_id=eq.${userId}`
                     },
                     (change) => {
-                        void showNotification(change.new as NotificationLog);
+                        void showNotification(change.new as NotificationLog, userId);
                     }
                 )
                 .subscribe((status, error) => {
                     if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                         console.error('[ExperienceHost] Realtime subscription failed:', error);
+                    } else if (status === 'SUBSCRIBED') {
+                        void loadRecentNotifications(userId);
                     }
                 });
         }

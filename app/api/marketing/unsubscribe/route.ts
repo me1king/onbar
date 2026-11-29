@@ -46,8 +46,7 @@ export async function POST(request: Request) {
             unsubscribed_at: new Date().toISOString(),
             updated_at: new Date().toISOString()
         })
-        .eq('email', email)
-        .eq('email_updates_consent', true);
+        .eq('email', email);
     if (waitlistError) {
         console.error('[NewsletterUnsubscribe] Could not update waitlist email preference:', waitlistError);
         return NextResponse.json({ error: 'Could not update this email preference. Please try again.' }, { status: 500 });

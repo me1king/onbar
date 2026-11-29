@@ -6,6 +6,8 @@ import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
 import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsurfMail.server';
 import {
     renderWaitlistLaunchEmail,
+    renderWaitlistChannelsUpdateEmail,
+    WAITLIST_CHANNELS_UPDATE_CAMPAIGN_NAME,
     WAITLIST_LAUNCH_GIFT_MESSAGE,
     WAITLIST_LAUNCH_MESSAGE,
     WAITLIST_LAUNCH_SUBJECT
@@ -24,6 +26,194 @@ function getAdminDatabase() {
     if (!url || !serviceKey) return null;
     return createClient(url, serviceKey, {
         auth: { autoRefreshToken: false, persistSession: false }
+    });
+}
+
+type AdminDatabase = NonNullable<ReturnType<typeof getAdminDatabase>>;
+const WAITLIST_CHANNELS_UPDATE_CAMPAIGN_ID = 'c3f1e4b7-6d82-4a90-9c31-28d754ac10e6';
+
+async function sendWaitlistChannelsUpdate(database: AdminDatabase, sentBy: string) {
+    const { data: existingCampaign, error: existingCampaignError } = await database
+        .from('message_campaigns')
+        .select('id, status')
+        .eq('name', WAITLIST_CHANNELS_UPDATE_CAMPAIGN_NAME)
+        .limit(1)
+        .maybeSingle();
+    if (existingCampaignError) throw existingCampaignError;
+    if (existingCampaign) {
+        return NextResponse.json({
+            error: 'The one-time waitlist channel update has already been attempted. Check the campaign delivery report before trying anything else.',
+            campaignId: existingCampaign.id,
+            campaignStatus: existingCampaign.status
+        }, { status: 409 });
+    }
+
+    const { error: auditCheckError } = await database
+        .from('message_campaign_deliveries')
+        .select('id', { head: true, count: 'exact' })
+        .limit(0);
+    if (auditCheckError) {
+        console.error('[AdminBroadcast] Waitlist channel update audit table is unavailable:', auditCheckError);
+        return NextResponse.json({
+            error: 'Apply supabase/CRM_CONSENT_MESSAGING_MIGRATION.sql before sending so every delivery is audited.'
+        }, { status: 503 });
+    }
+
+    const allMembers: Array<{ email: string; full_name: string | null; status: string; unsubscribed_at: string | null }> = [];
+    for (let offset = 0; ; offset += 500) {
+        const { data, error } = await database
+            .from('market_waitlist')
+            .select('email, full_name, status, unsubscribed_at')
+            .not('email', 'is', null)
+            .order('id')
+            .range(offset, offset + 499);
+        if (error) throw error;
+        allMembers.push(...(data || []));
+        if (!data || data.length < 500) break;
+    }
+
+    const blockedEmails = new Set(
+        allMembers
+            .filter(member => member.status === 'UNSUBSCRIBED' || member.unsubscribed_at)
+            .map(member => member.email.trim().toLowerCase())
+    );
+    const recipients = new Map<string, { email: string; fullName: string | null }>();
+    for (const member of allMembers) {
+        const email = member.email.trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || blockedEmails.has(email)) continue;
+        if (!recipients.has(email)) recipients.set(email, { email, fullName: member.full_name });
+    }
+    const orderedRecipients = [...recipients.values()].sort((left, right) => left.email.localeCompare(right.email));
+    if (!orderedRecipients.length) {
+        return NextResponse.json({ error: 'No active waitlist email addresses are eligible for this update.' }, { status: 409 });
+    }
+
+    const suppressedEmails = new Set<string>();
+    for (let offset = 0; offset < orderedRecipients.length; offset += 500) {
+        const batch = orderedRecipients.slice(offset, offset + 500).map(recipient => recipient.email);
+        const { data, error } = await database.from('email_suppressions')
+            .select('email')
+            .in('email', batch);
+        if (error) {
+            console.error('[AdminBroadcast] Could not verify waitlist email suppressions:', error);
+            return NextResponse.json({
+                error: 'Could not verify bounces and complaints. Install EMAIL_COMMAND_CENTER_MIGRATION.sql before sending.'
+            }, { status: 503 });
+        }
+        for (const item of data || []) suppressedEmails.add(item.email.trim().toLowerCase());
+    }
+    const eligibleRecipients = orderedRecipients.filter(recipient => !suppressedEmails.has(recipient.email));
+    if (!eligibleRecipients.length) {
+        return NextResponse.json({ error: 'Every active waitlist address is suppressed after a bounce or complaint.' }, { status: 409 });
+    }
+
+    const emailConfig = getTransactionalEmailConfig();
+    if (!emailConfig.configured || !emailConfig.from) {
+        return NextResponse.json({
+            error: 'Email delivery requires a configured, verified sender on the server.'
+        }, { status: 503 });
+    }
+
+    const { data: campaign, error: campaignError } = await database
+        .from('message_campaigns')
+        .insert({
+            id: WAITLIST_CHANNELS_UPDATE_CAMPAIGN_ID,
+            name: WAITLIST_CHANNELS_UPDATE_CAMPAIGN_NAME,
+            status: 'Sending',
+            sent_count: 0,
+            failed_count: 0,
+            open_count: 0,
+            attributed_revenue: 0,
+            channel: 'email',
+            message: 'One-time service update: email is available while WhatsApp and SMS updates are being developed. This does not opt anyone into marketing emails.',
+            sent_by: sentBy
+        })
+        .select('id')
+        .single();
+    if (campaignError?.code === '23505') {
+        return NextResponse.json({ error: 'The one-time waitlist channel update has already been attempted. Check the campaign delivery report.' }, { status: 409 });
+    }
+    if (campaignError) throw campaignError;
+
+    const origin = getPublicBaseUrl();
+    let delivered = 0;
+    let failed = 0;
+    let deliveryAuditError: string | null = null;
+    for (let offset = 0; offset < eligibleRecipients.length; offset += 50) {
+        const batch = eligibleRecipients.slice(offset, offset + 50);
+        const results = await Promise.all(batch.map(async (recipient, index) => {
+            const unsubscribeUrl = `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(recipient.email))}`;
+            const firstName = recipient.fullName?.trim().split(/\s+/)[0] || 'there';
+            const email = renderWaitlistChannelsUpdateEmail({ firstName, unsubscribeUrl });
+            try {
+                const result = await sendTransactionalEmail({
+                    from: emailConfig.from,
+                    to: recipient.email,
+                    subject: email.subject,
+                    text: email.text,
+                    html: email.html,
+                    idempotencyKey: `waitlist-channels-${campaign.id}-${offset + index}`
+                });
+                return { error: null, messageId: result.messageId };
+            } catch (error) {
+                return {
+                    error: error instanceof Error ? error.message : 'Email provider rejected the message.',
+                    messageId: null
+                };
+            }
+        }));
+        delivered += results.filter(result => !result.error).length;
+        failed += results.filter(result => Boolean(result.error)).length;
+        const deliveryRows = batch.map((recipient, index) => ({
+            campaign_id: campaign.id,
+            recipient_email: recipient.email,
+            status: results[index].error ? 'failed' : 'sent',
+            error_message: results[index].error
+        }));
+        const { error: deliveryError } = await database.from('message_campaign_deliveries').insert(deliveryRows);
+        if (deliveryError) {
+            deliveryAuditError = deliveryError.message;
+            console.error('[AdminBroadcast] Waitlist update email audit failed:', deliveryError);
+            break;
+        }
+        await Promise.all(deliveryRows.flatMap((row, index) =>
+            results[index].messageId
+                ? [database.from('message_campaign_deliveries')
+                    .update({ provider_message_id: results[index].messageId })
+                    .eq('campaign_id', campaign.id)
+                    .eq('recipient_email', row.recipient_email)
+                    .then(({ error }) => {
+                        if (error) console.error('[AdminBroadcast] Waitlist update sent but provider message ID could not be saved:', error);
+                    })]
+                : []
+        ));
+    }
+
+    if (deliveryAuditError && delivered + failed < eligibleRecipients.length) {
+        failed += eligibleRecipients.length - delivered - failed;
+    }
+    const campaignStatus = failed === 0 && !deliveryAuditError ? 'Sent' : delivered > 0 ? 'Partial' : 'Failed';
+    const { error: updateError } = await database.from('message_campaigns')
+        .update({ status: campaignStatus, sent_count: delivered, failed_count: failed, sent_at: new Date().toISOString() })
+        .eq('id', campaign.id);
+    if (updateError) {
+        console.error('[AdminBroadcast] Could not save waitlist update campaign summary:', updateError);
+        return NextResponse.json({ error: 'Emails were attempted, but the campaign summary could not be saved.', delivered, campaignId: campaign.id }, { status: 502 });
+    }
+    if (failed || deliveryAuditError) {
+        return NextResponse.json({
+            error: `Waitlist update only partially completed: ${delivered} sent, ${failed} failed${deliveryAuditError ? '; delivery audit failed' : ''}.`,
+            delivered,
+            failed,
+            suppressed: suppressedEmails.size,
+            campaignId: campaign.id
+        }, { status: 502 });
+    }
+    return NextResponse.json({
+        success: true,
+        count: delivered,
+        suppressed: suppressedEmails.size,
+        campaignId: campaign.id
     });
 }
 
@@ -102,23 +292,32 @@ export async function POST(request: Request) {
         const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
         const message = typeof body.message === 'string' ? body.message.trim() : '';
         const audience = typeof body.audience === 'string' ? body.audience : 'all';
-        const emailAudience = body.emailAudience === 'waitlist' ? 'waitlist' : 'newsletter';
-        const campaignTemplate = body.campaignTemplate === 'waitlist_launch' ? 'waitlist_launch' : null;
+        const emailAudience = body.emailAudience === 'waitlist_all'
+            ? 'waitlist_all'
+            : body.emailAudience === 'waitlist' ? 'waitlist' : 'newsletter';
+        const campaignTemplate = body.campaignTemplate === 'waitlist_launch'
+            ? 'waitlist_launch'
+            : body.campaignTemplate === 'waitlist_channels_update' ? 'waitlist_channels_update' : null;
+        const isChannelsUpdate = campaignTemplate === 'waitlist_channels_update';
 
         if (
             typeof channel !== 'string'
             || !['email', 'whatsapp', 'in_app'].includes(channel)
-            || !message
-            || message.length > 5000
+            || (!isChannelsUpdate && (!message || message.length > 5000))
             || subject.length > 200
         ) {
             return NextResponse.json({ error: "Choose a delivery channel and enter a message under 5,000 characters." }, { status: 400 });
         }
-        if (body.campaignTemplate !== undefined && body.campaignTemplate !== 'waitlist_launch') {
+        if (body.campaignTemplate !== undefined && !['waitlist_launch', 'waitlist_channels_update'].includes(String(body.campaignTemplate))) {
             return NextResponse.json({ error: 'Choose a supported email campaign template.' }, { status: 400 });
         }
         if (campaignTemplate && (channel !== 'email' || emailAudience !== 'waitlist')) {
-            return NextResponse.json({ error: 'The launch email can only be sent to the consented waitlist by email.' }, { status: 400 });
+            if (!isChannelsUpdate || channel !== 'email' || emailAudience !== 'waitlist_all') {
+                return NextResponse.json({ error: 'Choose the correct waitlist audience and email channel for this campaign.' }, { status: 400 });
+            }
+        }
+        if (isChannelsUpdate && (channel !== 'email' || emailAudience !== 'waitlist_all')) {
+            return NextResponse.json({ error: 'The one-time channels update can only be sent to active waitlist members by email.' }, { status: 400 });
         }
         if (
             audience !== 'all'
@@ -133,6 +332,14 @@ export async function POST(request: Request) {
 
         if (channel === 'whatsapp') {
             return NextResponse.json({ error: "WhatsApp delivery is not configured. Choose In-App or Email instead." }, { status: 501 });
+        }
+
+        if (isChannelsUpdate) {
+            const adminDatabase = getAdminDatabase();
+            if (!adminDatabase) {
+                return NextResponse.json({ error: 'Waitlist email database access is not configured.' }, { status: 503 });
+            }
+            return await sendWaitlistChannelsUpdate(adminDatabase, session.email || 'owner');
         }
 
         if (channel === 'in_app') {

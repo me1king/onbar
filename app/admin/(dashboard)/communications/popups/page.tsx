@@ -115,7 +115,7 @@ export default function PopupManager() {
                     <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter leading-none">Popup Manager</h1>
                     <p className="text-muted-foreground text-sm font-medium mt-1">Configure and live-preview high-fidelity transactional alerts.</p>
                 </div>
-                <Button onClick={() => setEditing({ id: '', name: '', event_type: 'CUSTOM', title: 'New Alert', message: '', icon: 'Bell', style: 'info', duration: 7, priority: 'NORMAL', is_active: true } as Template)} className="rounded-xl h-12 px-8 bg-primary text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 hover:scale-105 active:scale-95 transition-all">
+                <Button onClick={() => setEditing({ id: '', name: '', event_type: 'ORDER_PAID', title: 'New Alert', message: '', icon: 'Bell', style: 'info', duration: 7, priority: 'NORMAL', is_active: true } as Template)} className="rounded-xl h-12 px-8 bg-primary text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 hover:scale-105 active:scale-95 transition-all">
                     <Plus className="h-4 w-4 mr-2" /> Design New Template
                 </Button>
             </header>
@@ -196,6 +196,25 @@ export default function PopupManager() {
                                 <div className="space-y-2">
                                     <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Template Name</label>
                                     <Input value={editing.name} onChange={e => setEditing({...editing, name: e.target.value})} className="h-12 rounded-xl bg-slate-50 border-slate-100 font-bold" />
+                                </div>
+                                <div className="space-y-2">
+                                    <label htmlFor="popup-event-type" className="text-[9px] font-black uppercase text-slate-400 ml-1">Show popup when</label>
+                                    <select
+                                        id="popup-event-type"
+                                        value={editing.event_type}
+                                        onChange={e => setEditing({ ...editing, event_type: e.target.value })}
+                                        className="h-12 w-full rounded-xl border border-slate-100 bg-slate-50 px-4 text-sm font-bold text-foreground"
+                                    >
+                                        <option value="ORDER_CREATED">Order placed / payment pending</option>
+                                        <option value="ORDER_CONFIRMED">Cash-on-delivery order confirmed</option>
+                                        <option value="ORDER_PAID">Payment received</option>
+                                        <option value="PAYMENT_FAILED">Payment failed</option>
+                                        <option value="ORDER_DISPATCHED">Order dispatched</option>
+                                        <option value="ORDER_PICKED_UP">Order picked up</option>
+                                        <option value="ORDER_OUT_FOR_DELIVERY">Out for delivery</option>
+                                        <option value="ORDER_DELIVERED">Order delivered</option>
+                                    </select>
+                                    <p className="text-[10px] leading-relaxed text-slate-500">The popup is sent to signed-in customers who enabled in-app order updates.</p>
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Alert Title</label>
