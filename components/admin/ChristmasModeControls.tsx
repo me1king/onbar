@@ -5,7 +5,8 @@ import { CalendarDays, Music2, Save, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { getSupportedAudioFormat } from '@/lib/audioFileValidation';
+import { getSupportedAudioFormat, hasValidAudioSignature } from '@/lib/audioFileValidation';
+import { supabase } from '@/lib/supabaseClient';
 import {
     CHRISTMAS_MOMENTS,
     CHRISTMAS_THEMES,
@@ -19,6 +20,20 @@ import {
 
 const GROUPS = ['Storefront', 'Shopping', 'Orders'] as const;
 const MAX_TRACK_BYTES = 20 * 1024 * 1024;
+
+async function readUploadResponse(response: Response) {
+    const text = await response.text();
+    try {
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed !== 'object' || parsed === null) throw new Error('Invalid upload response.');
+        return parsed as { path?: unknown; token?: unknown; url?: unknown; error?: unknown };
+    } catch {
+        if (response.status === 413 || /request entity too large/i.test(text)) {
+            throw new Error('The upload setup request was rejected as too large. Reload and retry; if it continues, check the server or proxy configuration.');
+        }
+        throw new Error(`The upload service returned an unexpected response (HTTP ${response.status}).`);
+    }
+}
 
 export default function ChristmasModeControls({
     value,
@@ -47,21 +62,43 @@ export default function ChristmasModeControls({
             setMusicUploadError('The music track must be 20 MB or smaller.');
             return;
         }
+        if (!supabase) {
+            setMusicUploadError('Media storage is not configured, so the track could not be uploaded.');
+            return;
+        }
         setUploadingMusic(true);
         setMusicUploadError('');
         try {
-            const formData = new FormData();
-            formData.append('file', file);
+            const signature = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+            if (!hasValidAudioSignature(audioFormat.contentType, signature)) {
+                throw new Error('The audio contents do not match the selected file type.');
+            }
             const response = await fetch('/api/admin/christmas-music', {
                 method: 'POST',
-                body: formData
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    fileName: file.name,
+                    fileType: file.type,
+                    fileSize: file.size,
+                    signature: Array.from(signature)
+                })
             });
-            const result = await response.json() as { url?: unknown; error?: unknown };
+            const result = await readUploadResponse(response);
             if (!response.ok) {
                 throw new Error(typeof result.error === 'string' ? result.error : 'The Christmas track could not be uploaded.');
             }
+            if (typeof result.path !== 'string' || typeof result.token !== 'string') {
+                throw new Error('Storage did not return secure upload details.');
+            }
             const musicUrl = result.url;
             if (typeof musicUrl !== 'string') throw new Error('Storage did not return a public music URL.');
+            const { error } = await supabase.storage.from('onlinebar-assets').uploadToSignedUrl(
+                result.path,
+                result.token,
+                file.slice(0, file.size, audioFormat.contentType),
+                { cacheControl: '3600' }
+            );
+            if (error) throw error;
             setDraft(current => ({
                 ...current,
                 musicUrl,
@@ -72,7 +109,9 @@ export default function ChristmasModeControls({
             const message = error instanceof Error ? error.message : 'The Christmas track could not be uploaded.';
             setMusicUploadError(/mime type .* (is )?not supported/i.test(message)
                 ? 'Supabase Storage is blocking audio uploads. Run supabase/CHRISTMAS_MUSIC_STORAGE_MIGRATION.sql in the Supabase SQL Editor, then retry.'
-                : message);
+                : /too large|payload/i.test(message)
+                    ? 'Supabase Storage rejected this track size. Check that the bucket allows audio files up to 20 MB.'
+                    : message);
         } finally {
             setUploadingMusic(false);
             if (musicFileRef.current) musicFileRef.current.value = '';
