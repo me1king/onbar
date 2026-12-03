@@ -1,18 +1,27 @@
 import { Button } from "@/components/ui/button";
 import { Shield, ShoppingBag } from "lucide-react";
 import Link from "next/link";
+import { useSettings } from "@/lib/useSettings";
+import { ElfIllustration } from "@/components/christmas/ChristmasAnimations";
+import { isChristmasMomentEnabled } from "@/lib/christmasMode";
 
 export default function EmptyCart() {
+  const { settings } = useSettings();
+  const showChristmasElf = isChristmasMomentEnabled(settings.christmas_mode, 'emptyCartElf');
   return (
     <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-32">
       <div className="max-w-2xl mx-auto text-center">
         <div className="mb-8">
-          <ShoppingBag className="h-24 w-24 text-muted-foreground mx-auto mb-4" />
+          {showChristmasElf
+            ? <ElfIllustration className="christmas-elf-shrug mx-auto mb-4 h-28 w-24" />
+            : <ShoppingBag className="h-24 w-24 text-muted-foreground mx-auto mb-4" />}
           <h1 className="text-3xl font-bold text-foreground mb-4">
             Your cart is empty
           </h1>
           <p className="text-muted-foreground text-lg">
-            Looks like you haven&apos;t added anything to your cart yet.
+            {showChristmasElf
+              ? "The elf's sack is empty. Let's fill this up."
+              : "Looks like you haven't added anything to your cart yet."}
           </p>
         </div>
 

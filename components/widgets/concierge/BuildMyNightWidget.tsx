@@ -32,6 +32,9 @@ import {
     DEFAULT_BUILD_MY_NIGHT_CONFIG,
     normalizeBuildMyNightConfig
 } from '@/lib/buildMyNightConfig';
+import { useSettings } from '@/lib/useSettings';
+import { ChristmasConciergeThinking } from '@/components/christmas/ChristmasAnimations';
+import { isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 const PREFERENCES_KEY = 'build_my_night_preferences';
 const STEPS = ['Occasion', 'Guests', 'Budget', 'Taste', 'Your night'] as const;
@@ -214,6 +217,7 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
     const [ageConfirmed, setAgeConfirmed] = React.useState(false);
     const [preferencesLoaded, setPreferencesLoaded] = React.useState(false);
     const { addBundleToCart } = useCart();
+    const { settings } = useSettings();
 
     React.useEffect(() => {
         if (!checkoutOpen) return;
@@ -842,7 +846,9 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
                                 </Button>
                             )}
                         </div>
-                        {loading && <p className="mt-3 text-sm text-slate-600" role="status">Finding available picks for your night…</p>}
+                        {loading && (isChristmasMomentEnabled(settings.christmas_mode, 'conciergeElf')
+                            ? <ChristmasConciergeThinking className="mt-3" />
+                            : <p className="mt-3 text-sm text-slate-600" role="status">Finding available picks for your night…</p>)}
                         {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error}</p>}
                         {addedToCart && (
                             <div className="mt-3 flex flex-wrap items-center gap-3">

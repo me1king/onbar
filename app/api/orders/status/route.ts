@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const orderId = Number(params.get('id'));
   const sessionId = params.get('sessionId')?.trim() || '';
+  const includeItems = params.get('includeItems') === 'true';
   if (!Number.isSafeInteger(orderId) || orderId <= 0 || sessionId.length > 160) {
     return NextResponse.json({ error: 'A valid order is required.' }, { status: 400 });
   }
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
 
   const { data: order, error } = await database
     .from('orders')
-    .select('id, customer_name, customer_phone, total_price, status, payment_method, checkout_request_id, delivery_area, created_at, note, user_id, session_id')
+    .select('id, customer_name, customer_phone, total_price, status, payment_method, checkout_request_id, delivery_area, created_at, note, gift_message, user_id, session_id')
     .eq('id', orderId)
     .maybeSingle();
   if (error) {
@@ -75,13 +76,16 @@ export async function GET(request: Request) {
     product_name_snapshot: string | null;
     is_mystery_gift: boolean;
   }> = [];
-  if (['Paid', 'Delivered', 'Completed'].includes(order.status)) {
+  if (includeItems || ['Paid', 'Delivered', 'Completed'].includes(order.status)) {
     const { data, error } = await database
       .from('order_items')
       .select('product_id, quantity, unit_price, size, product_name_snapshot, is_mystery_gift')
       .eq('order_id', orderId);
     if (error) {
       console.error('[OrderStatus] Could not load order items for receipt:', error);
+      if (includeItems) {
+        return NextResponse.json({ error: 'Order items could not be loaded.' }, { status: 503 });
+      }
     } else {
       orderItems = data || [];
     }
@@ -98,6 +102,9 @@ export async function GET(request: Request) {
       .in('id', productIds);
     if (productsError) {
       console.error('[OrderStatus] Could not load product names for receipt:', productsError);
+      if (includeItems && orderItems.some(item => !item.product_name_snapshot && !item.is_mystery_gift)) {
+        return NextResponse.json({ error: 'Order item names could not be loaded.' }, { status: 503 });
+      }
     } else {
       productNames = new Map((products || []).map((product) => [product.id, product.name]));
     }
@@ -116,6 +123,7 @@ export async function GET(request: Request) {
       delivery_area: order.delivery_area,
       created_at: order.created_at,
       note: order.note,
+      gift_message: order.gift_message,
       order_items: (orderItems || []).map((item) => ({
         product_id: item.product_id,
         product_name: item.product_name_snapshot

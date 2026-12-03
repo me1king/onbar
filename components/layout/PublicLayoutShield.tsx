@@ -14,9 +14,15 @@ import LocationOnboarding from './LocationOnboarding';
 import CustomerLiveLocationSharing from './CustomerLiveLocationSharing';
 import AgeVerification from './AgeVerification';
 import RiderDispatchSupport from '@/components/rider/RiderDispatchSupport';
+import ChristmasModeBanner from './ChristmasModeBanner';
+import {
+    ChristmasAdventCalendar,
+    ChristmasBasketToast,
+    ChristmasBasketTree
+} from '@/components/christmas/ChristmasAnimations';
+import { isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 // Lazy Load Non-Critical Components
-const LiveTicker = dynamic(() => import('./LiveTicker'), { ssr: false });
 const AbandonedCartBar = dynamic(() => import('./AbandonedCartBar'), { ssr: false });
 const SupportBubble = dynamic(() => import('./SupportBubble'), { ssr: false });
 const ExitIntentPopup = dynamic(() => import('./ExitIntentPopup'), { ssr: false });
@@ -190,13 +196,18 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     return (
         <>
             <CustomerAnnouncementHost />
+            {isChristmasMomentEnabled(settings.christmas_mode, 'banner') && <ChristmasModeBanner />}
+            {isChristmasMomentEnabled(settings.christmas_mode, 'basketToast') && <ChristmasBasketToast />}
+            {isChristmasMomentEnabled(settings.christmas_mode, 'basketTree') && <ChristmasBasketTree />}
+            {isChristmasMomentEnabled(settings.christmas_mode, 'adventCalendar') && (
+                <ChristmasAdventCalendar startsOn={settings.christmas_mode.startsOn} />
+            )}
             <LocationOnboarding suppressLauncher={suppressFloatingLaunchers} />
             <CustomerLiveLocationSharing suppressLauncher={suppressFloatingLaunchers} />
             <CookieConsentBanner />
             <LevelUpCelebration />
             <AgeVerification />
             <ThemeSynchronizer />
-            <LiveTicker />
             <AbandonedCartBar />
             <Suspense fallback={<div className="h-20 bg-white border-b border-slate-50" />}>
                 <Header initialSettings={settings} />

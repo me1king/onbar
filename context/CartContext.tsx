@@ -141,6 +141,13 @@ function normalizeRecoveredCart(items: unknown): CartItem[] | null {
 
 const CartContext = createContext<CartContextProps | undefined>(undefined);
 
+function announceChristmasCartAdd(name: string, count: number) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ob:christmas-basket', { detail: { name, count } }));
+    window.dispatchEvent(new CustomEvent('ob:christmas-basket-count', { detail: { count } }));
+  }
+}
+
 export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartHydrated, setCartHydrated] = useState(false);
@@ -163,6 +170,9 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (!cartHydrated) return;
     localStorage.setItem("cart", JSON.stringify(cart));
+    window.dispatchEvent(new CustomEvent('ob:christmas-basket-count', {
+      detail: { count: cart.reduce((total, item) => total + Math.max(0, item.quantity), 0) }
+    }));
   }, [cart, cartHydrated]);
 
   const addToCart = async (item: CartItem): Promise<AddToCartResult> => {
@@ -216,6 +226,9 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         quantity: qty
       }];
     });
+    const basketCount = cart.reduce((total, cartItem) => total + Math.max(0, cartItem.quantity), 0)
+      + requestedQuantity;
+    announceChristmasCartAdd(item.name, basketCount);
 
     // Analytics and the authoritative stock check stay off the click-to-cart path.
     const win = window as unknown as Window & { fbq?: (...args: unknown[]) => void };
@@ -265,6 +278,11 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const addBundleToCart = (items: CartItem[]) => {
+    if (items.length > 0) {
+      const currentCount = cart.reduce((total, cartItem) => total + Math.max(0, cartItem.quantity), 0);
+      const addedCount = items.reduce((total, item) => total + (Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0);
+      announceChristmasCartAdd(items.length === 1 ? items[0].name : `${items.length} items`, currentCount + addedCount);
+    }
     setCart((prevCart) => {
       let newCart = [...prevCart];
       items.forEach(item => {

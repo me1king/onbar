@@ -22,6 +22,8 @@ import { v4 as uuidv4 } from 'uuid';
 import ErrorBoundary from "@/components/layout/ErrorBoundary";
 import { DeliveryArea, findDeliveryZone, findDeliveryZones, parseDeliveryAreas, parseDeliveryPricing, resolveLegacyDeliveryQuote } from "@/lib/deliveryAreas";
 import DeliveryPushPreferences from "@/components/profile/DeliveryPushPreferences";
+import { ChristmasLoader } from "@/components/christmas/ChristmasAnimations";
+import { isChristmasMomentEnabled } from "@/lib/christmasMode";
 
 const LocationPicker = dynamic(() => import("@/components/profile/LocationPicker"), {
     ssr: false,
@@ -1692,8 +1694,9 @@ function CheckoutContent() {
               >
                 {isPlacingOrder ? (
                     <div className="flex items-center gap-3">
-                        <Loader2 className="h-5 w-5 animate-spin" />
-                        Finalizing...
+                        {isChristmasMomentEnabled(settings.christmas_mode, 'seasonalLoaders')
+                            ? <ChristmasLoader label="Finalizing…" />
+                            : <><Loader2 className="h-5 w-5 animate-spin" /> Finalizing...</>}
                     </div>
                 ) : placedOrderId !== null ? "Order Submitted" : paymentMethod === 'COD' ? "Confirm COD Order" : "Initiate Payment"}
               </Button>
@@ -1706,9 +1709,13 @@ function CheckoutContent() {
               )}
 
               {checkoutStatus.type === 'processing' && (
-                <p className="bg-primary/5 text-primary p-4 rounded-2xl text-[10px] font-black uppercase tracking-widest mt-4 text-center animate-pulse">
-                  ℹ️ {checkoutStatus.message}
-                </p>
+                isChristmasMomentEnabled(settings.christmas_mode, 'seasonalLoaders')
+                  ? <div className="bg-primary/5 text-primary p-4 rounded-2xl text-[10px] font-black uppercase tracking-widest mt-4 text-center">
+                      <ChristmasLoader label={checkoutStatus.message} />
+                    </div>
+                  : <p className="bg-primary/5 text-primary p-4 rounded-2xl text-[10px] font-black uppercase tracking-widest mt-4 text-center animate-pulse">
+                      ℹ️ {checkoutStatus.message}
+                    </p>
               )}
 
               {checkoutStatus.type === 'error' && !checkoutNeedsDeliveryLocation && (

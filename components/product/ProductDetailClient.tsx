@@ -40,6 +40,8 @@ import { Product } from '@/types/product';
 import { getStoredVariantPrices, getVariantPrice } from '@/lib/productPricing';
 import { isAllowed } from '@/lib/consentService';
 import { LOCAL_DELIVERY_ESTIMATE } from '@/lib/deliveryEstimate';
+import { isChristmasMomentEnabled } from '@/lib/christmasMode';
+import { ChristmasUnwrapOverlay } from '@/components/christmas/ChristmasAnimations';
 
 import ReviewSection from '@/components/product/ReviewSection';
 import BundleUpsell from './BundleUpsell';
@@ -431,6 +433,9 @@ export default function ProductDetailClient({
                         onClick={() => toggleLightbox(true)}
                         priority
                     />
+                    {isChristmasMomentEnabled(settings.christmas_mode, 'productUnwrap') && (
+                        <ChristmasUnwrapOverlay productKey={product.id} />
+                    )}
                 </div>
             )}
 

@@ -3,13 +3,8 @@
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Zap, ShieldCheck, Trophy, Sparkles, Wine } from "lucide-react";
 import Link from "next/link";
-import { useSettings } from "@/lib/useSettings";
-import CountdownTimer from "./CountdownTimer";
 
 export default function HomeHero() {
-  const { settings } = useSettings();
-  const promotions = settings.promotions;
-
   return (
     <section className="relative pt-12 pb-20 lg:pt-20 lg:pb-32 overflow-hidden bg-white text-left">
       {/* Background Decorative Elements */}
@@ -29,10 +24,6 @@ export default function HomeHero() {
               Premium <span className="text-primary italic">Vintages.</span><br />
               Chilled <span className="text-slate-400">Spirits.</span>
             </h1>
-
-            {Boolean(promotions?.is_active) && promotions?.flash_sale_end && (
-                <CountdownTimer targetDate={promotions.flash_sale_end as string} />
-            )}
 
             <p className="text-lg text-slate-500 font-medium max-w-lg leading-relaxed">
               Experience authentic wine and premium spirits curated for excellence. From premium champagne to chilled local brews, we power your celebrations.

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { supabase } from '@/lib/supabaseClient';
-import { DEFAULT_CATALOG_NAVIGATION, normalizeCatalogNavigation } from '@/lib/useSettings';
+import { DEFAULT_CATALOG_NAVIGATION, normalizeCatalogNavigation, notifyPublishedSettingsChanged } from '@/lib/useSettings';
 import { useAdmin } from '@/context/AdminContext';
 import { logAuditAction } from '@/lib/auditService';
 import {
@@ -52,6 +52,8 @@ import { isSpiritProductCategory, spiritCategoryPostgrestFilter } from '@/lib/pr
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
 import { setAnalyticsProvider } from '@/lib/analyticsProvider';
 import ConnectionDiagnostics from '@/components/admin/ConnectionDiagnostics';
+import ChristmasModeControls from '@/components/admin/ChristmasModeControls';
+import { DEFAULT_CHRISTMAS_MODE, normalizeChristmasMode } from '@/lib/christmasMode';
 import {
     BUILD_MY_NIGHT_OCCASIONS,
     DEFAULT_BUILD_MY_NIGHT_CONFIG,
@@ -93,7 +95,7 @@ const DEFAULTS = {
         categories: [{ id: 'wine', label: 'Vintages' }, { id: 'spirits', label: 'Premium Spirits' }, { id: 'snacks', label: 'Late Night Snacks' }, { id: 'beer', label: 'Chilled Beers' }, { id: 'mixers', label: 'Mixers' }, { id: 'extras', label: 'Extras' }],
         navigation: DEFAULT_CATALOG_NAVIGATION.map(item => ({ ...item }))
     },
-    promotions: { flash_sale_text: 'Happy Hour: 20% OFF Select Spirits!', discount_percent: 20, is_active: true, flash_sale_end: '' },
+    promotions: { flash_sale_text: '', discount_percent: 0, is_active: false, flash_sale_end: '' },
     theme_config: { ...DEFAULT_THEME_COLORS, custom_css: "" },
     seo_config: { title: "Online Bar | Premium Drinks", description: "Premium wine, spirits and snacks delivery in Nairobi.", keywords: "Wine delivery, Whiskey Nairobi, Late night snacks, Kenya Bar", og_image: "" },
     social_links: { instagram: "", tiktok: "", facebook: "", x: "", youtube: "", snapchat: "" },
@@ -161,6 +163,7 @@ export default function AdminSettingsPage() {
     const [contact, setContact] = useState(DEFAULTS.contact);
     const [branding, setBranding] = useState(DEFAULTS.branding);
     const [homepage, setHomepage] = useState(DEFAULTS.homepage);
+    const [christmasMode, setChristmasMode] = useState(DEFAULT_CHRISTMAS_MODE);
     const [homepageProducts, setHomepageProducts] = useState<HomepageProduct[]>([]);
     const [catalog, setCatalog] = useState(DEFAULTS.catalog);
     const [promotions, setPromotions] = useState(DEFAULTS.promotions);
@@ -251,6 +254,7 @@ export default function AdminSettingsPage() {
                         const val = item.value as typeof DEFAULTS.homepage;
                         if (val.hero_image_url) setHeroPreview(val.hero_image_url);
                     }
+                    if (item.key === 'christmas_mode') setChristmasMode(normalizeChristmasMode(item.value));
                     if (item.key === 'catalog') {
                         setCatalog({
                             ...DEFAULTS.catalog,
@@ -354,6 +358,9 @@ export default function AdminSettingsPage() {
         });
         const result = await response.json() as { error?: string };
         if (!response.ok) throw new Error(result.error || 'Settings could not be saved.');
+        if (settings.some(setting => setting.is_published !== false)) {
+            notifyPublishedSettingsChanged();
+        }
 
         const publishedTheme = settings.find(setting => setting.key === 'theme_config' && setting.is_published !== false);
         if (publishedTheme) {
@@ -423,6 +430,9 @@ export default function AdminSettingsPage() {
             }
 
             await saveSettings([{ key, value: finalValue, is_published: publish }]);
+            if (key === 'christmas_mode') {
+                setChristmasMode(normalizeChristmasMode(finalValue));
+            }
             if (key === 'ticketing_payment_config') {
                 setSavedTicketingPaymentProvider(ticketingPaymentProvider);
             }
@@ -708,6 +718,11 @@ export default function AdminSettingsPage() {
                     {/* HOMEPAGE TAB */}
                     {activeTab === 'homepage' && (
                         <div className="space-y-8 animate-in fade-in slide-in-from-left-4 duration-500 text-left">
+                            <ChristmasModeControls
+                                value={christmasMode}
+                                saving={savingKey === 'christmas_mode'}
+                                onSave={value => { void handleSave('christmas_mode', value, true); }}
+                            />
                             <Card className="rounded-[3rem] border border-border p-8 bg-card shadow-sm space-y-6 text-left">
                                 <div>
                                     <h2 className="text-xl font-black text-foreground uppercase">Homepage Sections</h2>

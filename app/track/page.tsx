@@ -14,6 +14,8 @@ import { useSettings } from '@/lib/useSettings';
 import { useCart } from '@/context/CartContext';
 import Image from 'next/image';
 import DeliveryCountdown from '@/components/tracking/DeliveryCountdown';
+import { ChristmasLoader, ChristmasOrderStage } from '@/components/christmas/ChristmasAnimations';
+import { isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 const CustomerDeliveryMap = dynamic(() => import('@/components/tracking/CustomerDeliveryMap'), {
   ssr: false,
@@ -277,7 +279,9 @@ function TrackingContent() {
                   className="h-16 rounded-2xl border-slate-200 bg-white px-5 text-base font-bold shadow-inner focus:border-primary focus:ring-primary"
                 />
                 <Button type="submit" disabled={loading || !orderId.trim() || !customerPhone.trim()} className="h-16 shrink-0 rounded-2xl bg-primary px-8 text-xs font-black uppercase tracking-widest text-white shadow-xl shadow-primary/20 transition-all hover:scale-[1.02] active:scale-95">
-                  {loading ? <Loader2 className="animate-spin" /> : 'Locate Order'}
+                  {loading
+                    ? isChristmasMomentEnabled(settings.christmas_mode, 'seasonalLoaders') ? <ChristmasLoader label="Locating order" /> : <Loader2 className="animate-spin" />
+                    : 'Locate Order'}
                 </Button>
               </div>
               <p className="text-xs font-medium text-slate-500">For your privacy, confirm both the order number and the phone number used at checkout.</p>
@@ -377,6 +381,8 @@ function TrackingContent() {
                     ))}
                   </div>
                 </div>
+
+                {isChristmasMomentEnabled(settings.christmas_mode, 'orderTracking') && <ChristmasOrderStage status={order.status} />}
 
                 <div className="grid grid-cols-1 gap-10 border-t border-slate-50 pt-8 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="space-y-1">

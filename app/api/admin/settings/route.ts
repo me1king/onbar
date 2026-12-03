@@ -5,6 +5,7 @@ import { sanitizeSettingsRows } from '@/lib/settingsSanitizer';
 import { validateBuildMyNightConfig } from '@/lib/buildMyNightConfig';
 import { getDarajaCredentials } from '@/lib/darajaPayments.server';
 import { assertPayHeroOrderPaymentConfiguration } from '@/lib/payheroOrders.server';
+import { isValidChristmasMode } from '@/lib/christmasMode';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,7 @@ const allowedSettings = new Set([
   'branding',
   'homepage',
   'promotions',
+  'christmas_mode',
   'theme_config',
   'seo_config',
   'social_links',
@@ -74,6 +76,10 @@ function isSettingUpdate(value: unknown): value is SettingUpdate {
     return update.value.analytics_provider === 'app'
       || update.value.analytics_provider === 'vercel'
       || update.value.analytics_provider === 'both';
+  }
+
+  if (update.key === 'christmas_mode') {
+    return isValidChristmasMode(update.value);
   }
 
   if (update.key === 'ai_config') {

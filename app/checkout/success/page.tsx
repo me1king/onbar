@@ -12,6 +12,12 @@ import { useSettings } from "@/lib/useSettings";
 import ReceiptPrintButton from "@/components/receipt/ReceiptPrintButton";
 import { generateReceiptPDF } from "@/lib/receiptService";
 import DeliveryCountdown from "@/components/tracking/DeliveryCountdown";
+import {
+    ChristmasCheersMoment,
+    ChristmasLoader,
+    ChristmasWorkshopAnimation
+} from "@/components/christmas/ChristmasAnimations";
+import { isChristmasMomentEnabled } from "@/lib/christmasMode";
 
 interface Order {
     id: number;
@@ -21,6 +27,7 @@ interface Order {
     status: string;
     created_at: string;
     note?: string | null;
+    gift_message?: string | null;
     user_id: string | null;
     session_id: string | null;
     payment_method: string | null;
@@ -62,6 +69,10 @@ function SuccessContent() {
     const [isCheckingPayment, setIsCheckingPayment] = useState(false);
     const [showArrivalAnimation, setShowArrivalAnimation] = useState(false);
     const { settings } = useSettings();
+    const showWorkshop = isChristmasMomentEnabled(settings.christmas_mode, 'checkoutWorkshop');
+    const showGiftTag = isChristmasMomentEnabled(settings.christmas_mode, 'giftTag');
+    const showCheers = isChristmasMomentEnabled(settings.christmas_mode, 'paymentCheers');
+    const showChristmasLoader = isChristmasMomentEnabled(settings.christmas_mode, 'seasonalLoaders');
 
     useEffect(() => {
         const timer = window.setTimeout(() => setShowArrivalAnimation(true), 250);
@@ -170,9 +181,12 @@ function SuccessContent() {
             const session = await getSessionWithTimeout(client);
             const sessionId = localStorage.getItem('ob_session_id');
             const params = new URLSearchParams({ id: orderId });
+            let includeOrderItems = showWorkshop;
             if (sessionId) params.set('sessionId', sessionId);
 
             const fetchStatus = async () => {
+                if (includeOrderItems) params.set('includeItems', 'true');
+                else params.delete('includeItems');
                 const response = await fetch(`/api/orders/status?${params.toString()}`, {
                     cache: 'no-store',
                     headers: session?.access_token
@@ -186,6 +200,7 @@ function SuccessContent() {
                 if (!active) return;
 
                 setOrder(result.order);
+                includeOrderItems = false;
                 setReceiptDetailsLoaded(true);
                 setStatusError('');
                 if (
@@ -238,7 +253,7 @@ function SuccessContent() {
             active = false;
             if (pollTimer) clearTimeout(pollTimer);
         };
-    }, [orderId]);
+    }, [orderId, showWorkshop]);
 
     const shareToWhatsApp = () => {
         if (!order) return;
@@ -272,7 +287,9 @@ function SuccessContent() {
     if (loading) {
         return (
             <div className="flex min-h-[60dvh] items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
+                {showChristmasLoader
+                    ? <ChristmasLoader label="Loading your order confirmation" className="text-sm font-semibold text-emerald-900" />
+                    : <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />}
             </div>
         );
     }
@@ -413,6 +430,12 @@ function SuccessContent() {
                     <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
                         Your order is saved, but we couldn’t save your optional offers signup. Please try the newsletter signup on our homepage later.
                     </p>
+                )}
+                {order && showWorkshop && !isPaymentFailed && (
+                    <ChristmasWorkshopAnimation order={order} giftTagEnabled={showGiftTag} />
+                )}
+                {order && showCheers && isPaymentReceived && (
+                    <ChristmasCheersMoment orderId={order.id} customerName={order.customer_name} />
                 )}
             </div>
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { DEFAULT_THEME_COLORS } from '@/lib/themeColors';
+import { DEFAULT_CHRISTMAS_MODE, normalizeChristmasMode, type ChristmasModeSettings } from '@/lib/christmasMode';
 const CONCIERGE_CATEGORIES = new Set(['wine', 'spirits', 'beer', 'snacks', 'mixers', 'extras']);
 
 function normalizeConciergeCategories(value: unknown, fallback: string[]) {
@@ -163,6 +164,7 @@ export interface StoreSettings {
         is_active: boolean;
         flash_sale_end: string;
     };
+    christmas_mode: ChristmasModeSettings;
 }
 
 export function normalizeShippingSettings(value: unknown): StoreSettings['shipping'] {
@@ -294,7 +296,8 @@ export const DEFAULT_SETTINGS: StoreSettings = {
         party_categories: ['spirits', 'snacks', 'mixers'],
         date_night_categories: ['wine', 'snacks', 'mixers'],
         recommendation_limit: 4
-    }
+    },
+    christmas_mode: DEFAULT_CHRISTMAS_MODE
 };
 
 type PublishedSettingsResponse = {
@@ -303,6 +306,15 @@ type PublishedSettingsResponse = {
 
 let publishedSettingsCache: { expiresAt: number; result: PublishedSettingsResponse } | null = null;
 let publishedSettingsRequest: Promise<PublishedSettingsResponse | null> | null = null;
+export const PUBLISHED_SETTINGS_UPDATED_EVENT = 'onlinebar:published-settings-updated';
+
+export function notifyPublishedSettingsChanged() {
+    publishedSettingsCache = null;
+    publishedSettingsRequest = null;
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(PUBLISHED_SETTINGS_UPDATED_EVENT));
+    }
+}
 
 function getPublishedSettings() {
     if (publishedSettingsCache && publishedSettingsCache.expiresAt > Date.now()) {
@@ -414,6 +426,9 @@ export function useSettings() {
                                 ...item.value
                             } as NonNullable<StoreSettings['promotions']>;
                         }
+                        if (item.key === 'christmas_mode') {
+                            newSettings.christmas_mode = normalizeChristmasMode(item.value);
+                        }
                     });
                     if (mounted) setSettings(newSettings);
                 }
@@ -425,7 +440,11 @@ export function useSettings() {
         }
 
         loadSettings();
-        return () => { mounted = false; };
+        window.addEventListener(PUBLISHED_SETTINGS_UPDATED_EVENT, loadSettings);
+        return () => {
+            mounted = false;
+            window.removeEventListener(PUBLISHED_SETTINGS_UPDATED_EVENT, loadSettings);
+        };
     }, []);
 
     return { settings, loading };

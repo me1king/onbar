@@ -20,6 +20,8 @@ import { getStartingPrice, getStoredVariantPrices } from '@/lib/productPricing';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
 import { isAllowed } from '@/lib/consentService';
 import { useSettings, type StoreSettings } from '@/lib/useSettings';
+import { ChristmasLoader } from '@/components/christmas/ChristmasAnimations';
+import { isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 type Product = CatalogProduct;
 
@@ -292,10 +294,12 @@ export default function ProductList({
   if (loading) {
     return (
       <div className="mx-auto max-w-screen-2xl space-y-8 px-4 py-10 sm:px-6" aria-busy="true">
-        <div role="status" className="flex items-center gap-3 text-xs font-bold uppercase tracking-[0.18em] text-slate-500">
-          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-amber-500" />
-          Loading the drinks menu
-        </div>
+        {isChristmasMomentEnabled(settings.christmas_mode, 'seasonalLoaders')
+          ? <ChristmasLoader label="Loading the drinks menu" className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500" />
+          : <div role="status" className="flex items-center gap-3 text-xs font-bold uppercase tracking-[0.18em] text-slate-500">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-amber-500" />
+              Loading the drinks menu
+            </div>}
         <div className="flex items-center gap-3 overflow-hidden border-y border-slate-100 py-5">
           <div className="h-3 w-16 shrink-0 animate-pulse rounded bg-slate-100" />
           {[72, 112, 90, 124, 76, 108, 88].map((width, index) => (
