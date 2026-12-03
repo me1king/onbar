@@ -5,7 +5,7 @@ import { CalendarDays, Music2, Save, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { supabase } from '@/lib/supabaseClient';
+import { getSupportedAudioFormat } from '@/lib/audioFileValidation';
 import {
     CHRISTMAS_MOMENTS,
     CHRISTMAS_THEMES,
@@ -18,12 +18,6 @@ import {
 } from '@/lib/christmasMode';
 
 const GROUPS = ['Storefront', 'Shopping', 'Orders'] as const;
-const CHRISTMAS_TRACK_TYPES: Record<string, string> = {
-    mp3: 'audio/mpeg',
-    m4a: 'audio/mp4',
-    ogg: 'audio/ogg',
-    wav: 'audio/wav'
-};
 const MAX_TRACK_BYTES = 20 * 1024 * 1024;
 
 export default function ChristmasModeControls({
@@ -44,9 +38,8 @@ export default function ChristmasModeControls({
 
     const uploadChristmasTrack = async (file?: File) => {
         if (!file) return;
-        const extension = file.name.split('.').pop()?.toLowerCase() || '';
-        const contentType = CHRISTMAS_TRACK_TYPES[extension];
-        if (!contentType) {
+        const audioFormat = getSupportedAudioFormat(file.type, file.name);
+        if (!audioFormat) {
             setMusicUploadError('Choose an MP3, M4A, OGG, or WAV audio file.');
             return;
         }
@@ -54,27 +47,24 @@ export default function ChristmasModeControls({
             setMusicUploadError('The music track must be 20 MB or smaller.');
             return;
         }
-        if (!supabase) {
-            setMusicUploadError('Media storage is not configured, so the track could not be uploaded.');
-            return;
-        }
-
         setUploadingMusic(true);
         setMusicUploadError('');
         try {
-            const path = 'christmas-music/storefront-track';
-            const { error } = await supabase.storage.from('onlinebar-assets').upload(path, file, {
-                cacheControl: '3600',
-                contentType,
-                upsert: true
+            const formData = new FormData();
+            formData.append('file', file);
+            const response = await fetch('/api/admin/christmas-music', {
+                method: 'POST',
+                body: formData
             });
-            if (error) throw error;
-
-            const { data } = supabase.storage.from('onlinebar-assets').getPublicUrl(path);
-            if (!data.publicUrl) throw new Error('Storage did not return a public music URL.');
+            const result = await response.json() as { url?: unknown; error?: unknown };
+            if (!response.ok) {
+                throw new Error(typeof result.error === 'string' ? result.error : 'The Christmas track could not be uploaded.');
+            }
+            const musicUrl = result.url;
+            if (typeof musicUrl !== 'string') throw new Error('Storage did not return a public music URL.');
             setDraft(current => ({
                 ...current,
-                musicUrl: `${data.publicUrl}?v=${Date.now()}`,
+                musicUrl,
                 musicEnabled: true
             }));
         } catch (error) {

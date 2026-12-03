@@ -21,7 +21,8 @@ import {
   CheckSquare,
   Square,
   Gift,
-  Trash2
+  Trash2,
+  Clock3
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -70,6 +71,31 @@ interface OrderRecord {
   gift_occasion?: string | null;
 }
 
+type DashboardActionOrder = Pick<OrderRecord,
+  'id' | 'created_at' | 'status' | 'customer_name' | 'customer_phone' | 'total_price' | 'payment_method' | 'rider_name' | 'rider_phone'>;
+
+interface NotificationFailure {
+  id: number;
+  order_id: number;
+  notification_status: string;
+  channel: string;
+  error_message: string | null;
+  updated_at: string;
+  current_order_status: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+}
+
+interface OrderDashboardSummary {
+  date: string;
+  orders: number;
+  revenue: number;
+  failedNotifications: number | null;
+  actionOrders: DashboardActionOrder[];
+  notificationFailures: NotificationFailure[];
+  notificationWarning: string | null;
+}
+
 interface ManualOrderForm {
   customer_name: string;
   customer_phone: string;
@@ -96,6 +122,17 @@ function getAdminStatusActions(status: MachineStatus) {
   return getAvailableActions(status).filter(nextStatus => !serverManagedStatuses.has(nextStatus));
 }
 
+function formatElapsedTime(milliseconds: number) {
+  if (!Number.isFinite(milliseconds)) return 'time unavailable';
+  const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const time = [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
+  return days > 0 ? `${days}d ${time}` : time;
+}
+
 const initialManualOrder: ManualOrderForm = {
   customer_name: '',
   customer_phone: '',
@@ -110,6 +147,7 @@ const initialManualOrder: ManualOrderForm = {
 export default function AdminOrdersPage() {
   const { role, email, permissions } = useAdmin();
   const [orders, setOrders] = React.useState<OrderRecord[]>([]);
+  const [dashboardSummary, setDashboardSummary] = React.useState<OrderDashboardSummary | null>(null);
   const [products, setProducts] = React.useState<{ id: number; name: string; price: number; cost_price: number; stock: number; variant_stock: Record<string, number>; status: string }[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [statusMessage, setStatusMessage] = React.useState<{
@@ -126,11 +164,16 @@ export default function AdminOrdersPage() {
   const [editingGiftOrderId, setEditingGiftOrderId] = React.useState<number | null>(null);
   const [giftMessageDraft, setGiftMessageDraft] = React.useState('');
   const [isSavingGiftMessage, setIsSavingGiftMessage] = React.useState(false);
+  const [retryingFailureId, setRetryingFailureId] = React.useState<number | null>(null);
+  const [clockNow, setClockNow] = React.useState<number | null>(null);
   const recentRequestInFlight = React.useRef(false);
+  const summaryRequestInFlight = React.useRef(false);
 
   const canManageOrders = role === 'staff' || role === 'admin' || role === 'owner' || permissions.can_manage_orders;
   const canDeleteOrders = role === 'admin' || role === 'owner' || permissions.can_delete_items;
   const canSeeMoney = role === 'staff' || role === 'admin' || role === 'owner';
+  const canRetryNotifications = ['admin', 'owner', 'super_admin'].includes(role)
+    || permissions.can_manage_communications === true;
 
   const productOptions = React.useMemo(() => {
     return products.map((product) => ({
@@ -172,6 +215,38 @@ export default function AdminOrdersPage() {
     }
   }, []);
 
+  const loadDashboardSummary = React.useCallback(async () => {
+    if (summaryRequestInFlight.current) return;
+    summaryRequestInFlight.current = true;
+    try {
+      const response = await fetch('/api/admin/orders?summary=1', { cache: 'no-store' });
+      const result = await response.json() as {
+        dailySummary?: Omit<OrderDashboardSummary, 'actionOrders' | 'notificationFailures' | 'notificationWarning'>;
+        actionOrders?: DashboardActionOrder[];
+        notificationFailures?: NotificationFailure[];
+        notificationWarning?: string | null;
+        error?: string;
+      };
+      if (!response.ok || !result.dailySummary || !result.actionOrders || !result.notificationFailures) {
+        throw new Error(result.error || 'Order action summary could not be loaded.');
+      }
+      setDashboardSummary({
+        ...result.dailySummary,
+        actionOrders: result.actionOrders,
+        notificationFailures: result.notificationFailures,
+        notificationWarning: result.notificationWarning || null
+      });
+    } catch (error) {
+      console.error('[AdminOrders] Could not load dashboard action summary:', error);
+      setStatusMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Order action summary could not be loaded.'
+      });
+    } finally {
+      summaryRequestInFlight.current = false;
+    }
+  }, []);
+
   const filteredOrders = React.useMemo(() => {
       return orders.filter(o =>
           (o.customer_name || '').toLowerCase().includes((searchQuery || '').toLowerCase()) ||
@@ -182,9 +257,17 @@ export default function AdminOrdersPage() {
 
   React.useEffect(() => {
     void loadOrders(true, true);
+    void loadDashboardSummary();
+    setClockNow(Date.now());
     const timer = window.setInterval(() => { void loadOrders(true); }, 3000);
-    return () => window.clearInterval(timer);
-  }, [loadOrders]);
+    const summaryTimer = window.setInterval(() => { void loadDashboardSummary(); }, 15000);
+    const clockTimer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(summaryTimer);
+      window.clearInterval(clockTimer);
+    };
+  }, [loadOrders, loadDashboardSummary]);
 
   const summary = React.useMemo(() => {
     const totalRevenue = orders
@@ -199,6 +282,84 @@ export default function AdminOrdersPage() {
       delivered,
     };
   }, [orders]);
+  const needsActionItems = React.useMemo(() => {
+    const now = clockNow ?? Date.now();
+    const items: Array<
+      | { kind: 'order'; key: string; since: string; order: DashboardActionOrder; reason: string; dispatchReady: boolean }
+      | { kind: 'notification'; key: string; since: string; failure: NotificationFailure }
+    > = [];
+    for (const order of dashboardSummary?.actionOrders || []) {
+      const age = now - new Date(order.created_at).getTime();
+      const dispatchReady = ['Paid', 'Confirmed'].includes(order.status) && !order.rider_phone;
+      const stalledBeforeDispatch = !order.rider_phone && age >= 15 * 60 * 1000;
+      const stalledDelivery = Boolean(order.rider_phone)
+        && ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status)
+        && age >= 60 * 60 * 1000;
+      if (!dispatchReady && !stalledBeforeDispatch && !stalledDelivery) continue;
+
+      const reason = dispatchReady
+        ? 'Check supplier readiness and assign an eligible rider on the dispatch board.'
+        : stalledDelivery
+          ? 'Delivery has been active for over an hour. Check in with the rider and customer.'
+          : order.status === 'Payment Pending' || order.status === 'Pending'
+            ? 'Payment is still pending. Confirm payment before sending this order to dispatch.'
+            : 'No rider is assigned yet. Review supplier acceptance, stock, and dispatch readiness.';
+      items.push({
+        kind: 'order',
+        key: `order-${order.id}`,
+        since: order.created_at,
+        order,
+        reason,
+        dispatchReady
+      });
+    }
+    for (const failure of dashboardSummary?.notificationFailures || []) {
+      if (failure.current_order_status !== failure.notification_status) continue;
+      items.push({
+        kind: 'notification',
+        key: `notification-${failure.id}`,
+        since: failure.updated_at,
+        failure
+      });
+    }
+    return items.sort((left, right) => new Date(left.since).getTime() - new Date(right.since).getTime());
+  }, [clockNow, dashboardSummary]);
+
+  const retryCustomerNotification = async (failure: NotificationFailure) => {
+    setRetryingFailureId(failure.id);
+    setStatusMessage({ type: 'idle', text: '' });
+    try {
+      const response = await fetch('/api/admin/notify-customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: failure.order_id,
+          status: failure.notification_status,
+          retryChannel: failure.channel
+        })
+      });
+      const result = await response.json() as {
+        error?: string;
+        results?: Array<{ channel: string; status: string; error?: string }>;
+      };
+      if (!response.ok) {
+        throw new Error(result.error || result.results?.find(item => item.status === 'failed')?.error || 'Notification retry failed.');
+      }
+      const delivery = result.results?.find(item => item.channel === failure.channel);
+      if (delivery?.status !== 'sent') {
+        throw new Error(delivery?.error || `No ${failure.channel} notification was sent. Check the channel settings and customer preferences.`);
+      }
+      setStatusMessage({ type: 'success', text: `${failure.channel} notification for order #${failure.order_id} was sent.` });
+      await loadDashboardSummary();
+    } catch (error) {
+      setStatusMessage({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Notification retry failed.'
+      });
+    } finally {
+      setRetryingFailureId(null);
+    }
+  };
   const availableBulkStatuses = React.useMemo(() => {
     const selected = orders.filter(order => selectedOrders.includes(order.id));
     if (!selected.length) return [];
@@ -547,7 +708,7 @@ export default function AdminOrdersPage() {
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 text-left">
         <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm flex items-center gap-6 text-left group hover:shadow-xl transition-all">
           <div className="h-12 w-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
             <DollarSign className="h-6 w-6" />
@@ -577,7 +738,145 @@ export default function AdminOrdersPage() {
             <h3 className="text-2xl font-black text-foreground uppercase tracking-tighter">{summary.delivered}</h3>
           </div>
         </div>
+        <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm flex items-center gap-6 text-left group hover:shadow-xl transition-all">
+          <div className="h-12 w-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
+            <Package className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">Today&apos;s Orders</p>
+            <h3 className="text-2xl font-black text-foreground uppercase tracking-tighter">{dashboardSummary?.orders ?? '—'}</h3>
+          </div>
+        </div>
+        <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm flex items-center gap-6 text-left group hover:shadow-xl transition-all">
+          <div className="h-12 w-12 rounded-2xl bg-primary/5 flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
+            <DollarSign className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">Today&apos;s Booked Revenue</p>
+            <h3 className="text-2xl font-black text-foreground uppercase tracking-tighter">
+              {canSeeMoney ? (dashboardSummary ? formatPrice(dashboardSummary.revenue) : '—') : 'HIDDEN'}
+            </h3>
+          </div>
+        </div>
+        <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-sm flex items-center gap-6 text-left group hover:shadow-xl transition-all">
+          <div className="h-12 w-12 rounded-2xl bg-rose-50 flex items-center justify-center text-rose-700 group-hover:scale-110 transition-transform">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <div>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">Failed Notifications Today</p>
+            <h3 className="text-2xl font-black text-foreground uppercase tracking-tighter">
+              {dashboardSummary?.failedNotifications ?? '—'}
+            </h3>
+          </div>
+        </div>
       </div>
+
+      <section className="rounded-[2rem] border border-slate-100 bg-white p-6 shadow-sm sm:p-8">
+        <div className="flex flex-col gap-3 border-b border-slate-100 pb-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-xl font-black uppercase tracking-tight text-foreground">
+              <ShieldAlert className="h-5 w-5 text-rose-600" />
+              Needs action now
+              <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs text-rose-800">{needsActionItems.length}</span>
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Oldest unresolved orders and failed customer notifications first. Paid and confirmed orders open the supplier-readiness and rider assignment board.
+            </p>
+          </div>
+          {dashboardSummary && (
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              Today&apos;s totals use East Africa Time · updates every 15 seconds
+            </p>
+          )}
+        </div>
+
+        {dashboardSummary?.notificationWarning && (
+          <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            {dashboardSummary.notificationWarning}
+          </p>
+        )}
+
+        {!dashboardSummary ? (
+          <p className="py-8 text-center text-sm text-slate-500">Loading live order actions...</p>
+        ) : needsActionItems.length === 0 ? (
+          <p className="py-8 text-center text-sm font-medium text-slate-500">No stuck orders or failed customer notifications need attention.</p>
+        ) : (
+          <div className="mt-4 divide-y divide-slate-100">
+            {needsActionItems.map(item => (
+              <article key={item.key} className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  {item.kind === 'order' ? (
+                    <>
+                      <p className="font-black text-foreground">
+                        Order #{item.order.id} · {item.order.customer_name || 'Customer'}
+                        <span className="ml-2 rounded-md bg-slate-100 px-2 py-1 text-[9px] uppercase tracking-wide text-slate-600">{item.order.status}</span>
+                      </p>
+                      <p className="mt-1 text-xs text-slate-600">{item.reason}</p>
+                      {item.order.rider_name && <p className="mt-1 text-xs text-slate-500">Assigned rider: {item.order.rider_name}</p>}
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-black text-foreground">
+                        Order #{item.failure.order_id} · {item.failure.customer_name || 'Customer'}
+                        <span className="ml-2 rounded-md bg-rose-50 px-2 py-1 text-[9px] uppercase tracking-wide text-rose-800">
+                          {item.failure.channel} failed
+                        </span>
+                      </p>
+                      <p className="mt-1 break-words text-xs font-medium text-rose-800">
+                        {item.failure.error_message || 'The provider reported a failure without a reason.'}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        Notification status: {item.failure.notification_status}
+                        {item.failure.current_order_status && item.failure.current_order_status !== item.failure.notification_status
+                          ? ` · Order has advanced to ${item.failure.current_order_status}`
+                          : ''}
+                      </p>
+                    </>
+                  )}
+                  <p className="mt-2 inline-flex items-center gap-1.5 font-mono text-[11px] font-bold tabular-nums text-slate-500">
+                    <Clock3 className="h-3.5 w-3.5" />
+                    Waiting {clockNow === null ? '—' : formatElapsedTime(clockNow - new Date(item.since).getTime())}
+                  </p>
+                </div>
+                {item.kind === 'order' ? (
+                  <Link
+                    href={item.dispatchReady
+                      ? `/admin/dispatch?orderId=${item.order.id}#assignment-queue`
+                      : item.order.rider_phone
+                        ? '/admin/dispatch'
+                        : `#order-row-${item.order.id}`}
+                    className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-4 py-2 text-[10px] font-black uppercase tracking-wide text-white transition hover:bg-primary/90"
+                  >
+                    {item.dispatchReady ? 'Supplier + rider review' : item.order.rider_phone ? 'Open dispatch' : 'Review order'}
+                  </Link>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      !canRetryNotifications
+                      || retryingFailureId === item.failure.id
+                      || item.failure.current_order_status !== item.failure.notification_status
+                    }
+                    onClick={() => void retryCustomerNotification(item.failure)}
+                    className="min-h-10 shrink-0 rounded-xl border-primary/30 px-4 text-[10px] font-black uppercase tracking-wide text-primary"
+                    title={
+                      !canRetryNotifications
+                        ? 'Communications permission is required to retry notifications.'
+                        : item.failure.current_order_status !== item.failure.notification_status
+                          ? 'The order has advanced; this old notification cannot be resent.'
+                          : 'Retry this failed notification channel.'
+                    }
+                  >
+                    <RefreshCcw className={`mr-2 h-3.5 w-3.5 ${retryingFailureId === item.failure.id ? 'animate-spin' : ''}`} />
+                    {retryingFailureId === item.failure.id ? 'Retrying...' : 'Retry'}
+                  </Button>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 text-left">
         <div className="lg:col-span-1 space-y-6">
@@ -744,7 +1043,7 @@ export default function AdminOrdersPage() {
                             const isSelected = selectedOrders.includes(order.id);
 
                             return (
-                            <tr key={order.id} className={cn(
+                            <tr id={`order-row-${order.id}`} key={order.id} className={cn(
                                 "bg-white border border-slate-100 transition-all group text-left relative hover:shadow-lg hover:border-primary/20",
                                 isSelected && "bg-primary/5 border-primary/20"
                             )}>

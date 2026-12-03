@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getAdminSession, isSameOriginRequest } from '@/lib/adminAccess.server';
 import { InvalidImageUploadError, normalizeImageToAvif } from '@/lib/imageStorage.server';
+import { getSupportedAudioFormat, hasValidAudioSignature } from '@/lib/audioFileValidation';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,16 +14,6 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const AGE_GROUPS = new Set(['18_20', '21_24', '25_34', '35_44', '45_plus']);
 const MUSIC_GENRES = new Set(['reggae', 'genge', 'gengetone', 'soul', 'rnb', 'classic', 'love_romance', 'afrobeats', 'hip_hop', 'pop', 'other']);
 const allowedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
-const audioExtensions: Record<string, string> = {
-  'audio/mpeg': 'mp3',
-  'audio/mp3': 'mp3',
-  'audio/x-mpeg': 'mp3',
-  'audio/wav': 'wav',
-  'audio/x-wav': 'wav',
-  'audio/ogg': 'ogg',
-  'audio/mp4': 'm4a',
-  'audio/x-m4a': 'm4a'
-};
 const contentFields = 'id,eyebrow,headline,intro,benefit_one,benefit_two,benefit_three,hero_image_url,hero_image_path,hero_image_alt,age_group_tracks,genre_tracks,campaign_settings,launch_at,tokens_per_referral,updated_at';
 const legacyContentFields = 'id,eyebrow,headline,intro,benefit_one,benefit_two,benefit_three,hero_image_url,hero_image_path,hero_image_alt,age_group_tracks,campaign_settings,launch_at,tokens_per_referral,updated_at';
 const rewardFields = 'id,name,description,image_url,image_path,token_cost,is_active,sort_order,created_at,updated_at';
@@ -104,16 +95,6 @@ function validImageSignature(type: string, bytes: Uint8Array) {
   if (type === 'image/webp') return String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF'
     && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
   if (type === 'image/avif') return String.fromCharCode(...bytes.slice(4, 12)).includes('ftypavi');
-  return false;
-}
-
-function validAudioSignature(type: string, bytes: Uint8Array) {
-  if (type === 'audio/mpeg') return bytes.length >= 3
-    && (String.fromCharCode(...bytes.slice(0, 3)) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
-  if (type === 'audio/wav') return String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF'
-    && String.fromCharCode(...bytes.slice(8, 12)) === 'WAVE';
-  if (type === 'audio/ogg') return String.fromCharCode(...bytes.slice(0, 4)) === 'OggS';
-  if (type === 'audio/mp4') return String.fromCharCode(...bytes.slice(4, 8)) === 'ftyp';
   return false;
 }
 
@@ -401,25 +382,17 @@ export async function POST(request: Request) {
     const genre = form.get('genre');
     const musicKey = musicType === 'genre' ? genre : ageGroup;
     const title = typeof form.get('title') === 'string' ? String(form.get('title')).trim().slice(0, 100) : '';
-    const audioType = file.type.toLowerCase();
-    const fileExtension = file.name.split('.').pop()?.toLowerCase();
-    const audioExtension = audioExtensions[audioType]
-      || (fileExtension && ['mp3', 'wav', 'ogg', 'm4a'].includes(fileExtension) ? fileExtension : undefined);
-    const canonicalAudioType = audioExtension === 'mp3' ? 'audio/mpeg'
-      : audioExtension === 'wav' ? 'audio/wav'
-        : audioExtension === 'ogg' ? 'audio/ogg'
-          : audioExtension === 'm4a' ? 'audio/mp4'
-            : '';
+    const audioFormat = getSupportedAudioFormat(file.type, file.name);
     if (typeof musicKey !== 'string' || !(musicType === 'genre' ? MUSIC_GENRES : AGE_GROUPS).has(musicKey)) {
       return NextResponse.json({ error: musicType === 'genre' ? 'Choose a supported genre for this track.' : 'Choose a valid adult age group for this track.' }, { status: 400 });
     }
     if (!title) return NextResponse.json({ error: 'Enter a track name.' }, { status: 400 });
-    if (!audioExtension || !canonicalAudioType) return NextResponse.json({ error: 'Only MP3, WAV, OGG, or M4A audio files are supported.' }, { status: 400 });
+    if (!audioFormat) return NextResponse.json({ error: 'Only MP3, WAV, OGG, or M4A audio files are supported.' }, { status: 400 });
     if (file.size === 0 || file.size > MAX_AUDIO_BYTES) {
       return NextResponse.json({ error: 'Audio must be greater than 0 bytes and no larger than 10 MB.' }, { status: 400 });
     }
     const audioBytes = new Uint8Array(await file.arrayBuffer());
-    if (!validAudioSignature(canonicalAudioType, audioBytes)) {
+    if (!hasValidAudioSignature(audioFormat.contentType, audioBytes)) {
       return NextResponse.json({ error: 'The audio contents do not match the selected file type.' }, { status: 400 });
     }
 
@@ -447,9 +420,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Waitlist music settings have not been initialized. Apply the waitlist site migration.' }, { status: 503 });
     }
     const trackField = musicType === 'genre' ? 'genre_tracks' : 'age_group_tracks';
-    const path = `music/${musicType}/${musicKey}/${crypto.randomUUID()}.${audioExtension}`;
+    const path = `music/${musicType}/${musicKey}/${crypto.randomUUID()}.${audioFormat.extension}`;
     const { error: uploadError } = await database.storage.from(AUDIO_BUCKET).upload(path, audioBytes, {
-      contentType: canonicalAudioType,
+      contentType: audioFormat.contentType,
       upsert: false
     });
     if (uploadError) {

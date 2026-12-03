@@ -43,6 +43,120 @@ function validOrderId(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) > 0;
 }
 
+async function loadOrderDashboardSummary(database: SupabaseClient) {
+  const nairobiNow = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const date = nairobiNow.toISOString().slice(0, 10);
+  const dayStart = new Date(`${date}T00:00:00.000+03:00`).toISOString();
+  const todayOrders: Array<{ id: number; total_price: number | string; status: string | null }> = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await database.from('orders')
+      .select('id,total_price,status')
+      .gte('created_at', dayStart)
+      .order('created_at', { ascending: true })
+      .range(offset, offset + 999);
+    if (error) {
+      console.error('[AdminOrders] Could not calculate today\'s order totals:', error);
+      return NextResponse.json({ error: 'Today\'s order totals could not be loaded.' }, { status: 503 });
+    }
+    todayOrders.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+
+  const [failedCountResult, failuresResult, dispatchReadyOrdersResult, stalledOrdersResult] = await Promise.all([
+    database.from('customer_notification_deliveries')
+      .select('id', { count: 'exact', head: true })
+      .eq('delivery_status', 'failed')
+      .gte('updated_at', dayStart),
+    database.from('customer_notification_deliveries')
+      .select('id,order_id,notification_status,channel,error_message,updated_at')
+      .eq('delivery_status', 'failed')
+      .order('updated_at', { ascending: true })
+      .limit(200),
+    database.from('orders')
+      .select('id,created_at,status,customer_name,customer_phone,total_price,payment_method,rider_name,rider_phone')
+      .in('status', ['Paid', 'Confirmed'])
+      .is('rider_phone', null)
+      .order('created_at', { ascending: true })
+      .limit(100),
+    database.from('orders')
+      .select('id,created_at,status,customer_name,customer_phone,total_price,payment_method,rider_name,rider_phone')
+      .in('status', [
+        'Created', 'Pending', 'Payment Pending', 'Confirmed', 'Paid', 'Stock Reserved',
+        'Supplier Confirmed', 'Processing', 'Packed', 'Dispatched', 'Picked Up', 'Out for Delivery'
+      ])
+      .order('created_at', { ascending: true })
+      .limit(100)
+  ]);
+  const actionOrdersError = dispatchReadyOrdersResult.error ?? stalledOrdersResult.error;
+  if (actionOrdersError) {
+    console.error('[AdminOrders] Could not load orders needing action:', actionOrdersError);
+    return NextResponse.json({ error: 'Orders needing action could not be loaded.' }, { status: 503 });
+  }
+  const actionOrders = [...new Map(
+    [...(dispatchReadyOrdersResult.data || []), ...(stalledOrdersResult.data || [])]
+      .map(order => [order.id, order])
+  ).values()].sort((left, right) => left.created_at.localeCompare(right.created_at));
+  let notificationWarning: string | null = null;
+  let notificationFailures: Array<{
+    id: number;
+    order_id: number;
+    notification_status: string;
+    channel: string;
+    error_message: string | null;
+    updated_at: string;
+    current_order_status: string | null;
+    customer_name: string | null;
+    customer_phone: string | null;
+  }> = [];
+  const notificationError = failedCountResult.error ?? failuresResult.error;
+  if (notificationError) {
+    console.error('[AdminOrders] Customer notification failures are unavailable:', notificationError);
+    notificationWarning = /customer_notification_deliveries|schema cache|does not exist/i.test(notificationError.message)
+      ? 'Customer notification history is not installed. Apply supabase/CUSTOMER_NOTIFICATION_AUTOMATION_MIGRATION.sql.'
+      : 'Customer notification failures could not be loaded.';
+  } else {
+    const failedRows = failuresResult.data || [];
+    const orderIds = [...new Set(failedRows.map(row => row.order_id))];
+    const { data: relatedOrders, error: relatedOrdersError } = orderIds.length
+      ? await database.from('orders')
+        .select('id,status,customer_name,customer_phone')
+        .in('id', orderIds)
+      : { data: [], error: null };
+    if (relatedOrdersError) {
+      console.error('[AdminOrders] Could not load orders for failed notifications:', relatedOrdersError);
+      notificationWarning = 'Failed notification reasons are available, but order details could not be loaded.';
+    }
+    const ordersById = new Map((relatedOrders || []).map(order => [order.id, order]));
+    notificationFailures = failedRows.map(row => {
+      const order = ordersById.get(row.order_id);
+      return {
+        ...row,
+        current_order_status: order?.status || null,
+        customer_name: order?.customer_name || null,
+        customer_phone: order?.customer_phone || null
+      };
+    });
+  }
+
+  const todayRevenue = todayOrders.reduce((total, order) => {
+    if (['Cancelled', 'Payment Failed', 'Refunded'].includes(order.status || '')) return total;
+    const amount = Number(order.total_price);
+    return total + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
+
+  return NextResponse.json({
+    dailySummary: {
+      date,
+      orders: todayOrders.length,
+      revenue: todayRevenue,
+      failedNotifications: failedCountResult.count ?? null
+    },
+    actionOrders,
+    notificationFailures,
+    notificationWarning
+  }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+}
+
 async function updateOrderStatus(
   database: SupabaseClient,
   id: number,
@@ -81,6 +195,9 @@ export async function GET(request: Request) {
   const access = await getAccess();
   if ('response' in access) return access.response;
   const searchParams = new URL(request.url).searchParams;
+  if (searchParams.get('summary') === '1') {
+    return loadOrderDashboardSummary(access.database);
+  }
   if (searchParams.get('recent') === '1') {
     const includeProducts = searchParams.get('includeProducts') === '1';
     const [orders, products] = await Promise.all([
