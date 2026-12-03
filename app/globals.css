@@ -1432,35 +1432,111 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
 }
 
 .christmas-after-dark-page {
-  --background: #fbf5e8;
+  --background: var(--xmas-page-color, #fbf5e8);
   --foreground: #2a2118;
   --card: #fffaf0;
   --card-foreground: #2a2118;
   --popover: #fffaf0;
   --popover-foreground: #2a2118;
-  --primary: #96660f;
+  --primary: var(--xmas-primary, #96660f);
   --primary-foreground: #fffaf0;
-  --secondary: #f3ead4;
+  --secondary: var(--xmas-secondary, #f3ead4);
   --secondary-foreground: #2a2118;
-  --muted: #f3ead4;
+  --muted: var(--xmas-secondary, #f3ead4);
   --muted-foreground: #6b5f4c;
-  --accent: #f6ecd6;
+  --accent: var(--xmas-secondary, #f6ecd6);
   --accent-foreground: #2a2118;
   --border: rgb(42 33 24 / 15%);
   --input: #fffaf0;
   --ring: #96660f;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 50% 4%, rgb(207 230 214 / 52%), transparent 48%),
-    #fbf5e8;
+    radial-gradient(ellipse at 50% 4%, rgb(207 230 214 / 40%), transparent 48%),
+    var(--xmas-page-color, #fbf5e8);
   color: #2a2118;
+}
+
+:root[data-christmas-theme="classic"] {
+  --xmas-page-color: #fbf5e8;
+  --xmas-header-color: rgb(251 245 232 / 95%);
+  --xmas-footer-color: #f3ead4;
+  --xmas-primary: #96660f;
+  --xmas-secondary: #f3ead4;
+  --xmas-hero-bg: radial-gradient(ellipse 60% 48% at 18% 100%, rgb(224 64 95 / 16%), transparent 72%), linear-gradient(180deg, #dcefee 0%, #fbeedd 55%, #f6d9c4 100%);
+  --xmas-feature-bg: linear-gradient(145deg, #e4f1e6, #fbf0dc 70%, #f5d9d2);
+  --xmas-accent: #8c2a40;
+  --xmas-cta-bg: #fef3c7;
+  --xmas-cta-text: #064e3b;
+  --xmas-hill-back: #cfe6d6;
+  --xmas-hill-front: #a9d0b9;
+  --xmas-pine: #5b8d70;
+}
+
+:root[data-christmas-theme="summer"] {
+  --xmas-page-color: #fff7eb;
+  --xmas-header-color: rgb(255 247 235 / 95%);
+  --xmas-footer-color: #fbe8d6;
+  --xmas-primary: #a33b2f;
+  --xmas-secondary: #fae7d2;
+  --xmas-hero-bg: linear-gradient(180deg, #c8eef5 0%, #fff0cf 54%, #f7c9a8 100%);
+  --xmas-feature-bg: linear-gradient(145deg, #fff3da, #ffe2c9 68%, #fbd7cb);
+  --xmas-accent: #a33b2f;
+  --xmas-cta-bg: #ffe4ba;
+  --xmas-cta-text: #7c2d12;
+  --xmas-hill-back: #f0d7b1;
+  --xmas-hill-front: #e4ba89;
+  --xmas-pine: #8a5a35;
+}
+
+:root[data-christmas-theme="safari"] {
+  --xmas-page-color: #f8f6e8;
+  --xmas-header-color: rgb(248 246 232 / 95%);
+  --xmas-footer-color: #eee9ce;
+  --xmas-primary: #6a6f2e;
+  --xmas-secondary: #eee9ce;
+  --xmas-hero-bg: linear-gradient(180deg, #e8f1d8 0%, #f8edc8 55%, #efd5b3 100%);
+  --xmas-feature-bg: linear-gradient(145deg, #e6eed7, #fff0d4 68%, #f2d4c2);
+  --xmas-accent: #6a6f2e;
+  --xmas-cta-bg: #e7edc8;
+  --xmas-cta-text: #3f4b22;
+  --xmas-hill-back: #d5dda9;
+  --xmas-hill-front: #bdc988;
+  --xmas-pine: #79814c;
+}
+
+:root[data-christmas-theme="sea"] {
+  --xmas-page-color: #effaf8;
+  --xmas-header-color: rgb(239 250 248 / 95%);
+  --xmas-footer-color: #d9f1ee;
+  --xmas-primary: #bb4f45;
+  --xmas-secondary: #d9f1ee;
+  --xmas-hero-bg: linear-gradient(180deg, #c9eff4 0%, #ecf8ee 55%, #ffe8c9 100%);
+  --xmas-feature-bg: linear-gradient(145deg, #d9f3ee, #f5f8e6 68%, #ffe1d3);
+  --xmas-accent: #bb4f45;
+  --xmas-cta-bg: #d5f3ed;
+  --xmas-cta-text: #075866;
+  --xmas-hill-back: #9bd8d2;
+  --xmas-hill-front: #67bab4;
+  --xmas-pine: #408a7e;
 }
 
 .christmas-after-dark-page #homepage-hero {
   min-height: 38rem;
-  background:
-    radial-gradient(ellipse 60% 48% at 18% 100%, rgb(224 64 95 / 16%), transparent 72%),
-    linear-gradient(180deg, #dcefee 0%, #fbeedd 55%, #f6d9c4 100%);
+  background: var(--xmas-hero-bg);
+}
+
+.christmas-after-dark-page .christmas-theme-accent-text {
+  color: var(--xmas-accent);
+}
+
+.christmas-after-dark-page .christmas-theme-primary-button {
+  border-color: var(--xmas-cta-bg);
+  background: var(--xmas-cta-bg);
+  color: var(--xmas-cta-text);
+}
+
+.christmas-after-dark-page .christmas-theme-primary-button:hover {
+  background: color-mix(in srgb, var(--xmas-cta-bg) 80%, white);
 }
 
 .christmas-after-dark-stars {
@@ -1513,9 +1589,7 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
 }
 
 .christmas-after-dark-feature-frame {
-  background:
-    radial-gradient(circle at 76% 18%, rgb(246 199 93 / 26%), transparent 28%),
-    linear-gradient(145deg, #e4f1e6, #fbf0dc 70%, #f5d9d2);
+  background: var(--xmas-feature-bg);
   box-shadow: 0 1.5rem 3rem rgb(80 50 20 / 20%);
 }
 
@@ -1665,7 +1739,7 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
 }
 
 .christmas-after-dark-header {
-  background-color: rgb(251 245 232 / 95%) !important;
+  background-color: var(--xmas-header-color, rgb(251 245 232 / 95%)) !important;
   color: #2a2118;
 }
 
@@ -1684,7 +1758,7 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
 }
 
 .christmas-after-dark-footer {
-  background: #f3ead4 !important;
+  background: var(--xmas-footer-color, #f3ead4) !important;
   color: #2a2118;
 }
 
@@ -1822,6 +1896,20 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
   border-radius: 50%;
   background: #c8344f;
   box-shadow: 0 0 0 .2rem rgb(200 52 79 / 13%);
+}
+
+.christmas-theme-picker {
+  display: grid;
+  gap: .55rem;
+  justify-items: start;
+  margin-top: .25rem;
+}
+
+.christmas-theme-picker button[aria-pressed="true"] {
+  border-color: var(--xmas-accent);
+  background: var(--xmas-cta-bg);
+  color: var(--xmas-cta-text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--xmas-accent) 18%, transparent);
 }
 
 .christmas-season-message {

@@ -12,7 +12,8 @@ import { isChristmasModeActive, isChristmasMomentEnabled } from '@/lib/christmas
 import {
     ChristmasCountdownBadge,
     ChristmasHeroDecor,
-    ChristmasMoonlitSleigh
+    ChristmasMoonlitSleigh,
+    ChristmasThemePicker
 } from '@/components/christmas/ChristmasAnimations';
 
 interface FeaturedProduct {
@@ -78,14 +79,14 @@ export default function NeuralHero() {
                         />
                         <div aria-hidden="true" className="christmas-after-dark-stars" />
                         <svg aria-hidden="true" className="christmas-after-dark-landscape" viewBox="0 0 1440 300" preserveAspectRatio="xMidYMax slice">
-                            <path fill="#cfe6d6" d="M0 300V174c210-48 410 24 650-10s510 22 790-34v170Z" />
-                            <path fill="#a9d0b9" d="M0 300V219c240-48 406 28 694-5s501 14 746-23v109Z" />
-                            <g fill="#5b8d70">
+                            <path fill="var(--xmas-hill-back, #cfe6d6)" d="M0 300V174c210-48 410 24 650-10s510 22 790-34v170Z" />
+                            <path fill="var(--xmas-hill-front, #a9d0b9)" d="M0 300V219c240-48 406 28 694-5s501 14 746-23v109Z" />
+                            <g fill="var(--xmas-pine, #5b8d70)">
                                 <path d="m75 239 34-90 34 90h-22v38h-24v-38Zm112 18 27-72 27 72h-18v30h-18v-30Zm101-14 40-105 40 105h-26v46h-28v-46Zm918 15 34-92 34 92h-22v37h-24v-37Zm97-11 38-101 38 101h-25v44h-26v-44Zm79 9 29-77 29 77h-19v34h-20v-34Z" />
                             </g>
                             <g>
                                 <path fill="#f7ead2" d="M1100 206h94v52h-94z" />
-                                <path fill="#8c2a40" d="m1088 207 59-42 59 42Z" />
+                                <path fill="var(--xmas-accent, #8c2a40)" d="m1088 207 59-42 59 42Z" />
                                 <path fill="#fffaf0" d="m1096 202 51-36 51 36-8-2-43-30-43 30Z" />
                                 <path fill="#f2d98f" d="M1116 218h15v17h-15zm47 0h15v17h-15z" />
                             </g>
@@ -105,7 +106,7 @@ export default function NeuralHero() {
 
                         <div className="max-w-3xl">
                             <h1 className={`text-pretty break-words text-5xl font-black leading-[0.94] tracking-[-0.055em] sm:text-6xl md:text-7xl xl:text-8xl ${christmasMode ? 'christmas-after-dark-title text-[#2a2118]' : 'text-slate-950 uppercase'}`}>
-                                {christmasMode ? <>Christmas,<span className="mt-1 block italic text-[#8c2a40]">made bright.</span></> : <>{homepage.hero_title_line1 || 'Make tonight'}{' '}
+                                {christmasMode ? <>Christmas,                                <span className="christmas-theme-accent-text mt-1 block italic text-[#8c2a40]">made bright.</span></> : <>{homepage.hero_title_line1 || 'Make tonight'}{' '}
                                 <span className="mt-1 block text-primary">{homepage.hero_title_line2 || 'a good one.'}</span></>}
                             </h1>
                             <p className={`mt-6 max-w-xl text-pretty text-base font-medium leading-relaxed sm:text-lg md:text-xl ${christmasMode ? 'text-[#4a3f2e]' : 'text-slate-600'}`}>
@@ -127,7 +128,7 @@ export default function NeuralHero() {
                                 href={christmasMode && isChristmasMomentEnabled(settings.christmas_mode, 'nightPlanner') ? '#christmas-night-planner' : christmasMode ? '/build-the-night' : homepage.primary_cta_href || '/shop'}
                                 className="w-full sm:w-auto"
                             >
-                                <Button className={`h-14 w-full rounded-2xl px-7 text-sm font-black uppercase tracking-wider sm:h-16 sm:px-9 ${christmasMode ? 'bg-amber-100 text-emerald-950 hover:bg-amber-200' : 'bg-slate-950 text-white hover:bg-primary'}`}>
+                                <Button className={`h-14 w-full rounded-2xl px-7 text-sm font-black uppercase tracking-wider sm:h-16 sm:px-9 ${christmasMode ? 'christmas-theme-primary-button bg-amber-100 text-emerald-950 hover:bg-amber-200' : 'bg-slate-950 text-white hover:bg-primary'}`}>
                                     {christmasMode ? 'Build your Christmas night' : homepage.primary_cta_label || 'Explore the menu'} <ArrowRight className="ml-3 h-5 w-5" />
                                 </Button>
                             </Link>
@@ -141,6 +142,7 @@ export default function NeuralHero() {
                         <a href="#home-categories" className={`inline-flex items-center gap-2 text-xs font-bold transition ${christmasMode ? 'text-amber-100/70 hover:text-amber-200' : 'text-slate-500 hover:text-primary'}`}>
                             {christmasMode ? 'Browse the menu' : homepage.browse_link_label || 'Find your kind of night'} <ArrowDown aria-hidden="true" className="h-4 w-4" />
                         </a>
+                        {christmasMode && <ChristmasThemePicker />}
                     </div>
 
                     <div className="relative mx-auto w-full max-w-xl lg:max-w-none">

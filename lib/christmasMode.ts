@@ -31,10 +31,21 @@ export const CHRISTMAS_MOMENTS = [
 
 export type ChristmasMomentKey = typeof CHRISTMAS_MOMENTS[number]['key'];
 
+export const CHRISTMAS_THEMES = [
+    { key: 'classic', label: 'Classic Christmas', description: 'Evergreen, cranberry, and warm gold' },
+    { key: 'summer', label: 'African Summer', description: 'Sunshine, coral, and warm neutrals' },
+    { key: 'safari', label: 'Savannah Christmas', description: 'Sage, ochre, and soft sand' },
+    { key: 'sea', label: 'Christmas by the Sea', description: 'Sea glass, teal, and coral' }
+] as const;
+
+export type ChristmasThemeKey = typeof CHRISTMAS_THEMES[number]['key'];
+
 export interface ChristmasModeSettings {
     enabled: boolean;
     startsOn: string;
     endsOn: string;
+    theme: ChristmasThemeKey;
+    allowedThemes: ChristmasThemeKey[];
     musicEnabled: boolean;
     musicUrl: string;
     musicVolume: number;
@@ -45,11 +56,17 @@ export const DEFAULT_CHRISTMAS_MODE: ChristmasModeSettings = {
     enabled: false,
     startsOn: '',
     endsOn: '',
+    theme: 'classic',
+    allowedThemes: ['classic'],
     musicEnabled: false,
     musicUrl: '',
     musicVolume: 0.35,
     moments: Object.fromEntries(CHRISTMAS_MOMENTS.map(({ key }) => [key, true])) as Record<ChristmasMomentKey, boolean>
 };
+
+function isChristmasThemeKey(value: unknown): value is ChristmasThemeKey {
+    return CHRISTMAS_THEMES.some(theme => theme.key === value);
+}
 
 function isValidDate(value: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -82,11 +99,20 @@ export function normalizeChristmasMode(value: unknown): ChristmasModeSettings {
         : {};
     const startsOn = typeof saved.startsOn === 'string' && isValidDate(saved.startsOn) ? saved.startsOn : '';
     const endsOn = typeof saved.endsOn === 'string' && isValidDate(saved.endsOn) ? saved.endsOn : '';
+    const savedThemes = Array.isArray(saved.allowedThemes)
+        ? [...new Set(saved.allowedThemes.filter(isChristmasThemeKey))]
+        : DEFAULT_CHRISTMAS_MODE.allowedThemes;
+    const allowedThemes = savedThemes.length ? savedThemes : DEFAULT_CHRISTMAS_MODE.allowedThemes;
+    const theme = isChristmasThemeKey(saved.theme) && allowedThemes.includes(saved.theme)
+        ? saved.theme
+        : allowedThemes[0];
 
     return {
         enabled: saved.enabled === true,
         startsOn: startsOn && endsOn && startsOn > endsOn ? '' : startsOn,
         endsOn: startsOn && endsOn && startsOn > endsOn ? '' : endsOn,
+        theme,
+        allowedThemes,
         musicEnabled: saved.musicEnabled === true,
         musicUrl: normalizeMusicUrl(saved.musicUrl),
         musicVolume: typeof saved.musicVolume === 'number' && Number.isFinite(saved.musicVolume)
@@ -99,10 +125,24 @@ export function normalizeChristmasMode(value: unknown): ChristmasModeSettings {
     };
 }
 
-export function isValidChristmasMode(value: unknown): value is ChristmasModeSettings {
+export function isValidChristmasMode(value: unknown): boolean {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
     const saved = value as Record<string, unknown>;
     if (typeof saved.enabled !== 'boolean') return false;
+    if (saved.theme !== undefined && !isChristmasThemeKey(saved.theme)) return false;
+    if (
+        saved.allowedThemes !== undefined
+        && (!Array.isArray(saved.allowedThemes)
+            || saved.allowedThemes.length === 0
+            || saved.allowedThemes.length > CHRISTMAS_THEMES.length
+            || !saved.allowedThemes.every(isChristmasThemeKey)
+            || new Set(saved.allowedThemes).size !== saved.allowedThemes.length)
+    ) return false;
+    const allowedThemes = Array.isArray(saved.allowedThemes)
+        ? saved.allowedThemes as ChristmasThemeKey[]
+        : DEFAULT_CHRISTMAS_MODE.allowedThemes;
+    const theme = isChristmasThemeKey(saved.theme) ? saved.theme : DEFAULT_CHRISTMAS_MODE.theme;
+    if (!allowedThemes.includes(theme)) return false;
     if (saved.musicEnabled !== undefined && typeof saved.musicEnabled !== 'boolean') return false;
     if (saved.musicUrl !== undefined && !isValidChristmasMusicUrl(saved.musicUrl)) return false;
     if (

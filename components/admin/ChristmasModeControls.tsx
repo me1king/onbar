@@ -8,11 +8,13 @@ import { Input } from '@/components/ui/input';
 import { supabase } from '@/lib/supabaseClient';
 import {
     CHRISTMAS_MOMENTS,
+    CHRISTMAS_THEMES,
     getKenyaCalendarDate,
     isValidChristmasMusicUrl,
     isChristmasModeActive,
     type ChristmasModeSettings,
-    type ChristmasMomentKey
+    type ChristmasMomentKey,
+    type ChristmasThemeKey
 } from '@/lib/christmasMode';
 
 const GROUPS = ['Storefront', 'Shopping', 'Orders'] as const;
@@ -88,6 +90,20 @@ export default function ChristmasModeControls({
         setDraft(current => ({ ...current, moments: { ...current.moments, [key]: enabled } }));
     };
 
+    const updateAllowedTheme = (key: ChristmasThemeKey, enabled: boolean) => {
+        setDraft(current => {
+            const allowedThemes = enabled
+                ? [...current.allowedThemes, key]
+                : current.allowedThemes.filter(theme => theme !== key);
+            if (!allowedThemes.length) return current;
+            return {
+                ...current,
+                allowedThemes,
+                theme: allowedThemes.includes(current.theme) ? current.theme : allowedThemes[0]
+            };
+        });
+    };
+
     const today = getKenyaCalendarDate();
     const activeStatus = !draft.enabled
         ? 'Off'
@@ -150,6 +166,54 @@ export default function ChristmasModeControls({
                     Leave either date blank for an open-ended schedule. Seasonal features turn off automatically outside this range.
                 </p>
             </div>
+
+            <section aria-labelledby="christmas-themes-title" className="space-y-4 rounded-2xl border border-white/15 bg-white/5 p-4">
+                <div>
+                    <h3 id="christmas-themes-title" className="text-sm font-black uppercase text-amber-100">Storefront themes</h3>
+                    <p className="mt-1 text-xs leading-5 text-emerald-50/70">
+                        Choose the default look and whitelist the light palettes customers may switch between. Snow, lights, music, and animations stay under your controls below.
+                    </p>
+                </div>
+                <label className="grid max-w-lg gap-2 text-xs font-bold uppercase tracking-wider text-amber-100">
+                    Default theme
+                    <select
+                        value={draft.theme}
+                        disabled={saving}
+                        onChange={event => {
+                            const selectedTheme = CHRISTMAS_THEMES.find(theme => theme.key === event.target.value)?.key;
+                            if (selectedTheme && draft.allowedThemes.includes(selectedTheme)) {
+                                setDraft(current => ({ ...current, theme: selectedTheme }));
+                            }
+                        }}
+                        className="min-h-11 rounded-xl border border-white/20 bg-white px-3 text-sm font-semibold normal-case text-slate-900"
+                    >
+                        {CHRISTMAS_THEMES.filter(theme => draft.allowedThemes.includes(theme.key)).map(theme => (
+                            <option key={theme.key} value={theme.key}>{theme.label}</option>
+                        ))}
+                    </select>
+                </label>
+                <fieldset className="grid gap-2 sm:grid-cols-2">
+                    <legend className="mb-2 text-xs font-bold text-emerald-50">Allow customers to choose:</legend>
+                    {CHRISTMAS_THEMES.map(theme => {
+                        const checked = draft.allowedThemes.includes(theme.key);
+                        return (
+                            <label key={theme.key} className="flex min-h-12 items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-emerald-50">
+                                <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    disabled={saving || (checked && draft.allowedThemes.length === 1)}
+                                    onChange={event => updateAllowedTheme(theme.key, event.target.checked)}
+                                    className="h-4 w-4 shrink-0 accent-amber-300"
+                                />
+                                <span>
+                                    <span className="block">{theme.label}</span>
+                                    <span className="mt-0.5 block text-[10px] font-medium text-emerald-50/65">{theme.description}</span>
+                                </span>
+                            </label>
+                        );
+                    })}
+                </fieldset>
+            </section>
 
             <section aria-labelledby="christmas-music-title" className="space-y-4 rounded-2xl border border-white/15 bg-white/5 p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

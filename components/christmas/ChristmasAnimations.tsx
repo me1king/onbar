@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowRight, CalendarDays, Lightbulb, Mail, Send, Snowflake, X } from 'lucide-react';
-import { getKenyaCalendarDate } from '@/lib/christmasMode';
+import {
+    CHRISTMAS_THEMES,
+    getKenyaCalendarDate,
+    type ChristmasThemeKey
+} from '@/lib/christmasMode';
 
 const BASKET_EVENT = 'ob:christmas-basket';
 const WORKSHOP_SUPPORTED_STATUSES = new Set([
@@ -13,6 +17,109 @@ const WORKSHOP_SUPPORTED_STATUSES = new Set([
     'out for delivery', 'delivered', 'completed'
 ]);
 const seasonalAnimationsSeen = new Set<string>();
+const ChristmasThemeContext = createContext<{
+    active: boolean;
+    selectedTheme: ChristmasThemeKey;
+    allowedThemes: readonly ChristmasThemeKey[];
+    selectTheme: (theme: ChristmasThemeKey) => void;
+    preferenceNotice: string;
+} | null>(null);
+
+export function ChristmasThemeProvider({
+    active,
+    theme,
+    allowedThemes,
+    children
+}: {
+    active: boolean;
+    theme: ChristmasThemeKey;
+    allowedThemes: readonly ChristmasThemeKey[];
+    children: ReactNode;
+}) {
+    const [selectedTheme, setSelectedTheme] = useState(theme);
+    const [preferenceNotice, setPreferenceNotice] = useState('');
+    const allowedThemeKeys = allowedThemes.join('|');
+
+    useEffect(() => {
+        const root = document.documentElement;
+        if (!active) {
+            delete root.dataset.christmasTheme;
+            setSelectedTheme(theme);
+            return;
+        }
+
+        let savedTheme: string | null = null;
+        try {
+            savedTheme = localStorage.getItem('ob_christmas_theme');
+        } catch (error) {
+            console.warn('[ChristmasMode] Could not read the saved theme preference:', error);
+            setPreferenceNotice('Your selected look lasts for this visit only because browser storage is unavailable.');
+        }
+
+        const permittedKeys = new Set(allowedThemeKeys.split('|'));
+        const permittedTheme = CHRISTMAS_THEMES.find(option => option.key === savedTheme && permittedKeys.has(option.key))?.key
+            || CHRISTMAS_THEMES.find(option => option.key === theme && permittedKeys.has(option.key))?.key
+            || CHRISTMAS_THEMES.find(option => permittedKeys.has(option.key))?.key
+            || 'classic';
+        setSelectedTheme(permittedTheme);
+        root.dataset.christmasTheme = permittedTheme;
+
+        return () => {
+            if (root.dataset.christmasTheme === permittedTheme) delete root.dataset.christmasTheme;
+        };
+    }, [active, theme, allowedThemeKeys]);
+
+    const selectTheme = (nextTheme: ChristmasThemeKey) => {
+        if (!active || !allowedThemes.includes(nextTheme)) return;
+        setSelectedTheme(nextTheme);
+        document.documentElement.dataset.christmasTheme = nextTheme;
+        setPreferenceNotice('');
+        try {
+            localStorage.setItem('ob_christmas_theme', nextTheme);
+        } catch (error) {
+            console.warn('[ChristmasMode] Could not save the selected theme preference:', error);
+            setPreferenceNotice('Theme changed for this visit, but your preference could not be saved.');
+        }
+    };
+
+    return (
+        <ChristmasThemeContext.Provider value={{ active, selectedTheme, allowedThemes, selectTheme, preferenceNotice }}>
+            {children}
+        </ChristmasThemeContext.Provider>
+    );
+}
+
+export function ChristmasThemePicker() {
+    const themeContext = useContext(ChristmasThemeContext);
+    if (!themeContext?.active || themeContext.allowedThemes.length < 2) return null;
+
+    return (
+        <div className="christmas-theme-picker" role="group" aria-label="Choose a Christmas storefront theme">
+            <span className="text-xs font-bold text-[#4a3f2e]">Choose a look</span>
+            <div className="flex flex-wrap gap-2">
+                {themeContext.allowedThemes.map(key => {
+                    const theme = CHRISTMAS_THEMES.find(option => option.key === key);
+                    if (!theme) return null;
+                    return (
+                        <button
+                            key={theme.key}
+                            type="button"
+                            aria-pressed={themeContext.selectedTheme === theme.key}
+                            title={theme.description}
+                            onClick={() => themeContext.selectTheme(theme.key)}
+                            className="rounded-full border border-emerald-900/15 bg-white/80 px-3 py-2 text-xs font-semibold text-emerald-950 transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        >
+                            {theme.label}
+                        </button>
+                    );
+                })}
+            </div>
+            {themeContext.preferenceNotice && (
+                <p className="basis-full text-xs font-medium text-amber-900" role="status">{themeContext.preferenceNotice}</p>
+            )}
+        </div>
+    );
+}
 
 function hasSeenAnimation(key: string) {
     if (seasonalAnimationsSeen.has(key)) return true;

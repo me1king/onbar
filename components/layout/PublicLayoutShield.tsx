@@ -18,7 +18,8 @@ import ChristmasModeBanner from './ChristmasModeBanner';
 import {
     ChristmasAdventCalendar,
     ChristmasBasketToast,
-    ChristmasBasketTree
+    ChristmasBasketTree,
+    ChristmasThemeProvider
 } from '@/components/christmas/ChristmasAnimations';
 import ChristmasMusicPlayer from '@/components/christmas/ChristmasMusicPlayer';
 import { isChristmasModeActive, isChristmasMomentEnabled } from '@/lib/christmasMode';
@@ -195,6 +196,11 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     }
 
     return (
+        <ChristmasThemeProvider
+            active={isChristmasModeActive(settings.christmas_mode)}
+            theme={settings.christmas_mode.theme}
+            allowedThemes={settings.christmas_mode.allowedThemes}
+        >
         <>
             <CustomerAnnouncementHost />
             {isChristmasModeActive(settings.christmas_mode)
@@ -224,5 +230,6 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
             <SupportBubble suppressLauncher={suppressFloatingLaunchers} />
             <AIConcierge suppressLauncher={suppressFloatingLaunchers} />
         </>
+        </ChristmasThemeProvider>
     );
 }
