@@ -43,7 +43,7 @@ export default function HomepageSections({ initialProducts }: { initialProducts:
             <VisitorExperienceCard />
             {isChristmasMomentEnabled(settings.christmas_mode, 'nightPlanner') && (
                 <section id="christmas-night-planner" className="christmas-night-planner mx-auto my-10 max-w-7xl overflow-hidden rounded-[2rem] border border-amber-900/15 bg-gradient-to-br from-emerald-50 via-amber-50 to-rose-50 shadow-lg sm:my-14">
-                    <BuildMyNightWidget compact />
+                    <BuildMyNightWidget compact dismissible />
                 </section>
             )}
             {isChristmasMomentEnabled(settings.christmas_mode, 'letterToSanta') && <ChristmasLetterToSanta />}

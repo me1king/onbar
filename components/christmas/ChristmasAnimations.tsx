@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, CalendarDays, Lightbulb, Mail, Send, Snowflake, X } from 'lucide-react';
+import { ArrowRight, CalendarDays, Lightbulb, Mail, Send, ShoppingBag, Snowflake, X } from 'lucide-react';
 import {
     CHRISTMAS_THEMES,
     getKenyaCalendarDate,
@@ -596,7 +596,7 @@ export function ChristmasCollectionFeature({
                         <Link href="/gifting" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-100 px-5 text-xs font-black uppercase tracking-wider text-emerald-950 transition hover:bg-amber-200">
                             Shop gifts <ArrowRight className="h-4 w-4" />
                         </Link>
-                        <Link href="/build-my-night" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-900/20 px-5 text-xs font-black uppercase tracking-wider text-emerald-950 transition hover:bg-white/70">
+                        <Link href="/build-the-night" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-900/20 px-5 text-xs font-black uppercase tracking-wider text-emerald-950 transition hover:bg-white/70">
                             Build my night <ArrowRight className="h-4 w-4" />
                         </Link>
                     </div>
@@ -653,7 +653,7 @@ export function ChristmasSantaSignoff() {
                         </h2>
                     </div>
                 </div>
-                <Link href="/build-my-night" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-600 px-6 text-xs font-black uppercase tracking-wider text-white transition hover:bg-emerald-700">
+                <Link href="/build-the-night" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-600 px-6 text-xs font-black uppercase tracking-wider text-white transition hover:bg-emerald-700">
                     Build your Christmas night <ArrowRight className="h-4 w-4" />
                 </Link>
             </div>
@@ -663,14 +663,30 @@ export function ChristmasSantaSignoff() {
 
 export function ChristmasBasketToast() {
     const [itemName, setItemName] = useState('');
+    const [itemImage, setItemImage] = useState('');
+    const [bellsEnabled, setBellsEnabled] = useState(false);
     const timer = useRef<number | null>(null);
+    const bellsEnabledRef = useRef(false);
 
     useEffect(() => {
+        try {
+            const enabled = window.localStorage.getItem('ob_cart_bells_enabled') === 'true';
+            bellsEnabledRef.current = enabled;
+            setBellsEnabled(enabled);
+        } catch (storageError) {
+            console.warn('[ChristmasBasketToast] Could not restore bell preference:', storageError);
+        }
+
         const onAdd = (event: Event) => {
-            const detail = (event as CustomEvent<{ name?: string; count?: number }>).detail;
+            const detail = (event as CustomEvent<{ name?: string; count?: number; image?: string }>).detail;
             setItemName(typeof detail?.name === 'string' ? detail.name : 'Your item');
+            setItemImage(typeof detail?.image === 'string' ? detail.image : '');
+            if (bellsEnabledRef.current) playCartBell();
             if (timer.current !== null) window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(() => setItemName(''), 1900);
+            timer.current = window.setTimeout(() => {
+                setItemName('');
+                setItemImage('');
+            }, 4200);
         };
         window.addEventListener(BASKET_EVENT, onAdd);
         return () => {
@@ -679,13 +695,63 @@ export function ChristmasBasketToast() {
         };
     }, []);
 
+    const toggleBells = () => {
+        const enabled = !bellsEnabledRef.current;
+        bellsEnabledRef.current = enabled;
+        setBellsEnabled(enabled);
+        try {
+            window.localStorage.setItem('ob_cart_bells_enabled', String(enabled));
+        } catch (storageError) {
+            console.warn('[ChristmasBasketToast] Could not save bell preference:', storageError);
+        }
+        if (enabled) playCartBell();
+    };
+
     if (!itemName) return null;
     return (
         <div className="christmas-basket-toast" role="status">
-            <span aria-hidden="true" className="christmas-basket-sack">🎁</span>
-            <span><strong>{itemName}</strong> hopped into your basket</span>
+            <div className="christmas-basket-delivery" aria-hidden="true">
+                <ElfIllustration className="christmas-basket-elf" />
+                {itemImage && <Image src={itemImage} alt="" width={32} height={32} unoptimized className="christmas-basket-product" />}
+                <ShoppingBag className="christmas-basket-bag" />
+            </div>
+            <div className="min-w-0 flex-1">
+                <strong>{itemName}</strong>
+                <span> Elf delivered it to your basket</span>
+            </div>
+            <button
+                type="button"
+                aria-label={bellsEnabled ? 'Turn cart bells off' : 'Turn cart bells on'}
+                aria-pressed={bellsEnabled}
+                onClick={toggleBells}
+                className="christmas-basket-bell-toggle"
+            >
+                {bellsEnabled ? '🔔 On' : '🔕 Off'}
+            </button>
         </div>
     );
+}
+
+function playCartBell() {
+    if (typeof window === 'undefined' || !window.AudioContext) return;
+    const context = new window.AudioContext();
+    const gain = context.createGain();
+    const startTime = context.currentTime;
+    gain.gain.setValueAtTime(0.001, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.08, startTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.5);
+    gain.connect(context.destination);
+
+    [880, 1174].forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const noteStart = startTime + index * 0.13;
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(frequency, noteStart);
+        oscillator.connect(gain);
+        oscillator.start(noteStart);
+        oscillator.stop(noteStart + 0.32);
+    });
+    window.setTimeout(() => void context.close(), 700);
 }
 
 export function ChristmasBasketTree() {

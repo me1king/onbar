@@ -198,7 +198,7 @@ function chooseInStockVariant(product: BuildResult): BuildResult | null {
     return { ...product, price, stock };
 }
 
-export default function BuildMyNightWidget({ compact = false }: { compact?: boolean }) {
+export default function BuildMyNightWidget({ compact = false, dismissible = false }: { compact?: boolean; dismissible?: boolean }) {
     const [step, setStep] = React.useState<PlannerStep>(0);
     const [occasion, setOccasion] = React.useState<string | null>(defaultPreferences.occasion);
     const [guests, setGuests] = React.useState(defaultPreferences.guests);
@@ -214,6 +214,7 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
     const [error, setError] = React.useState<string | null>(null);
     const [addedToCart, setAddedToCart] = React.useState(false);
     const [checkoutOpen, setCheckoutOpen] = React.useState(false);
+    const [plannerVisible, setPlannerVisible] = React.useState(true);
     const [ageConfirmed, setAgeConfirmed] = React.useState(false);
     const [preferencesLoaded, setPreferencesLoaded] = React.useState(false);
     const { addBundleToCart } = useCart();
@@ -549,6 +550,17 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
 
     return (
         <>
+        {dismissible && !plannerVisible ? (
+            <section className="w-full bg-[#faf9f6] p-3 text-slate-900 sm:p-4">
+                <button
+                    type="button"
+                    onClick={() => setPlannerVisible(true)}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+                >
+                    <Sparkles size={16} aria-hidden="true" /> Show Build My Night
+                </button>
+            </section>
+        ) : (
         <section className={cn(
             'w-full bg-[#faf9f6] px-4 py-6 text-slate-900 sm:px-7',
             compact ? 'min-h-full' : 'min-h-[calc(100dvh-5rem)] py-8 sm:py-12'
@@ -564,15 +576,30 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
                             Tell us the occasion and your budget. We’ll find in-stock picks for your plans.
                         </p>
                     </div>
-                    <Button
-                        type="button"
-                        onClick={surpriseMe}
-                        disabled={loading}
-                        variant="outline"
-                        className="h-11 shrink-0 rounded-xl border-amber-300 bg-white px-4 text-sm font-semibold text-amber-900 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
-                    >
-                        <Sparkles size={16} className="mr-2" aria-hidden="true" /> Surprise me
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            onClick={surpriseMe}
+                            disabled={loading}
+                            variant="outline"
+                            className="h-11 shrink-0 rounded-xl border-amber-300 bg-white px-4 text-sm font-semibold text-amber-900 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
+                        >
+                            <Sparkles size={16} className="mr-2" aria-hidden="true" /> Surprise me
+                        </Button>
+                        {dismissible && (
+                            <Button
+                                type="button"
+                                onClick={() => {
+                                    setCheckoutOpen(false);
+                                    setPlannerVisible(false);
+                                }}
+                                variant="outline"
+                                className="h-11 shrink-0 rounded-xl border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
+                            >
+                                <X size={16} className="mr-2" aria-hidden="true" /> Hide planner
+                            </Button>
+                        )}
+                    </div>
                 </header>
 
                 <div className="mb-6" aria-label={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}>
@@ -900,6 +927,7 @@ export default function BuildMyNightWidget({ compact = false }: { compact?: bool
                 </div>
             </div>
         </section>
+        )}
         {checkoutOpen && (
             <div className="fixed inset-0 z-[3000] flex flex-col bg-slate-950/70 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="concierge-checkout-title">
                 <div className="mx-auto flex h-full w-full max-w-7xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">

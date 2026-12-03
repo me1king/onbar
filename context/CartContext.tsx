@@ -141,9 +141,9 @@ function normalizeRecoveredCart(items: unknown): CartItem[] | null {
 
 const CartContext = createContext<CartContextProps | undefined>(undefined);
 
-function announceChristmasCartAdd(name: string, count: number) {
+function announceChristmasCartAdd(name: string, count: number, image?: string) {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('ob:christmas-basket', { detail: { name, count } }));
+    window.dispatchEvent(new CustomEvent('ob:christmas-basket', { detail: { name, count, image } }));
     window.dispatchEvent(new CustomEvent('ob:christmas-basket-count', { detail: { count } }));
   }
 }
@@ -228,7 +228,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     });
     const basketCount = cart.reduce((total, cartItem) => total + Math.max(0, cartItem.quantity), 0)
       + requestedQuantity;
-    announceChristmasCartAdd(item.name, basketCount);
+    announceChristmasCartAdd(item.name, basketCount, item.image);
 
     // Analytics and the authoritative stock check stay off the click-to-cart path.
     const win = window as unknown as Window & { fbq?: (...args: unknown[]) => void };
@@ -281,7 +281,11 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     if (items.length > 0) {
       const currentCount = cart.reduce((total, cartItem) => total + Math.max(0, cartItem.quantity), 0);
       const addedCount = items.reduce((total, item) => total + (Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1), 0);
-      announceChristmasCartAdd(items.length === 1 ? items[0].name : `${items.length} items`, currentCount + addedCount);
+      announceChristmasCartAdd(
+        items.length === 1 ? items[0].name : `${items.length} items`,
+        currentCount + addedCount,
+        items.length === 1 ? items[0].image : undefined
+      );
     }
     setCart((prevCart) => {
       let newCart = [...prevCart];
