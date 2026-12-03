@@ -282,13 +282,13 @@ VALUES (
     'onlinebar-assets',
     'onlinebar-assets',
     true,
-    8388608,
-    ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/avif']
+    20971520,
+    ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav']
 )
 ON CONFLICT (id) DO UPDATE
 SET public = true,
-    file_size_limit = 8388608,
-    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+    file_size_limit = 20971520,
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'];
 
 DROP POLICY IF EXISTS "Public read onlinebar assets" ON storage.objects;
 CREATE POLICY "Public read onlinebar assets"

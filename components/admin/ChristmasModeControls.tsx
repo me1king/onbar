@@ -79,7 +79,10 @@ export default function ChristmasModeControls({
             }));
         } catch (error) {
             console.error('[ChristmasMode] Could not upload the Christmas track:', error);
-            setMusicUploadError(error instanceof Error ? error.message : 'The Christmas track could not be uploaded.');
+            const message = error instanceof Error ? error.message : 'The Christmas track could not be uploaded.';
+            setMusicUploadError(/mime type .* (is )?not supported/i.test(message)
+                ? 'Supabase Storage is blocking audio uploads. Run supabase/CHRISTMAS_MUSIC_STORAGE_MIGRATION.sql in the Supabase SQL Editor, then retry.'
+                : message);
         } finally {
             setUploadingMusic(false);
             if (musicFileRef.current) musicFileRef.current.value = '';
