@@ -12,6 +12,8 @@ import { useEffect, useState, useRef } from "react";
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { formatPrice, cn, normalizeImage } from "@/lib/utils";
 import { normalizeCatalogNavigation, useSettings, type StoreSettings } from "@/lib/useSettings";
+import { isChristmasModeActive, isChristmasMomentEnabled } from "@/lib/christmasMode";
+import { ChristmasScrollProgress } from '@/components/christmas/ChristmasAnimations';
 
 interface SearchResult {
   id: number;
@@ -394,28 +396,31 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
     window.dispatchEvent(new Event('onbar:open-location-preferences'));
   };
 
+  const christmasModeActive = isChristmasModeActive(settings.christmas_mode);
   const navItems = [
-    { href: "/halloween", label: "Halloween Costumes" },
-    { href: "/tickets", label: "Halloween Tickets" },
+    ...(christmasModeActive ? [{ href: "/gifting", label: "Christmas Gifts" }] : []),
     { href: "/shop", label: "Build My Bar" },
     { href: "/beverages", label: "Drinks" },
     { href: "/bites", label: "Food" },
     { href: "/shop/snacks", label: "Munchies" },
     { href: "/souvenirs", label: "Souvenirs" },
     { href: "/shop/category/sale", label: "Deals" },
-    { href: "/shop/category/gifts", label: "Gifts" },
     { href: "/games", label: "Game Night" },
     { href: "/build-the-night", label: "Build the Night" },
     { href: "/blog", label: "Mixology" },
     { href: "/track", label: "Track" }
   ];
   const catalogNavItems = normalizeCatalogNavigation(settings.catalog?.navigation)
-    .filter(item => item.enabled);
+    .filter(item => item.enabled && !(christmasModeActive && (
+      item.id.toLowerCase() === 'gifts' || item.label.trim().toLowerCase() === 'gifts'
+    )));
 
   return (
     <header
       className={`sticky top-0 z-50 transition-all duration-300 ${
-        isScrolled
+        christmasModeActive
+          ? "christmas-after-dark-header bg-[#fbf5e8]/95 border-b border-amber-900/15 shadow-sm"
+          : isScrolled
           ? "bg-white/95 backdrop-blur-xl border-b border-slate-100 shadow-xl shadow-slate-200/50"
           : "bg-white/80 backdrop-blur-md border-b border-slate-100 shadow-sm"
       }`}
@@ -856,6 +861,7 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
           </nav>
         )}
       </div>
+      {isChristmasMomentEnabled(settings.christmas_mode, 'scrollProgress') && <ChristmasScrollProgress />}
     </header>
   );
 }

@@ -490,6 +490,16 @@ export async function POST(request: Request) {
       }
       return { ...item, product };
     });
+    const unpricedItem = normalizedLines.find((item) => {
+      const variantPrices = getStoredVariantPrices(item.product.variant_prices, item.product.beverage_specs);
+      const price = Number(variantPrices?.[item.size] ?? item.product.price);
+      return !Number.isFinite(price) || price <= 0;
+    });
+    if (unpricedItem) {
+      return NextResponse.json({
+        error: `${unpricedItem.product.name} does not have a valid price yet. Please remove it from your basket and contact the store.`
+      }, { status: 409 });
+    }
 
     const addonIds = [...new Set(normalizedLines.flatMap((item) => item.addonIds))];
     const addonsResult = addonIds.length

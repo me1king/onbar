@@ -5,8 +5,8 @@ import {
   Heart,
   Mail,
   MapPin,
+  Package,
   Phone,
-  Zap,
   ShieldCheck,
   Loader2,
   Camera,
@@ -24,10 +24,13 @@ import { Separator } from "../ui/separator";
 import { useSettings, type StoreSettings } from "@/lib/useSettings";
 import { cn } from "@/lib/utils";
 import { phoneCallHref, socialProfileHref, type SocialPlatform } from "@/lib/contactLinks";
+import { isChristmasModeActive, isChristmasMomentEnabled } from "@/lib/christmasMode";
+import { ChristmasHearth } from "@/components/christmas/ChristmasAnimations";
 
 export default function Footer({ initialSettings }: { initialSettings?: StoreSettings }) {
   const { settings: hookSettings, loading } = useSettings();
   const settings = initialSettings || hookSettings;
+  const christmasMode = isChristmasModeActive(settings.christmas_mode);
   const [email, setEmail] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error' | 'idle', message: string }>({ type: 'idle', message: "" });
@@ -129,7 +132,7 @@ export default function Footer({ initialSettings }: { initialSettings?: StoreSet
   ];
 
   return (
-    <footer className="border-t border-border bg-background pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
+    <footer className={`border-t border-border bg-background pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0 ${christmasMode ? 'christmas-after-dark-footer' : ''}`}>
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
         <div className="scroll-mt-24 border-b border-border py-10 sm:py-12" id="footer-newsletter">
           <div className="max-w-2xl mx-auto text-center">
@@ -267,12 +270,14 @@ export default function Footer({ initialSettings }: { initialSettings?: StoreSet
 
         <Separator className="my-8 opacity-50" />
 
+        {isChristmasMomentEnabled(settings.christmas_mode, 'hearthDecor') && <ChristmasHearth />}
+
         <div className="py-8 flex flex-col md:flex-row justify-between items-center gap-6">
           <div className="text-center md:text-left">
             <div className="flex items-center justify-center md:justify-start gap-2 text-xs font-black uppercase tracking-widest text-slate-400">
-              <span>© 2026 Online Bar™. Made with</span>
-              <Heart className="h-3 w-3 text-rose-500 fill-current" />
-              <span>All Rights Reserved.</span>
+              <span>© 2026 Online Bar™. Made with love.</span>
+              <Heart aria-hidden="true" className="h-3 w-3 text-rose-500 fill-current" />
+              <span>All rights reserved.</span>
             </div>
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight mt-2">
                 <span className="text-primary">{loading ? "..." : "Online Bar Nairobi"}</span>
@@ -281,8 +286,8 @@ export default function Footer({ initialSettings }: { initialSettings?: StoreSet
 
           <div className="flex items-center gap-3">
               <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-100">
-                  <Zap className="h-3 w-3 text-primary" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Chilled Dispatch</span>
+                  <Package className="h-3 w-3 text-primary" />
+                  <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">Delivery options at checkout</span>
               </div>
               <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-lg border border-slate-100">
                   <ShieldCheck className="h-3 w-3 text-emerald-500" />

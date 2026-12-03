@@ -114,7 +114,9 @@ export default function ProductDetailClient({
     || getSensoryProfile(product.sensory_metrics);
   const [quantity, setQuantity] = useState<number>(1);
   const [selectedVariant, setSelectedVariant] = useState<string>(
-    (product.sizes && product.sizes.length > 0) ? product.sizes[0] : 'Standard'
+    product.sizes?.find(size => getVariantPrice(product.price, variantPrices, size) > 0)
+      || product.sizes?.[0]
+      || 'Standard'
   );
   const [isAdding, setIsAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -235,10 +237,15 @@ export default function ProductDetailClient({
     intensity: dossier?.sensory_dna?.intensity ?? beverageDNA?.intensity ?? productDNA.intensity ?? productDNA.spice,
   };
 
-  const isSale = !variantPrices?.[selectedVariant] && product.old_price && Number(product.old_price) > Number(product.price);
-  const discountPercent = isSale ? Math.round((1 - (product.price / Number(product.old_price!))) * 100) : 0;
-  const savings = isSale ? (Number(product.old_price) - product.price) : 0;
   const selectedVariantPrice = getVariantPrice(product.price, variantPrices, selectedVariant);
+  const selectedPriceAvailable = Number.isFinite(selectedVariantPrice) && selectedVariantPrice > 0;
+  const oldPrice = Number(product.old_price);
+  const isSale = selectedPriceAvailable
+    && !variantPrices?.[selectedVariant]
+    && Number.isFinite(oldPrice)
+    && oldPrice > selectedVariantPrice;
+  const discountPercent = isSale ? Math.round((1 - (selectedVariantPrice / oldPrice)) * 100) : 0;
+  const savings = isSale ? oldPrice - selectedVariantPrice : 0;
   const points = Math.floor(selectedVariantPrice * orderEarnPercent / 100);
 
   const activeBundleItems = [product, ...bundleProducts].filter(p => boughtTogether.includes(p.id));
@@ -249,6 +256,10 @@ export default function ProductDetailClient({
   );
 
   const handleAddToCart = async () => {
+    if (!selectedPriceAvailable) {
+      setAddError('Price unavailable. Please contact us before ordering this item.');
+      return;
+    }
     setIsAdding(true);
     setAddError(null);
     const selectedAddons = foodAddons.filter(addon => selectedFoodAddonIds.includes(addon.id));
@@ -286,7 +297,7 @@ export default function ProductDetailClient({
     const selectedAddons = foodAddons.filter(addon => selectedFoodAddonIds.includes(addon.id));
     const addonTotal = selectedAddons.reduce((sum, addon) => sum + Number(addon.price), 0);
     const addonSummary = selectedAddons.length ? `\n*Extras:* ${selectedAddons.map(addon => addon.name).join(', ')}` : '';
-    const message = `Hello Online Bar Nairobi! I want to order:\n\n*Product:* ${product.name}\n*Variant:* ${selectedVariant}\n*Quantity:* ${quantity}${addonSummary}\n*Price:* ${formatPrice((selectedVariantPrice + addonTotal) * quantity)}\n\nIs this available?`;
+    const message = `Hello Online Bar Nairobi! I want to order:\n\n*Product:* ${product.name}\n*Variant:* ${selectedVariant}\n*Quantity:* ${quantity}${addonSummary}\n*Price:* ${selectedVariantPrice > 0 ? formatPrice((selectedVariantPrice + addonTotal) * quantity) : 'Price unavailable'}\n\nIs this available?`;
     window.open(`https://wa.me/${settings.contact.whatsapp}?text=${encodeURIComponent(message)}`, '_blank');
   };
 
@@ -412,7 +423,7 @@ export default function ProductDetailClient({
                     />
                 </div>
             ) : (
-                <div className="group relative aspect-square w-full min-w-0 transform overflow-hidden rounded-[2rem] border border-amber-100/70 bg-gradient-to-br from-amber-50 via-white to-rose-50 transition-transform duration-700 ease-out hover:scale-[1.02] sm:rounded-[2.5rem]">
+                <div className="christmas-product-image-frame group relative aspect-square w-full min-w-0 transform overflow-hidden rounded-[2rem] border border-amber-100/70 bg-gradient-to-br from-amber-50 via-white to-rose-50 transition-transform duration-700 ease-out hover:scale-[1.02] sm:rounded-[2.5rem]">
                     <div aria-hidden="true" className="pointer-events-none absolute inset-[16%] rounded-full bg-white/90 blur-3xl" />
                     {!isFoodProduct && product.beverage_specs?.model_3d_url && (
                         <div className="absolute top-6 right-6 z-20">
@@ -629,8 +640,15 @@ export default function ProductDetailClient({
 
                 <div className="space-y-3 min-w-0">
                     <div className="flex flex-wrap items-baseline gap-4">
-                        <span className="text-5xl font-black text-foreground tracking-tighter shrink-0">{formatPrice(selectedVariantPrice)}</span>
-                        {isSale && <span className="text-2xl text-slate-300 line-through font-bold shrink-0">{formatPrice(Number(product.old_price))}</span>}
+                        <span className="text-5xl font-black text-foreground tracking-tighter shrink-0">
+                            {selectedPriceAvailable ? formatPrice(selectedVariantPrice) : 'Price unavailable'}
+                        </span>
+                        {isSale && (
+                            <span className="flex shrink-0 items-center gap-2 text-2xl font-bold text-slate-300">
+                                <span className="text-xs uppercase tracking-wide">Was</span>
+                                <span className="line-through">{formatPrice(oldPrice)}</span>
+                            </span>
+                        )}
                     </div>
                     {isSale && (
                         <div className="flex flex-wrap items-center gap-3">
@@ -662,6 +680,7 @@ export default function ProductDetailClient({
                     <div className="grid grid-cols-2 gap-4">
                         {product.sizes?.map(size => {
                             const isSelected = selectedVariant === size;
+                            const variantPrice = getVariantPrice(product.price, variantPrices, size);
                             return (
                                 <button
                                     key={size}
@@ -674,14 +693,18 @@ export default function ProductDetailClient({
                                     )}
                                 >
                                     <span className={cn("text-[10px] font-black uppercase tracking-widest", isSelected ? "text-brand-red" : "text-slate-400")}>{size}</span>
-                                    <span className={cn("text-base font-black tracking-tight", isSelected ? "text-foreground" : "text-slate-500")}>{formatPrice(getVariantPrice(product.price, variantPrices, size))}</span>
+                                    <span className={cn("text-base font-black tracking-tight", isSelected ? "text-foreground" : "text-slate-500")}>
+                                        {variantPrice > 0 ? formatPrice(variantPrice) : 'Price unavailable'}
+                                    </span>
                                     {isSelected && <Check size={14} className="absolute top-4 right-4 text-brand-red" />}
                                 </button>
                             );
                         }) || (
                             <button className="p-6 rounded-[2rem] border-2 border-brand-red bg-rose-50 shadow-xl text-left flex flex-col gap-1.5">
                                 <span className="text-[10px] font-black uppercase tracking-widest text-brand-red">{product.size_label || 'Standard'}</span>
-                                <span className="text-base font-black tracking-tight">{formatPrice(selectedVariantPrice)}</span>
+                                <span className="text-base font-black tracking-tight">
+                                    {selectedVariantPrice > 0 ? formatPrice(selectedVariantPrice) : 'Price unavailable'}
+                                </span>
                             </button>
                         )}
                     </div>
@@ -783,10 +806,10 @@ export default function ProductDetailClient({
                     <div className="flex gap-4">
                         <Button
                             onClick={handleAddToCart}
-                            disabled={isAdding || ((product.is_bite || product.is_snack) && foodAddonsLoading) || (product.stock !== undefined && product.stock === 0)}
+                            disabled={isAdding || !selectedPriceAvailable || ((product.is_bite || product.is_snack) && foodAddonsLoading) || (product.stock !== undefined && product.stock === 0)}
                             className="flex-1 h-24 rounded-[2.5rem] bg-primary text-white font-black uppercase tracking-[0.3em] text-sm shadow-2xl shadow-primary/30 hover:scale-[1.02] active:scale-95 transition-all group border-none"
                         >
-                            {isAdding ? <Loader2 className="animate-spin" /> : justAdded ? <><Check size={20} className="mr-2" /> In Bag</> : <>Add {quantity} &bull; {formatPrice((selectedVariantPrice + foodAddons.filter(addon => selectedFoodAddonIds.includes(addon.id)).reduce((sum, addon) => sum + Number(addon.price), 0)) * quantity)}</>}
+                            {isAdding ? <Loader2 className="animate-spin" /> : justAdded ? <><Check size={20} className="mr-2" /> In Bag</> : !selectedPriceAvailable ? 'Price unavailable' : <>Add {quantity} &bull; {formatPrice((selectedVariantPrice + foodAddons.filter(addon => selectedFoodAddonIds.includes(addon.id)).reduce((sum, addon) => sum + Number(addon.price), 0)) * quantity)}</>}
                         </Button>
                         <button
                             onClick={() => {

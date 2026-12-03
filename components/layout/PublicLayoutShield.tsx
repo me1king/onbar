@@ -20,7 +20,8 @@ import {
     ChristmasBasketToast,
     ChristmasBasketTree
 } from '@/components/christmas/ChristmasAnimations';
-import { isChristmasMomentEnabled } from '@/lib/christmasMode';
+import ChristmasMusicPlayer from '@/components/christmas/ChristmasMusicPlayer';
+import { isChristmasModeActive, isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 // Lazy Load Non-Critical Components
 const AbandonedCartBar = dynamic(() => import('./AbandonedCartBar'), { ssr: false });
@@ -196,6 +197,10 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     return (
         <>
             <CustomerAnnouncementHost />
+            {isChristmasModeActive(settings.christmas_mode)
+                && settings.christmas_mode.musicEnabled
+                && settings.christmas_mode.musicUrl
+                && <ChristmasMusicPlayer src={settings.christmas_mode.musicUrl} volume={settings.christmas_mode.musicVolume} />}
             {isChristmasMomentEnabled(settings.christmas_mode, 'banner') && <ChristmasModeBanner />}
             {isChristmasMomentEnabled(settings.christmas_mode, 'basketToast') && <ChristmasBasketToast />}
             {isChristmasMomentEnabled(settings.christmas_mode, 'basketTree') && <ChristmasBasketTree />}

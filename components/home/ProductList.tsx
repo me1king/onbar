@@ -21,7 +21,7 @@ import { isStorefrontProductVisible } from '@/lib/productVisibility';
 import { isAllowed } from '@/lib/consentService';
 import { useSettings, type StoreSettings } from '@/lib/useSettings';
 import { ChristmasLoader } from '@/components/christmas/ChristmasAnimations';
-import { isChristmasMomentEnabled } from '@/lib/christmasMode';
+import { isChristmasModeActive, isChristmasMomentEnabled } from '@/lib/christmasMode';
 
 type Product = CatalogProduct;
 
@@ -39,6 +39,7 @@ export default function ProductList({
   categoryFilters?: StoreSettings['catalog']['categories'];
 }) {
   const { settings } = useSettings();
+  const christmasMode = isChristmasModeActive(settings.christmas_mode);
   const categories = useMemo(() => [
     { id: 'all', label: 'All menu' },
     ...(categoryFilters || settings.catalog.categories)
@@ -219,6 +220,8 @@ export default function ProductList({
       filtered.sort((a, b) => {
           const aPrice = getStartingPrice(a.price, getStoredVariantPrices(a.variant_prices, a.beverage_specs), a.sizes);
           const bPrice = getStartingPrice(b.price, getStoredVariantPrices(b.variant_prices, b.beverage_specs), b.sizes);
+          if (aPrice <= 0) return bPrice <= 0 ? 0 : 1;
+          if (bPrice <= 0) return -1;
           if (sortBy === 'low-to-high') return aPrice - bPrice;
           if (sortBy === 'high-to-low') return bPrice - aPrice;
           return (b.created_at ? new Date(b.created_at).getTime() : b.id)
@@ -321,7 +324,7 @@ export default function ProductList({
   }
 
   return (
-    <div className="mx-auto max-w-screen-2xl px-3 pb-24 pt-6 text-left scroll-mt-32 sm:px-6" id="catalog-start">
+    <div className={`mx-auto max-w-screen-2xl px-3 pb-24 pt-6 text-left scroll-mt-32 sm:px-6 ${christmasMode ? 'christmas-after-dark-catalog' : ''}`} id="catalog-start">
 
     <header className="mb-8 space-y-2 px-2 sm:mb-10">
       <p className="text-xs font-black uppercase tracking-[0.22em] text-primary">{kicker || 'Browse the live menu'}</p>

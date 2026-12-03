@@ -24,6 +24,7 @@ import { useSettings } from "@/lib/useSettings";
 import { Product } from "@/types/product";
 import { getStartingPrice, getStoredVariantPrices, getVariantPrice } from "@/lib/productPricing";
 import { isStorefrontProductVisible } from "@/lib/productVisibility";
+import { isChristmasModeActive } from "@/lib/christmasMode";
 
 const TIER_RANK: Record<string, number> = {
     'Explorer': 0,
@@ -43,13 +44,10 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
   const { addToCart } = useCart();
   const { isInWishlist, addToWishlist, removeFromWishlist } = useWishlist();
   const { settings } = useSettings();
+  const christmasMode = isChristmasModeActive(settings.christmas_mode);
 
   const imageUrl = normalizeImage(product.image || product.image_url);
   const variantPrices = getStoredVariantPrices(product.variant_prices, product.beverage_specs);
-  const isSale = !variantPrices || Object.keys(variantPrices).length === 0
-    ? product.old_price && Number(product.old_price) > Number(product.price)
-    : false;
-  const discountPercent = isSale ? Math.round((1 - (product.price / Number(product.old_price))) * 100) : 0;
 
   const minTier = product.min_loyalty_tier || 'Explorer';
   const isLocked = TIER_RANK[userTier] < TIER_RANK[minTier];
@@ -68,7 +66,12 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
 
   const isBiteOpen = checkIsBiteOpen();
   const isAvailableNow = product.is_available_now !== false;
-  const canPurchase = !isLocked && isBiteOpen && isAvailableNow && (product.stock || 0) > 0;
+  const quickAddVariant = product.sizes?.find(size => getVariantPrice(product.price, variantPrices, size) > 0)
+    || product.sizes?.[0]
+    || 'Standard';
+  const quickAddPrice = getVariantPrice(product.price, variantPrices, quickAddVariant);
+  const canPurchase = !isLocked && isBiteOpen && isAvailableNow && (product.stock || 0) > 0
+    && Number.isFinite(quickAddPrice) && quickAddPrice > 0;
   if (!allowUnpublishedPreview && !isStorefrontProductVisible(product)) return null;
   const beverageSpecs = product.beverage_specs;
   const abvDisplay = product.abv_label || beverageSpecs?.abv;
@@ -76,6 +79,10 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
   const regionDisplay = product.region || beverageSpecs?.region;
   const sizeDisplay = product.size_label || product.sizes?.[0];
   const startingPrice = getStartingPrice(product.price, variantPrices, product.sizes);
+  const oldPrice = Number(product.old_price);
+  const isSale = (!variantPrices || Object.keys(variantPrices).length === 0)
+    && startingPrice > 0 && Number.isFinite(oldPrice) && oldPrice > startingPrice;
+  const discountPercent = isSale ? Math.round((1 - (startingPrice / oldPrice)) * 100) : 0;
   const drinkDetails = [
     { label: 'Origin', value: originDisplay },
     { label: 'Region', value: regionDisplay },
@@ -106,20 +113,17 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
     }
 
     // Standardize variant selection for quick add
-    const variant = (product.sizes && product.sizes.length > 0) ? product.sizes[0] : 'Standard';
-    const variantPrice = getVariantPrice(product.price, variantPrices, variant);
-
     setIsAdding(true);
     setAddError(null);
     const result = await addToCart({
       id: product.id,
       name: product.name,
-      price: variantPrice,
-      base_price: variantPrice,
+      price: quickAddPrice,
+      base_price: quickAddPrice,
       image: imageUrl,
       quantity: 1,
       category: product.category,
-      size: variant,
+      size: quickAddVariant,
       wholesale_price: product.wholesale_price,
       wholesale_min_qty: product.wholesale_min_qty,
       stock: product.stock,
@@ -156,9 +160,9 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
 
   return (
     <>
-      <Card className="group relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white text-left text-foreground shadow-sm transition-all duration-300 hover:shadow-lg sm:rounded-2xl">
+      <Card className={`group relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white text-left text-foreground shadow-sm transition-all duration-300 hover:shadow-lg sm:rounded-2xl ${christmasMode ? 'christmas-after-dark-card' : ''}`}>
         {/* Visual Container */}
-        <div className="relative aspect-square min-w-0 overflow-hidden rounded-lg bg-gradient-to-br from-amber-50 via-white to-rose-50 p-1.5 sm:m-2 sm:rounded-xl sm:p-1.5">
+        <div className={`relative aspect-square min-w-0 overflow-hidden rounded-lg p-1.5 sm:m-2 sm:rounded-xl sm:p-1.5 ${christmasMode ? 'christmas-after-dark-product-art' : 'bg-gradient-to-br from-amber-50 via-white to-rose-50'}`}>
             <div aria-hidden="true" className="pointer-events-none absolute inset-[14%] rounded-full bg-white/90 blur-2xl" />
 
             {/* Premium Locked Overlay */}
@@ -206,7 +210,7 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
                     loading="lazy"
                     quality={90}
                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, (max-width: 1536px) 20vw, 16vw"
-                    className="object-contain scale-[1.15] mix-blend-multiply drop-shadow-[0_18px_16px_rgba(15,23,42,0.24)] transition-transform duration-700 group-hover:scale-125"
+                    className={`object-contain scale-[1.15] drop-shadow-[0_18px_16px_rgba(15,23,42,0.24)] transition-transform duration-700 group-hover:scale-125 ${christmasMode ? '' : 'mix-blend-multiply'}`}
                     onError={() => setImageError(true)}
                   />
                 ) : (
@@ -221,11 +225,13 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
             <div className="space-y-0.5 sm:space-y-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
                     <div className="shrink-0 rounded-full bg-primary px-2.5 py-1 text-xs font-black tracking-tight text-white shadow-lg shadow-primary/20 sm:px-3 sm:text-sm">
-                        {product.sizes?.length ? `From ${formatPrice(startingPrice)}` : formatPrice(product.price)}
+                        {startingPrice > 0
+                          ? product.sizes?.length ? `From ${formatPrice(startingPrice)}` : formatPrice(product.price)
+                          : 'Price unavailable'}
                     </div>
                     {isSale && (
-                        <span className="text-xs font-bold text-slate-400 line-through shrink-0">
-                            {formatPrice(Number(product.old_price))}
+                        <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-slate-400">
+                            <span>Was</span><span className="line-through">{formatPrice(oldPrice)}</span>
                         </span>
                     )}
                 </div>
@@ -299,7 +305,7 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
                     type="button"
                     onClick={handleAddToCart}
                     disabled={!canPurchase || isAdding}
-                    aria-label={`${product.is_bite || product.is_snack ? 'Buy' : 'Add to cart'} ${product.name}`}
+                    aria-label={`${product.is_bite || product.is_snack ? 'Choose options for' : 'Add to cart'} ${product.name}`}
                     className={cn(
                         "flex h-9 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-1.5 text-[8px] font-black uppercase leading-none tracking-normal transition-all sm:h-10 sm:text-[9px] sm:tracking-widest",
                         !canPurchase
@@ -312,20 +318,20 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
                     {isAdding ? <Loader2 size={12} className="animate-spin" /> : justAdded ? <Check size={12} /> : <ShoppingCart size={12} />}
                     <span className="truncate">
                         {!canPurchase
-                            ? (isLocked ? 'Locked' : !isAvailableNow ? 'Unavailable' : !isBiteOpen ? 'Closed' : 'Sold out')
+                            ? (isLocked ? 'Locked' : !isAvailableNow ? 'Unavailable' : !isBiteOpen ? 'Closed' : !Number.isFinite(quickAddPrice) || quickAddPrice <= 0 ? 'Price unavailable' : 'Sold out')
                             : justAdded
                                 ? 'Added'
                                 : product.stock === 0
                                     ? 'Out of stock'
                                     : product.is_bite || product.is_snack
-                                    ? 'Buy'
-                                    : <><span className="sm:hidden">Buy</span><span className="hidden sm:inline">Add to cart</span></>}
+                                    ? 'Choose options'
+                                    : <><span className="sm:hidden">Add</span><span className="hidden sm:inline">Add to cart</span></>}
                     </span>
                 </button>
                 <button
                     onClick={(e) => {
                         e.preventDefault();
-                        const message = `Hello Online Bar! I want to order:\n\n*Product:* ${product.name}\n${product.sizes?.length ? `*Size:* ${product.sizes[0]}\n` : ''}*Price:* ${formatPrice(product.sizes?.length ? getVariantPrice(product.price, variantPrices, product.sizes[0]) : product.price)}\n\nIs this available for dispatch?`;
+                        const message = `Hello Online Bar! I want to order:\n\n*Product:* ${product.name}\n${product.sizes?.length ? `*Size:* ${quickAddVariant}\n` : ''}*Price:* ${quickAddPrice > 0 ? formatPrice(quickAddPrice) : 'Price unavailable'}\n\nIs this available for dispatch?`;
                         window.open(`https://wa.me/${settings.contact.whatsapp}?text=${encodeURIComponent(message)}`, '_blank');
                     }}
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-100 bg-slate-50 text-primary transition-all hover:bg-primary/5 sm:h-10 sm:w-10 sm:rounded-xl"

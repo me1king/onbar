@@ -91,12 +91,10 @@ function getSignals(): VisitorExperienceSignals {
 
 export default function VisitorExperienceCard() {
   const [experienceId, setExperienceId] = useState<keyof typeof experienceContent>('home');
-  const [reason, setReason] = useState('');
 
   useEffect(() => {
     const result = chooseVisitorExperience(getSignals());
     setExperienceId(result.id);
-    setReason(result.reason);
   }, []);
 
   const experience = experienceContent[experienceId];
@@ -110,10 +108,9 @@ export default function VisitorExperienceCard() {
             <Icon aria-hidden="true" className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-primary">{experience.label} · picked for now</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-primary">{experience.label}</p>
             <h2 id="visitor-experience-title" className="mt-1 text-lg font-black text-slate-950 sm:text-xl">{experience.headline}</h2>
             <p className="mt-1 text-sm leading-6 text-slate-600">{experience.detail}</p>
-            <p className="mt-2 text-[11px] leading-5 text-slate-500">{reason}</p>
           </div>
         </div>
         <Link

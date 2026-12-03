@@ -61,9 +61,21 @@ export default function CategoryCatalog({
     });
 
     if (sortOrder === 'price-ascending') {
-      filtered.sort((a, b) => getStartingPrice(a.price, getStoredVariantPrices(a.variant_prices, a.beverage_specs), a.sizes) - getStartingPrice(b.price, getStoredVariantPrices(b.variant_prices, b.beverage_specs), b.sizes));
+      filtered.sort((a, b) => {
+        const aPrice = getStartingPrice(a.price, getStoredVariantPrices(a.variant_prices, a.beverage_specs), a.sizes);
+        const bPrice = getStartingPrice(b.price, getStoredVariantPrices(b.variant_prices, b.beverage_specs), b.sizes);
+        if (aPrice <= 0) return bPrice <= 0 ? 0 : 1;
+        if (bPrice <= 0) return -1;
+        return aPrice - bPrice;
+      });
     } else if (sortOrder === 'price-descending') {
-      filtered.sort((a, b) => getStartingPrice(b.price, getStoredVariantPrices(b.variant_prices, b.beverage_specs), b.sizes) - getStartingPrice(a.price, getStoredVariantPrices(a.variant_prices, a.beverage_specs), a.sizes));
+      filtered.sort((a, b) => {
+        const aPrice = getStartingPrice(a.price, getStoredVariantPrices(a.variant_prices, a.beverage_specs), a.sizes);
+        const bPrice = getStartingPrice(b.price, getStoredVariantPrices(b.variant_prices, b.beverage_specs), b.sizes);
+        if (aPrice <= 0) return bPrice <= 0 ? 0 : 1;
+        if (bPrice <= 0) return -1;
+        return bPrice - aPrice;
+      });
     }
     return filtered;
   }, [products, selectedType, selectedBrand, searchQuery, sortOrder]);

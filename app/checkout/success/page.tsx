@@ -28,6 +28,7 @@ interface Order {
     created_at: string;
     note?: string | null;
     gift_message?: string | null;
+    gift_recipient?: string | null;
     user_id: string | null;
     session_id: string | null;
     payment_method: string | null;
@@ -37,6 +38,7 @@ interface Order {
     order_items?: Array<{
         product_id: number | null;
         product_name?: string;
+        image_url?: string | null;
         quantity: number;
         unit_price: number;
         size?: string;

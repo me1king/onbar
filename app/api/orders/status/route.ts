@@ -95,10 +95,11 @@ export async function GET(request: Request) {
     .map((item) => item.product_id)
     .filter((productId): productId is number => typeof productId === 'number'))];
   let productNames = new Map<number, string>();
+  let productImages = new Map<number, string | null>();
   if (productIds.length > 0) {
     const { data: products, error: productsError } = await database
       .from('products')
-      .select('id, name')
+      .select('id, name, image_url')
       .in('id', productIds);
     if (productsError) {
       console.error('[OrderStatus] Could not load product names for receipt:', productsError);
@@ -107,6 +108,7 @@ export async function GET(request: Request) {
       }
     } else {
       productNames = new Map((products || []).map((product) => [product.id, product.name]));
+      productImages = new Map((products || []).map((product) => [product.id, product.image_url]));
     }
   }
 
@@ -128,6 +130,7 @@ export async function GET(request: Request) {
         product_id: item.product_id,
         product_name: item.product_name_snapshot
           || (item.product_id ? productNames.get(item.product_id) : undefined),
+        image_url: item.product_id ? productImages.get(item.product_id) || null : null,
         quantity: item.quantity,
         unit_price: item.unit_price,
         size: item.size,

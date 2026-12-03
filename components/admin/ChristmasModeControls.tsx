@@ -1,18 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { CalendarDays, Save } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, Music2, Save, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { supabase } from '@/lib/supabaseClient';
 import {
     CHRISTMAS_MOMENTS,
     getKenyaCalendarDate,
+    isValidChristmasMusicUrl,
     isChristmasModeActive,
     type ChristmasModeSettings,
     type ChristmasMomentKey
 } from '@/lib/christmasMode';
 
 const GROUPS = ['Storefront', 'Shopping', 'Orders'] as const;
+const CHRISTMAS_TRACK_TYPES: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    ogg: 'audio/ogg',
+    wav: 'audio/wav'
+};
+const MAX_TRACK_BYTES = 20 * 1024 * 1024;
 
 export default function ChristmasModeControls({
     value,
@@ -24,8 +34,55 @@ export default function ChristmasModeControls({
     onSave: (settings: ChristmasModeSettings) => void;
 }) {
     const [draft, setDraft] = useState(value);
+    const [uploadingMusic, setUploadingMusic] = useState(false);
+    const [musicUploadError, setMusicUploadError] = useState('');
+    const musicFileRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => setDraft(value), [value]);
+
+    const uploadChristmasTrack = async (file?: File) => {
+        if (!file) return;
+        const extension = file.name.split('.').pop()?.toLowerCase() || '';
+        const contentType = CHRISTMAS_TRACK_TYPES[extension];
+        if (!contentType) {
+            setMusicUploadError('Choose an MP3, M4A, OGG, or WAV audio file.');
+            return;
+        }
+        if (file.size > MAX_TRACK_BYTES) {
+            setMusicUploadError('The music track must be 20 MB or smaller.');
+            return;
+        }
+        if (!supabase) {
+            setMusicUploadError('Media storage is not configured, so the track could not be uploaded.');
+            return;
+        }
+
+        setUploadingMusic(true);
+        setMusicUploadError('');
+        try {
+            const path = 'christmas-music/storefront-track';
+            const { error } = await supabase.storage.from('onlinebar-assets').upload(path, file, {
+                cacheControl: '3600',
+                contentType,
+                upsert: true
+            });
+            if (error) throw error;
+
+            const { data } = supabase.storage.from('onlinebar-assets').getPublicUrl(path);
+            if (!data.publicUrl) throw new Error('Storage did not return a public music URL.');
+            setDraft(current => ({
+                ...current,
+                musicUrl: `${data.publicUrl}?v=${Date.now()}`,
+                musicEnabled: true
+            }));
+        } catch (error) {
+            console.error('[ChristmasMode] Could not upload the Christmas track:', error);
+            setMusicUploadError(error instanceof Error ? error.message : 'The Christmas track could not be uploaded.');
+        } finally {
+            setUploadingMusic(false);
+            if (musicFileRef.current) musicFileRef.current.value = '';
+        }
+    };
 
     const updateMoment = (key: ChristmasMomentKey, enabled: boolean) => {
         setDraft(current => ({ ...current, moments: { ...current.moments, [key]: enabled } }));
@@ -39,6 +96,7 @@ export default function ChristmasModeControls({
             : draft.endsOn && today > draft.endsOn
                 ? `Schedule ended ${draft.endsOn}`
                 : isChristmasModeActive(draft) ? 'Live now' : 'Scheduled';
+    const musicUrlIsValid = isValidChristmasMusicUrl(draft.musicUrl);
 
     return (
         <Card className="space-y-7 rounded-[2rem] border border-emerald-900/15 bg-gradient-to-br from-emerald-950 to-emerald-900 p-6 text-white shadow-sm sm:p-8">
@@ -93,6 +151,88 @@ export default function ChristmasModeControls({
                 </p>
             </div>
 
+            <section aria-labelledby="christmas-music-title" className="space-y-4 rounded-2xl border border-white/15 bg-white/5 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h3 id="christmas-music-title" className="flex items-center gap-2 text-sm font-black uppercase text-amber-100">
+                            <Music2 aria-hidden="true" className="h-4 w-4" /> Christmas music
+                        </h3>
+                        <p className="mt-1 text-xs leading-5 text-emerald-50/70">
+                            Upload an MP3, M4A, OGG, or WAV up to 20 MB, or paste a public audio URL. Storefront playback fades in over five seconds; visitors may need to tap Play because browsers block automatic sound.
+                        </p>
+                    </div>
+                    <label className="inline-flex min-h-11 shrink-0 items-center gap-3 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-emerald-50">
+                        <input
+                            type="checkbox"
+                            role="switch"
+                            aria-label="Enable Christmas music"
+                            checked={draft.musicEnabled}
+                            disabled={saving}
+                            onChange={event => setDraft(current => ({ ...current, musicEnabled: event.target.checked }))}
+                            className="h-4 w-4 accent-amber-300"
+                        />
+                        {draft.musicEnabled ? 'Enabled' : 'Off'}
+                    </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                    <Input
+                        type="url"
+                        aria-label="Christmas music track URL"
+                        placeholder="https://... (public MP3/M4A/OGG/WAV URL)"
+                        value={draft.musicUrl}
+                        maxLength={2048}
+                        disabled={saving || uploadingMusic}
+                        onChange={event => setDraft(current => ({ ...current, musicUrl: event.target.value }))}
+                        className="min-h-11 border-white/20 bg-white text-slate-900 placeholder:text-slate-500"
+                    />
+                    <Button
+                        type="button"
+                        disabled={saving || uploadingMusic}
+                        onClick={() => musicFileRef.current?.click()}
+                        className="min-h-11 rounded-xl bg-white px-4 font-bold text-emerald-950 hover:bg-amber-100"
+                    >
+                        <Upload aria-hidden="true" className="mr-2 h-4 w-4" />
+                        {uploadingMusic ? 'Uploading…' : 'Upload track'}
+                    </Button>
+                    <input
+                        ref={musicFileRef}
+                        type="file"
+                        accept=".mp3,.m4a,.ogg,.wav,audio/mpeg,audio/mp4,audio/ogg,audio/wav"
+                        className="sr-only"
+                        aria-label="Choose Christmas music file"
+                        onChange={event => { void uploadChristmasTrack(event.target.files?.[0]); }}
+                    />
+                </div>
+
+                {musicUploadError && <p role="alert" className="text-xs font-semibold text-rose-200">{musicUploadError}</p>}
+                {!musicUrlIsValid && <p role="alert" className="text-xs font-semibold text-rose-200">Enter a public HTTPS audio URL.</p>}
+
+                {draft.musicUrl && (
+                    <audio
+                        controls
+                        preload="none"
+                        src={draft.musicUrl}
+                        className="h-10 w-full"
+                        aria-label="Preview Christmas music track"
+                    />
+                )}
+
+                <label className="grid gap-2 text-xs font-bold uppercase tracking-wider text-amber-100">
+                    <span>Maximum playback volume: {Math.round(draft.musicVolume * 100)}%</span>
+                    <input
+                        type="range"
+                        min="0.1"
+                        max="0.7"
+                        step="0.05"
+                        value={draft.musicVolume}
+                        disabled={saving}
+                        onChange={event => setDraft(current => ({ ...current, musicVolume: Number(event.target.value) }))}
+                        className="w-full accent-amber-300"
+                    />
+                </label>
+            </section>
+
             <div className="grid gap-6 lg:grid-cols-3">
                 {GROUPS.map(group => (
                     <fieldset key={group} className="space-y-3">
@@ -116,7 +256,7 @@ export default function ChristmasModeControls({
             <div className="flex justify-end border-t border-white/15 pt-5">
                 <Button
                     type="button"
-                    disabled={saving || Boolean(draft.startsOn && draft.endsOn && draft.startsOn > draft.endsOn)}
+                    disabled={saving || Boolean(draft.startsOn && draft.endsOn && draft.startsOn > draft.endsOn) || !musicUrlIsValid}
                     onClick={() => onSave(draft)}
                     className="min-h-11 rounded-xl bg-amber-100 px-5 font-black text-emerald-950 hover:bg-amber-200"
                 >

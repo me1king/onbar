@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CalendarDays, Lightbulb, Snowflake, X } from 'lucide-react';
+import Image from 'next/image';
+import { ArrowRight, CalendarDays, Lightbulb, Mail, Send, Snowflake, X } from 'lucide-react';
 import { getKenyaCalendarDate } from '@/lib/christmasMode';
 
 const BASKET_EVENT = 'ob:christmas-basket';
@@ -33,6 +34,267 @@ function markAnimationSeen(key: string) {
     } catch {
         // The module-level set still prevents repeats while the storefront remains open.
     }
+}
+
+export function ChristmasHeroDecor({ snowfall = true, lights = true }: { snowfall?: boolean; lights?: boolean }) {
+    const bulbColors = ['#d9a441', '#c8344f', '#e7bd61', '#4e9872'];
+
+    return (
+        <div className="christmas-hero-decor" aria-hidden="true">
+            {snowfall && <div className="christmas-hero-snow" />}
+            {lights && (
+                <div className="christmas-hero-lights">
+                    <svg viewBox="0 0 1200 100" preserveAspectRatio="none">
+                        <path d="M0 8Q600 118 1200 8" fill="none" stroke="#8b7552" strokeWidth="2" />
+                        {Array.from({ length: 13 }, (_, index) => {
+                            const x = (index + 1) * (1200 / 14);
+                            const t = x / 1200;
+                            const y = 8 + 220 * t * (1 - t);
+                            const color = bulbColors[index % bulbColors.length];
+                            return (
+                                <g key={index} className="christmas-hero-bulb" style={{ animationDelay: `${index * 0.12}s` }}>
+                                    <line x1={x} y1={y} x2={x} y2={y + 9} stroke="#8b7552" strokeWidth="2" />
+                                    <circle cx={x} cy={y + 14} r="5" fill={color} />
+                                </g>
+                            );
+                        })}
+                    </svg>
+                    <div className="christmas-hero-baubles">
+                        {[9, 29, 70, 91].map((left, index) => (
+                            <span key={left} style={{ left: `${left}%`, animationDelay: `${index * -0.8}s` }}>
+                                <i />
+                                <b style={{ backgroundColor: bulbColors[(index + 1) % bulbColors.length] }} />
+                            </span>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function getChristmasSeasonMessage() {
+    const today = getKenyaCalendarDate();
+    const [year, month, day] = today.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const season = { countdown: '', note: '' };
+
+    if (month === 12 && day === 24) {
+        season.countdown = 'Christmas Eve · 1 sleep to Christmas';
+        season.note = 'Wishing you a warm and joyful Christmas Eve.';
+    } else if (month === 12 && day === 25) {
+        season.countdown = 'Merry Christmas · Krismasi Njema!';
+        season.note = 'May your Christmas be bright and full of good company.';
+    } else if (month === 12 && day === 26) {
+        season.countdown = 'Boxing Day';
+        season.note = 'Happy Boxing Day. We hope you get a little time to relax.';
+    } else if (month === 12 && day >= 27 && day <= 30) {
+        season.countdown = 'The festive season continues';
+        season.note = 'New Year is around the corner.';
+    } else if (month === 12 && day === 31) {
+        season.countdown = 'New Year’s Eve';
+        season.note = 'Wishing you a bright start to the new year.';
+    } else if (month === 1 && day === 1) {
+        season.countdown = 'Happy New Year!';
+        season.note = 'Heri ya Mwaka Mpya from all of us at Online Bar.';
+    } else if (month === 1 && day >= 2 && day <= 6) {
+        season.countdown = 'The festive season is winding down';
+        season.note = 'Thank you for celebrating with Online Bar.';
+    }
+
+    if (season.countdown) return season;
+
+    const targetYear = today > `${year}-12-25` ? year + 1 : year;
+    const days = Math.round((Date.UTC(targetYear, 11, 25) - date.getTime()) / 86_400_000);
+    season.countdown = days === 1 ? '1 sleep to Christmas' : `${days} sleeps to Christmas`;
+    if (month === 12) season.note = 'Make the most of the festive season.';
+    return season;
+}
+
+export function ChristmasCountdownBadge({
+    showCountdown = true,
+    showSeasonalNote = true
+}: {
+    showCountdown?: boolean;
+    showSeasonalNote?: boolean;
+}) {
+    const [season, setSeason] = useState<{ countdown: string; note: string } | null>(null);
+
+    useEffect(() => {
+        const updateSeason = () => setSeason(getChristmasSeasonMessage());
+        updateSeason();
+        const timer = window.setInterval(updateSeason, 60_000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    if (!season || (!showCountdown && (!showSeasonalNote || !season.note))) return null;
+    return (
+        <div className="christmas-season-message">
+            {showCountdown && (
+                <p className="christmas-countdown-badge" aria-label={season.countdown}>
+                    <span aria-hidden="true" />
+                    {season.countdown}
+                </p>
+            )}
+            {showSeasonalNote && season.note && <p className="christmas-seasonal-note">{season.note}</p>}
+        </div>
+    );
+}
+
+export function ChristmasLetterToSanta() {
+    const [recipient, setRecipient] = useState('');
+    const [note, setNote] = useState('');
+    const [status, setStatus] = useState<{ type: 'success' | 'error' | ''; message: string }>({ type: '', message: '' });
+
+    const saveGiftNote = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const trimmedRecipient = recipient.trim();
+        const trimmedNote = note.trim();
+        if (!trimmedRecipient && !trimmedNote) {
+            setStatus({ type: 'error', message: 'Add a recipient name or a short gift note first.' });
+            return;
+        }
+
+        try {
+            sessionStorage.setItem('ob_gift_note', trimmedNote);
+            sessionStorage.setItem('ob_gift_recipient', trimmedRecipient);
+            setStatus({
+                type: 'success',
+                message: 'Saved for checkout. Your note and recipient will appear in the real gift details for this order.'
+            });
+        } catch (error) {
+            console.error('[ChristmasMode] Could not save the gift note for checkout:', error);
+            try {
+                sessionStorage.removeItem('ob_gift_note');
+                sessionStorage.removeItem('ob_gift_recipient');
+            } catch (cleanupError) {
+                console.warn('[ChristmasMode] Could not clear a partially saved gift note:', cleanupError);
+            }
+            setStatus({
+                type: 'error',
+                message: 'This browser could not save the gift details. Please add them directly in checkout.'
+            });
+        }
+    };
+
+    return (
+        <section className="christmas-letter-section mx-auto my-10 grid max-w-7xl items-center gap-8 rounded-[2rem] border border-amber-900/10 bg-gradient-to-br from-amber-50 via-white to-rose-50 p-6 shadow-sm sm:my-14 sm:grid-cols-[0.8fr_1.2fr] sm:p-10">
+            <div className="christmas-letter-art" aria-hidden="true">
+                <Mail className="h-16 w-16 text-rose-800" strokeWidth={1.4} />
+                <span>For someone special</span>
+            </div>
+            <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-rose-800">A festive note</p>
+                <h2 className="mt-2 text-3xl font-black tracking-tight text-[#2a2118]">Add a little Christmas magic</h2>
+                <p className="mt-2 max-w-xl text-sm leading-6 text-[#6b5f4c]">
+                    Write a gift note and recipient name. They’ll be saved in this browser and added to your order details when you continue to checkout.
+                </p>
+                <form className="mt-5 space-y-3" onSubmit={saveGiftNote}>
+                    <label className="block text-xs font-bold text-[#4a3f2e]">
+                        Recipient name
+                        <input
+                            value={recipient}
+                            onChange={event => setRecipient(event.target.value)}
+                            maxLength={100}
+                            autoComplete="off"
+                            className="mt-1.5 min-h-11 w-full rounded-xl border border-amber-900/15 bg-white px-3 text-sm text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                            placeholder="Who is this gift for?"
+                        />
+                    </label>
+                    <label className="block text-xs font-bold text-[#4a3f2e]">
+                        Your gift message
+                        <textarea
+                            value={note}
+                            onChange={event => setNote(event.target.value)}
+                            maxLength={140}
+                            rows={3}
+                            className="mt-1.5 w-full resize-y rounded-xl border border-amber-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                            placeholder="Write a short message (up to 140 characters)"
+                        />
+                        <span className="mt-1 block text-right font-medium text-slate-500">{note.length} / 140</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button type="submit" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white transition hover:bg-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                            <Send aria-hidden="true" className="h-4 w-4" /> Save gift note
+                        </button>
+                        <Link href="/checkout" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-900/15 bg-white px-4 text-sm font-bold text-emerald-950 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                            Review cart & checkout <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                        </Link>
+                    </div>
+                </form>
+                {status.message && (
+                    <p role={status.type === 'error' ? 'alert' : 'status'} className={`mt-3 text-xs font-semibold ${status.type === 'error' ? 'text-rose-700' : 'text-emerald-800'}`}>
+                        {status.message}
+                    </p>
+                )}
+            </div>
+        </section>
+    );
+}
+
+export function ChristmasHearth() {
+    return (
+        <div className="christmas-hearth" aria-hidden="true">
+            <svg viewBox="0 0 160 112" fill="none">
+                <path d="M12 16h136v88H12z" fill="#b85c4a" />
+                <path d="M12 29h136M12 56h136M12 83h136M44 16v13m52 0V16m-40 27v13m52 0V43M44 70v13m52 0V70" stroke="#984334" strokeWidth="2" />
+                <path d="M35 104V59c0-17 19-28 45-28s45 11 45 28v45" fill="#49352d" />
+                <path d="M57 94c-13-17 5-23 4-42 12 9 10 18 12 23 10-12 7-25 16-35 3 19 20 29 10 54H57Z" fill="#ee7b32" className="christmas-hearth-flame" />
+                <path d="M71 94c-7-10 5-16 7-26 8 8 12 13 7 26H71Z" fill="#ffd36b" className="christmas-hearth-flame-inner" />
+                <path d="M56 96h48" stroke="#6b422d" strokeWidth="7" strokeLinecap="round" />
+            </svg>
+        </div>
+    );
+}
+
+export function ChristmasGreetingMarquee() {
+    const greetings = ['Merry Christmas', 'Krismasi Njema', 'Heri ya Mwaka Mpya', 'Season’s greetings'];
+    const text = greetings.map(greeting => <span key={greeting}>{greeting}</span>);
+
+    return (
+        <div className="christmas-greeting-marquee" role="img" aria-label="Merry Christmas from Online Bar">
+            <div className="christmas-greeting-track" aria-hidden="true">
+                <div>{text}</div>
+                <div>{text}</div>
+            </div>
+        </div>
+    );
+}
+
+export function ChristmasScrollProgress() {
+    const fillRef = useRef<HTMLSpanElement>(null);
+    const sleighRef = useRef<HTMLSpanElement>(null);
+
+    useEffect(() => {
+        let frame = 0;
+        const update = () => {
+            if (frame) window.cancelAnimationFrame(frame);
+            frame = window.requestAnimationFrame(() => {
+                const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+                const progress = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
+                const position = `${progress * 100}%`;
+                fillRef.current?.style.setProperty('width', position);
+                sleighRef.current?.style.setProperty('left', position);
+            });
+        };
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update);
+        update();
+        return () => {
+            window.removeEventListener('scroll', update);
+            window.removeEventListener('resize', update);
+            if (frame) window.cancelAnimationFrame(frame);
+        };
+    }, []);
+
+    return (
+        <div className="christmas-scroll-progress" aria-hidden="true">
+            <span ref={fillRef} className="christmas-scroll-progress-fill" />
+            <span ref={sleighRef} className="christmas-scroll-progress-sleigh">
+                <SleighIllustration />
+            </span>
+        </div>
+    );
 }
 
 export function ElfIllustration({ className = '' }: { className?: string }) {
@@ -72,6 +334,25 @@ function SantaIllustration({ className = '' }: { className?: string }) {
     );
 }
 
+function SleighIllustration({ className = '' }: { className?: string }) {
+    return (
+        <svg aria-hidden="true" viewBox="0 0 128 58" fill="none" className={className}>
+            <path d="M40 19h70l-9 17H56c-8 0-13-6-16-17Z" fill="#b91c1c" />
+            <path d="M48 22h54" stroke="#fbbf24" strokeWidth="4" />
+            <path d="M39 17c-5-8-12-10-19-7 6 1 9 5 10 10m3-8-4-7m8 7 3-8" stroke="#fef3c7" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="23" cy="15" r="2" fill="#fbbf24" />
+            <path d="M31 27c-7 1-13 6-14 13 6-3 13-4 20-3m-7-10-4-7m8 7 5-7" stroke="#fef3c7" strokeWidth="3" strokeLinecap="round" />
+            <path d="M54 15c2-7 8-11 15-10l10 5 6 13H57l-4-8Z" fill="#f3c59d" />
+            <path d="m52 16 6-12 17 2 4 5-12-1-10 10Z" fill="#b91c1c" />
+            <circle cx="78" cy="10" r="4" fill="#fff7ed" />
+            <path d="M60 28h12m13 0h12" stroke="#fbbf24" strokeWidth="3" strokeLinecap="round" />
+            <path d="M40 38c10 9 34 12 57 8 8-1 13-5 15-10-3 10-11 16-23 18-21 4-43 0-55-10-4-3-7-6-8-11l7 5Z" stroke="#fef3c7" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M92 17h17l8 5-2 5H96l-4-10Z" fill="#166534" />
+            <path d="M98 17v10m8-10v10" stroke="#fbbf24" strokeWidth="3" />
+        </svg>
+    );
+}
+
 function GiftBox({ className = '', delay = '' }: { className?: string; delay?: string }) {
     return (
         <span aria-hidden="true" className={`christmas-gift-box ${className}`} style={{ animationDelay: delay }}>
@@ -87,6 +368,7 @@ export function SantaSleighFlyby() {
     const hideTimer = useRef<number | null>(null);
 
     useEffect(() => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         const checkScroll = () => {
             if (hasSeenAnimation('sleigh-flyby')) return;
             const hero = document.getElementById('homepage-hero');
@@ -108,7 +390,7 @@ export function SantaSleighFlyby() {
     return (
         <div aria-hidden="true" className="christmas-sleigh-flyby">
             <span className="christmas-sleigh">
-                <span>🎅</span><span className="christmas-sleigh-runner">🛷</span>
+                <SleighIllustration className="christmas-sleigh-art" />
             </span>
         </div>
     );
@@ -116,8 +398,15 @@ export function SantaSleighFlyby() {
 
 export function ChristmasMoonlitSleigh() {
     const [animate, setAnimate] = useState(false);
+    const [reducedMotion, setReducedMotion] = useState(false);
+    const sleighPath = 'M-120 210 C90 30 250 0 420 120 C570 260 760 250 1120 20';
 
     useEffect(() => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            setReducedMotion(true);
+            setAnimate(true);
+            return;
+        }
         if (hasSeenAnimation('moonlit-sleigh')) return;
         markAnimationSeen('moonlit-sleigh');
         setAnimate(true);
@@ -126,7 +415,17 @@ export function ChristmasMoonlitSleigh() {
     return (
         <div className="christmas-moonlit-scene" aria-hidden="true">
             <span className="christmas-moon" />
-            {animate && <span className="christmas-moonlit-sleigh">🎅🛷</span>}
+            <svg className="christmas-moonlit-flight" viewBox="0 0 1000 600" preserveAspectRatio="none">
+                <path className={`christmas-moonlit-trail ${animate && !reducedMotion ? 'is-visible' : ''}`} d={sleighPath} pathLength="1000" />
+                {animate && (
+                    <g className="christmas-moonlit-sleigh" transform={reducedMotion ? 'translate(850 135)' : undefined}>
+                        <svg x="-48" y="-22" width="96" height="44" viewBox="0 0 128 58">
+                            <SleighIllustration />
+                        </svg>
+                        {!reducedMotion && <animateMotion dur="8s" path={sleighPath} rotate="auto" fill="freeze" />}
+                    </g>
+                )}
+            </svg>
         </div>
     );
 }
@@ -170,7 +469,7 @@ export function ChristmasCollectionFeature({
         <section
             ref={sectionRef}
             aria-labelledby="christmas-collection-title"
-            className={`christmas-collection relative isolate mx-auto my-8 max-w-7xl overflow-hidden rounded-[2rem] bg-[#102c24] px-5 py-9 text-amber-50 shadow-xl sm:my-12 sm:px-10 sm:py-12 ${entered ? 'is-entered' : ''} ${animate ? 'is-animated' : entered ? 'is-static' : ''}`}
+            className={`christmas-collection relative isolate mx-auto my-8 max-w-7xl overflow-hidden rounded-[2rem] border border-emerald-900/10 bg-gradient-to-br from-emerald-50 via-amber-50 to-rose-50 px-5 py-9 text-emerald-950 shadow-xl sm:my-12 sm:px-10 sm:py-12 ${entered ? 'is-entered' : ''} ${animate ? 'is-animated' : entered ? 'is-static' : ''}`}
         >
             {twinklingLights && (
                 <div className="christmas-lights" aria-hidden="true">
@@ -179,18 +478,18 @@ export function ChristmasCollectionFeature({
             )}
             <div className="relative z-10 grid items-center gap-8 md:grid-cols-[1fr_auto]">
                 <div>
-                    <p className="text-[10px] font-black uppercase tracking-[0.24em] text-amber-300">A little Christmas magic</p>
+                    <p className="text-[10px] font-black uppercase tracking-[0.24em] text-red-800">A little Christmas magic</p>
                     <h2 id="christmas-collection-title" className="mt-2 text-2xl font-black uppercase tracking-tight sm:text-4xl">
                         Make room for a little joy
                     </h2>
-                    <p className="mt-3 max-w-xl text-sm leading-6 text-amber-50/75">
+                    <p className="mt-3 max-w-xl text-sm leading-6 text-emerald-900/75">
                         Explore gifts for someone special or build a basket for your gathering. Your live menu and prices stay the source of truth.
                     </p>
                     <div className="mt-6 flex flex-wrap gap-3">
                         <Link href="/gifting" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-100 px-5 text-xs font-black uppercase tracking-wider text-emerald-950 transition hover:bg-amber-200">
                             Shop gifts <ArrowRight className="h-4 w-4" />
                         </Link>
-                        <Link href="/build-my-night" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-100/30 px-5 text-xs font-black uppercase tracking-wider text-amber-50 transition hover:bg-white/10">
+                        <Link href="/build-my-night" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-900/20 px-5 text-xs font-black uppercase tracking-wider text-emerald-950 transition hover:bg-white/70">
                             Build my night <ArrowRight className="h-4 w-4" />
                         </Link>
                     </div>
@@ -247,7 +546,7 @@ export function ChristmasSantaSignoff() {
                         </h2>
                     </div>
                 </div>
-                <Link href="/build-my-night" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-900 px-6 text-xs font-black uppercase tracking-wider text-white transition hover:bg-emerald-800">
+                <Link href="/build-my-night" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-emerald-600 px-6 text-xs font-black uppercase tracking-wider text-white transition hover:bg-emerald-700">
                     Build your Christmas night <ArrowRight className="h-4 w-4" />
                 </Link>
             </div>
@@ -298,6 +597,8 @@ export function ChristmasBasketTree() {
         return () => window.removeEventListener('ob:christmas-basket-count', onAdd);
     }, []);
 
+    if (count === 0) return null;
+
     return (
         <div className="christmas-basket-tree" role="status" aria-label={`${count} basket ${count === 1 ? 'item' : 'items'} lighting the Christmas tree`}>
             <span className="christmas-tree-star" aria-hidden="true">✦</span>
@@ -307,8 +608,8 @@ export function ChristmasBasketTree() {
             {ornaments.map(([left, top], index) => (
                 <span
                     key={index}
-                    className={`christmas-tree-ornament ${index < count ? 'is-lit' : ''}`}
-                    style={{ left: `${left}%`, top: `${top}%` }}
+                    className={`christmas-tree-ornament ${index < Math.min(count, 6) ? 'is-lit' : ''}`}
+                    style={{ left: `${left}%`, top: `${top}%`, animationDelay: `${index * 80}ms` }}
                     aria-hidden="true"
                 />
             ))}
@@ -388,16 +689,17 @@ export function ChristmasUnwrapOverlay({ productKey }: { productKey: string | nu
         if (hasSeenAnimation(key)) return;
         markAnimationSeen(key);
         setOpening(true);
-        const timer = window.setTimeout(() => setOpening(false), 2400);
+        const timer = window.setTimeout(() => setOpening(false), 2350);
         return () => window.clearTimeout(timer);
     }, [productKey]);
 
     if (!opening) return null;
     return (
         <div className="christmas-unwrapping is-opening" aria-hidden="true">
+            <span className="christmas-unwrapping-box" />
             <span className="christmas-unwrapping-lid" />
             <span className="christmas-unwrapping-ribbon" />
-            <span className="christmas-unwrapping-bow">🎀</span>
+            <span className="christmas-unwrapping-bow" />
         </div>
     );
 }
@@ -475,7 +777,8 @@ interface WorkshopOrder {
     customer_name: string;
     status: string;
     gift_message?: string | null;
-    order_items?: Array<{ product_name?: string; quantity: number; is_mystery_gift?: boolean }>;
+    gift_recipient?: string | null;
+    order_items?: Array<{ product_name?: string; image_url?: string | null; quantity: number; is_mystery_gift?: boolean }>;
 }
 
 export function ChristmasWorkshopAnimation({
@@ -498,7 +801,7 @@ export function ChristmasWorkshopAnimation({
 
     useEffect(() => {
         if (!visible) return;
-        const timer = window.setTimeout(() => setVisible(false), 4800);
+        const timer = window.setTimeout(() => setVisible(false), 5000);
         return () => window.clearTimeout(timer);
     }, [order.id, visible]);
 
@@ -523,14 +826,14 @@ export function ChristmasWorkshopAnimation({
                         : `Order #${order.id} is saved and waiting for confirmation.`;
 
     return (
-        <section className="christmas-workshop my-6 rounded-[1.75rem] border border-emerald-900/10 bg-gradient-to-br from-emerald-950 to-emerald-900 p-5 text-amber-50 shadow-xl sm:p-7" aria-label={`Christmas order moment for order ${order.id}`}>
+        <section className="christmas-workshop my-6 rounded-[1.75rem] border border-emerald-900/10 bg-gradient-to-br from-emerald-50 via-amber-50 to-white p-5 text-emerald-950 shadow-xl sm:p-7" aria-label={`Christmas order moment for order ${order.id}`}>
             <div className="flex items-start justify-between gap-4">
                 <div>
-                    <p className="text-[9px] font-black uppercase tracking-[0.22em] text-amber-300">A little Christmas magic · Order #{order.id}</p>
+                    <p className="text-[9px] font-black uppercase tracking-[0.22em] text-red-800">A little Christmas magic · Order #{order.id}</p>
                     <h2 className="mt-2 text-xl font-black sm:text-2xl">{message}</h2>
-                    <p className="mt-1 text-xs text-emerald-50/70">For {order.customer_name}</p>
+                    <p className="mt-1 text-xs text-emerald-900/70">For {order.customer_name}</p>
                 </div>
-                <button type="button" onClick={() => setVisible(false)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-white/20 px-3 text-[10px] font-bold uppercase tracking-wider hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+                <button type="button" onClick={() => setVisible(false)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-900/20 px-3 text-[10px] font-bold uppercase tracking-wider hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
                     <X className="h-3.5 w-3.5" /> Skip
                 </button>
             </div>
@@ -540,26 +843,34 @@ export function ChristmasWorkshopAnimation({
                     {items.length > 0
                         ? items.slice(0, 3).map((item, index) => (
                             <span key={`${item.product_name || 'item'}-${index}`} className="christmas-workshop-item">
-                                <span aria-hidden="true">{item.is_mystery_gift ? '🎁' : '🍾'} </span>
-                                {(item.is_mystery_gift ? 'Mystery gift' : item.product_name || 'Order item')}
-                                {item.quantity > 1 ? ` ×${item.quantity}` : ''}
+                                {item.image_url && !item.is_mystery_gift ? (
+                                    <Image src={item.image_url} alt="" width={40} height={40} className="christmas-workshop-item-image" />
+                                ) : <span aria-hidden="true">🎁</span>}
+                                <span className="christmas-workshop-item-name">
+                                    {(item.is_mystery_gift ? 'Mystery gift' : item.product_name || 'Order item')}
+                                    {item.quantity > 1 ? ` ×${item.quantity}` : ''}
+                                </span>
                             </span>
                         ))
                         : <span className="christmas-workshop-item">{isPacking ? 'Your order items' : 'Order details saved'}</span>}
                 </div>
                 <div className="christmas-workshop-box">
-                    <span>{sceneStage === 'packing' || sceneStage === 'packed' ? '🎁' : sceneStage === 'delivery' ? '🛷' : sceneStage === 'delivered' ? '🚪' : sceneStage === 'handoff' ? '📦' : '📋'}</span>
+                    <span className="christmas-workshop-box-symbol" aria-hidden="true">
+                        {sceneStage === 'packing' || sceneStage === 'packed' ? '🎁' : sceneStage === 'delivery' ? '🛷' : sceneStage === 'delivered' ? '🚪' : sceneStage === 'handoff' ? '📦' : '📋'}
+                    </span>
                     {(sceneStage === 'packing' || sceneStage === 'packed') && <i />}
                 </div>
                 <ElfIllustration className="christmas-workshop-elf christmas-workshop-elf-second h-24 w-20 shrink-0" />
                 {giftTagEnabled && (sceneStage === 'packing' || sceneStage === 'packed') && (
                     <span className="christmas-workshop-tag">
-                        {order.gift_message?.trim() || `Merry Christmas, ${order.customer_name.split(/\s+/)[0]}`}
+                        {order.gift_recipient?.trim()
+                            ? `For ${order.gift_recipient.trim()}`
+                            : order.gift_message?.trim() || `Merry Christmas, ${order.customer_name.split(/\s+/)[0]}`}
                     </span>
                 )}
-                {sceneStage === 'packing' && <span className="christmas-workshop-sleigh">🛷</span>}
+                {sceneStage === 'packing' && <span className="christmas-workshop-sleigh"><SleighIllustration /></span>}
             </div>
-            <p className="mt-4 text-[10px] text-emerald-50/60">
+            <p className="mt-4 text-[10px] text-emerald-900/60">
                 Your live order status is shown below. This animation never changes it.
             </p>
         </section>
