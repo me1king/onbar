@@ -590,7 +590,7 @@ export async function POST(request: Request) {
               title: 'Order update',
               body: pushMessage[status as CustomerNotificationStatus],
               url: `/track?id=${encodeURIComponent(String(orderId))}`,
-              tag: `order-${orderId}`
+              tag: `order-${orderId}-${status.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
             }
           )));
           const expiredEndpoints = pushSubscriptions

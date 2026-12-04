@@ -21,6 +21,11 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image' },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-image-preview': 'large' } },
   manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: 'Online Bar',
+    statusBarStyle: 'default',
+  },
   icons: {
     icon: '/favicon.svg',
     apple: '/favicon.svg',

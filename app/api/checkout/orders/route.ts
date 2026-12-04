@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { alertAllocatedMerchants } from '@/lib/merchantOrderAlerts.server';
 import { findDeliveryZones, parseDeliveryAreas, parseDeliveryPricing, resolveLegacyDeliveryQuote } from '@/lib/deliveryAreas';
 import { getStoredVariantPrices } from '@/lib/productPricing';
@@ -935,23 +935,24 @@ export async function POST(request: Request) {
 
     const notificationSecret = process.env.INTERNAL_API_SECRET?.trim() || process.env.ADMIN_PASSWORD?.trim();
     if (notificationSecret) {
-      void fetch(new URL('/api/admin/notify-customer', getPublicBaseUrl()), {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${notificationSecret}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ orderId: order.id, status: body.paymentMethod === 'COD' ? 'Confirmed' : 'Pending' }),
-        cache: 'no-store'
-      })
-        .then((notificationResponse) => {
+      after(async () => {
+        try {
+          const notificationResponse = await fetch(new URL('/api/admin/notify-customer', getPublicBaseUrl()), {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${notificationSecret}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ orderId: order.id, status: body.paymentMethod === 'COD' ? 'Confirmed' : 'Pending' }),
+            cache: 'no-store'
+          });
           if (!notificationResponse.ok) {
             console.error('[CheckoutOrder] Order was created, but its placed notification failed:', notificationResponse.status);
           }
-        })
-        .catch((notificationError: unknown) => {
+        } catch (notificationError: unknown) {
           console.error('[CheckoutOrder] Order was created, but its placed notification could not be sent:', notificationError);
-        });
+        }
+      });
     } else {
       console.error('[CheckoutOrder] Order was created, but INTERNAL_API_SECRET is not configured for placed notifications.');
     }

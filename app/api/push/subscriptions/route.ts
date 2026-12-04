@@ -38,10 +38,21 @@ export async function GET(request: Request) {
   const account = await getAccount(request);
   if ('error' in account) return account.error;
 
+  const endpoint = new URL(request.url).searchParams.get('endpoint');
+  if (!endpoint) {
+    return NextResponse.json({ enabled: false }, {
+      headers: { 'Cache-Control': 'private, no-store' }
+    });
+  }
+  if (endpoint.length > 2048 || !endpoint.startsWith('https://')) {
+    return NextResponse.json({ error: 'The browser push endpoint is invalid.' }, { status: 400 });
+  }
+
   const { data, error } = await account.database
     .from('customer_push_subscriptions')
     .select('id')
     .eq('user_id', account.user.id)
+    .eq('endpoint', endpoint)
     .limit(1);
   if (error) {
     console.error('[WebPush] Could not load subscription state:', error);
@@ -111,15 +122,14 @@ export async function DELETE(request: Request) {
   } catch {
     return NextResponse.json({ error: 'The browser push endpoint is required to disable notifications.' }, { status: 400 });
   }
-  if (body.endpoint !== undefined && (typeof body.endpoint !== 'string' || body.endpoint.length > 2048)) {
+  if (typeof body.endpoint !== 'string' || !body.endpoint || body.endpoint.length > 2048) {
     return NextResponse.json({ error: 'A valid browser push endpoint is required.' }, { status: 400 });
   }
-  let query = account.database
+  const { error } = await account.database
     .from('customer_push_subscriptions')
     .delete()
-    .eq('user_id', account.user.id);
-  if (typeof body.endpoint === 'string') query = query.eq('endpoint', body.endpoint);
-  const { error } = await query;
+    .eq('user_id', account.user.id)
+    .eq('endpoint', body.endpoint);
   if (error) {
     console.error('[WebPush] Could not remove a customer subscription:', error);
     return NextResponse.json({ error: 'Push preference could not be disabled.' }, { status: 503 });

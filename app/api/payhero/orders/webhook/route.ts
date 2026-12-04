@@ -14,10 +14,10 @@ function isCallbackSecretValid(suppliedSecret: string, storedHash: string) {
   return timingSafeEqual(Buffer.from(suppliedHash, 'hex'), Buffer.from(storedHash, 'hex'));
 }
 
-async function notifyCustomer(orderId: number) {
+async function notifyCustomer(orderId: number, status: 'Paid' | 'Payment Failed') {
   const secret = process.env.INTERNAL_API_SECRET?.trim() || process.env.ADMIN_PASSWORD?.trim();
   if (!secret) {
-    console.error('[PayHeroOrderWebhook] Payment is verified, but customer notification is not configured.');
+    console.error('[PayHeroOrderWebhook] Payment status changed, but customer notification is not configured.');
     return;
   }
   const response = await fetch(new URL('/api/admin/notify-customer', getPublicBaseUrl()), {
@@ -26,11 +26,11 @@ async function notifyCustomer(orderId: number) {
       Authorization: `Bearer ${secret}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({ orderId, status: 'Paid' }),
+    body: JSON.stringify({ orderId, status }),
     cache: 'no-store'
   });
   if (!response.ok) {
-    console.error('[PayHeroOrderWebhook] Payment is verified, but customer notification failed:', response.status);
+    console.error('[PayHeroOrderWebhook] Payment status changed, but customer notification failed:', response.status);
   }
 }
 
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'PayHero callback authentication failed.' }, { status: 401 });
     }
     if (attempt.status === 'paid') {
-      await notifyCustomer(Number(attempt.order_id));
+      await notifyCustomer(Number(attempt.order_id), 'Paid');
       try {
         await alertAllocatedMerchants(database, Number(attempt.order_id));
       } catch (alertError) {
@@ -136,6 +136,7 @@ export async function POST(request: Request) {
         .eq('payment_method', 'PayHero')
         .eq('status', 'Pending');
       if (orderUpdateError) throw orderUpdateError;
+      await notifyCustomer(Number(order.id), 'Payment Failed');
       return NextResponse.json({ received: true, message: 'Failed M-Pesa payment recorded.' });
     }
 
@@ -212,7 +213,7 @@ export async function POST(request: Request) {
       .eq('external_reference', externalReference);
     if (attemptUpdateError) throw attemptUpdateError;
 
-    await notifyCustomer(Number(order.id));
+    await notifyCustomer(Number(order.id), 'Paid');
     try {
       const alerts = await alertAllocatedMerchants(database, Number(order.id));
       if (alerts.applications === 0) {

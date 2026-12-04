@@ -106,6 +106,27 @@ export async function POST(
       console.error('[DarajaOrderCallback] Could not mark the order payment as failed:', orderUpdateError);
       return NextResponse.json({ error: 'M-Pesa failure was recorded, but the order status could not be updated.' }, { status: 503 });
     }
+    const notificationSecret = process.env.INTERNAL_API_SECRET?.trim() || process.env.ADMIN_PASSWORD?.trim();
+    if (!notificationSecret) {
+      console.error('[DarajaOrderCallback] Payment failed, but customer notification is not configured.');
+    } else {
+      try {
+        const notificationResponse = await fetch(new URL('/api/admin/notify-customer', getPublicBaseUrl()), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${notificationSecret}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ orderId: attempt.order_id, status: 'Payment Failed' }),
+          cache: 'no-store'
+        });
+        if (!notificationResponse.ok) {
+          console.error('[DarajaOrderCallback] Payment failed, but customer notification failed:', notificationResponse.status);
+        }
+      } catch (notificationError) {
+        console.error('[DarajaOrderCallback] Payment failed, but customer notification could not be sent:', notificationError);
+      }
+    }
     return acknowledge('Payment failure recorded.');
   }
 

@@ -18,9 +18,28 @@ function decodeVapidKey(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
+function isAppleMobileDevice() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isStandaloneApp() {
+  return window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function hasSameApplicationServerKey(existingKey: ArrayBuffer | null, expectedKey: ArrayBuffer) {
+  if (!existingKey) return false;
+  const existing = new Uint8Array(existingKey);
+  const expected = new Uint8Array(expectedKey);
+  return existing.length === expected.length
+    && existing.every((byte, index) => byte === expected[index]);
+}
+
 export default function DeliveryPushPreferences() {
   const [supported, setSupported] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [requiresHomeScreen, setRequiresHomeScreen] = useState(false);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +52,9 @@ export default function DeliveryPushPreferences() {
     async function load() {
       const browserSupported = 'Notification' in window
         && 'serviceWorker' in navigator
-        && 'PushManager' in window;
+        && 'PushManager' in window
+        && window.isSecureContext;
+      setRequiresHomeScreen(isAppleMobileDevice() && !isStandaloneApp());
       if (!active) return;
       setSupported(browserSupported);
       if (!browserSupported) return;
@@ -54,7 +75,12 @@ export default function DeliveryPushPreferences() {
       setPushConfigured(configured);
       if (!configured || !session) return;
 
-      const response = await fetch('/api/push/subscriptions', {
+      const registration = await navigator.serviceWorker.getRegistration('/sw.js');
+      const subscription = await registration?.pushManager.getSubscription();
+      const subscriptionUrl = subscription
+        ? `/api/push/subscriptions?endpoint=${encodeURIComponent(subscription.endpoint)}`
+        : '/api/push/subscriptions';
+      const response = await fetch(subscriptionUrl, {
         headers: { Authorization: `Bearer ${session.access_token}` },
         cache: 'no-store'
       });
@@ -77,13 +103,26 @@ export default function DeliveryPushPreferences() {
   }, []);
 
   const toggle = async () => {
+    if (requiresHomeScreen && !enabled) {
+      setError('On iPhone or iPad, add Online Bar to your Home Screen, open that app, and enable alerts there.');
+      return;
+    }
     if (!supported || !supabase) {
       setError('Sign in on a supported browser to manage delivery alerts.');
       return;
     }
+    if (signedIn !== true) {
+      setError('Sign in to your Online Bar account before enabling delivery alerts.');
+      return;
+    }
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
+      if (!enabled && !navigator.onLine) throw new Error('This device is offline. Reconnect, then enable delivery alerts again.');
+      const permissionRequest = !enabled && Notification.permission === 'default'
+        ? Notification.requestPermission()
+        : null;
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Sign in again to manage delivery alerts.');
       const headers = {
@@ -94,10 +133,13 @@ export default function DeliveryPushPreferences() {
       if (enabled) {
         const registration = await navigator.serviceWorker.getRegistration('/sw.js');
         const subscription = await registration?.pushManager.getSubscription();
+        if (!subscription) {
+          throw new Error('This browser no longer has an active push subscription. Check its notification settings, then enable alerts again.');
+        }
         const response = await fetch('/api/push/subscriptions', {
           method: 'DELETE',
           headers,
-          body: JSON.stringify({ endpoint: subscription?.endpoint })
+          body: JSON.stringify({ endpoint: subscription.endpoint })
         });
         const result = await response.json() as { error?: string };
         if (!response.ok) throw new Error(result.error || 'Push alerts could not be disabled.');
@@ -119,15 +161,29 @@ export default function DeliveryPushPreferences() {
       }
       const permission = Notification.permission === 'granted'
         ? 'granted'
-        : await Notification.requestPermission();
+        : await (permissionRequest || Notification.requestPermission());
       if (permission !== 'granted') throw new Error('Notification permission was not granted.');
 
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeVapidKey(config.publicKey)
-      });
+      await navigator.serviceWorker.register('/sw.js');
+      const registration = await navigator.serviceWorker.ready;
+      if (!registration.active) throw new Error('The notification service worker is not active. Reload this page and try again.');
+      const applicationServerKey = decodeVapidKey(config.publicKey);
+      let subscription = await registration.pushManager.getSubscription();
+      let previousEndpoint: string | null = null;
+      if (subscription && !hasSameApplicationServerKey(
+        subscription.options.applicationServerKey,
+        applicationServerKey
+      )) {
+        previousEndpoint = subscription.endpoint;
+        await subscription.unsubscribe();
+        subscription = null;
+      }
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey
+        });
+      }
       const response = await fetch('/api/push/subscriptions', {
         method: 'POST',
         headers,
@@ -139,10 +195,27 @@ export default function DeliveryPushPreferences() {
         throw new Error(result.error || 'Push alerts could not be enabled.');
       }
       setEnabled(true);
+      if (previousEndpoint && previousEndpoint !== subscription.endpoint) {
+        try {
+          const cleanupResponse = await fetch('/api/push/subscriptions', {
+            method: 'DELETE',
+            headers,
+            body: JSON.stringify({ endpoint: previousEndpoint })
+          });
+          if (!cleanupResponse.ok) {
+            console.error('[DeliveryPushPreferences] Could not remove the previous push endpoint:', await cleanupResponse.text());
+            setNotice('Alerts are enabled on this device, but an older inactive device subscription could not be removed.');
+          }
+        } catch (cleanupError) {
+          console.error('[DeliveryPushPreferences] Could not remove the previous push endpoint:', cleanupError);
+          setNotice('Alerts are enabled on this device, but an older inactive device subscription could not be removed.');
+        }
+      }
     } catch (toggleError) {
       const message = toggleError instanceof Error ? toggleError.message : '';
+      console.error('[DeliveryPushPreferences] Could not update push subscription:', toggleError);
       setError(/push service error/i.test(message)
-        ? 'This browser could not reach its push service. Check your connection, browser notification settings, and device support, then try again.'
+        ? 'The browser could not contact its push provider. On iPhone/iPad, use the installed Home Screen app; otherwise check the device connection, browser updates, and VPN or network restrictions, then retry.'
         : message || 'Delivery alerts could not be updated.');
     } finally {
       setBusy(false);
@@ -155,11 +228,24 @@ export default function DeliveryPushPreferences() {
     setError(null);
     setNotice(null);
     try {
+      if (Notification.permission !== 'granted') {
+        throw new Error('Notifications are blocked in browser settings. Allow them for Online Bar, then try the test again.');
+      }
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Sign in again to test delivery alerts.');
+      const registration = await navigator.serviceWorker.getRegistration('/sw.js');
+      const subscription = await registration?.pushManager.getSubscription();
+      if (!subscription) {
+        setEnabled(false);
+        throw new Error('This browser has no active push subscription. Enable delivery alerts on this device first.');
+      }
       const response = await fetch('/api/push/test', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}` },
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
         cache: 'no-store'
       });
       const result = await response.json() as { sent?: boolean; partialFailure?: boolean; error?: string };
@@ -186,8 +272,13 @@ export default function DeliveryPushPreferences() {
             Get private, generic order-status alerts on this device. You can turn them off here or in browser settings.
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            On iPhone or iPad, add this site to your Home Screen before enabling web push. Native widgets and lock-screen live tracking require a separate native app.
+            iPhone and iPad require Online Bar to be installed on the Home Screen before web push can be enabled. Native widgets and lock-screen live tracking require a separate native app.
           </p>
+          {requiresHomeScreen && (
+            <p className="mt-2 text-xs font-semibold text-amber-700">
+              Open this page in Safari, tap Share, choose Add to Home Screen, then launch Online Bar from the new Home Screen icon and enable alerts here.
+            </p>
+          )}
           {supported && signedIn === false && (
             <p className="mt-2 text-xs font-semibold text-amber-700">Sign in to your Online Bar account to enable alerts for your orders.</p>
           )}
@@ -209,12 +300,12 @@ export default function DeliveryPushPreferences() {
         <Button
           type="button"
           onClick={() => void toggle()}
-          disabled={!supported || busy || testing || signedIn === false || (!enabled && pushConfigured === false)}
+          disabled={!supported || busy || testing || signedIn !== true || (requiresHomeScreen && !enabled) || (!enabled && pushConfigured !== true)}
           variant={enabled ? 'outline' : 'default'}
           className="h-11 rounded-xl"
         >
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          {enabled ? 'Turn off alerts' : 'Enable alerts'}
+          {enabled ? 'Turn off alerts' : requiresHomeScreen ? 'Install to enable' : 'Enable alerts'}
         </Button>
       </div>
     </Card>
