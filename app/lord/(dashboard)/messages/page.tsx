@@ -63,7 +63,7 @@ export default function AdminMessagesPage() {
     fetchMessages();
   }, []);
 
-  const updateStatus = async (id: number, status: 'Read' | 'Replied') => {
+  const updateStatus = async (id: number, status: 'Read') => {
     try {
         const response = await fetch('/api/admin/messages', {
           method: 'PATCH',
@@ -90,14 +90,15 @@ export default function AdminMessagesPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'reply', id, response: replyText.trim() })
         });
-        const result = await response.json() as { error?: string };
+        const result = await response.json() as { error?: string; sent?: boolean; provider?: string };
         if (!response.ok) throw new Error(result.error || 'Could not save the reply.');
+        if (result.sent !== true) throw new Error('The reply was saved but the email provider did not confirm sending it.');
 
         await logAuditAction(adminEmail, 'REPLY_TO_SUPPORT_TICKET', { id });
         setMessages(messages.map(m => m.id === id ? { ...m, admin_response: replyText.trim(), status: 'Replied' } : m));
         setReplyingTo(null);
         setReplyText('');
-        setStatus({ type: 'success', text: "Official Response Transmitted. ✅" });
+        setStatus({ type: 'success', text: `Reply email accepted by ${result.provider || 'the email provider'} and saved.` });
         setTimeout(() => setStatus(null), 3000);
     } catch (err: unknown) {
         setStatus({ type: 'error', text: err instanceof Error ? err.message : 'Could not save the reply.' });
@@ -256,6 +257,7 @@ export default function AdminMessagesPage() {
 
                                   {replyingTo === msg.id && (
                                       <div className="mt-6 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                                      <p className="text-xs text-slate-500">This sends an email to {msg.email} and saves the reply to the customer&apos;s support inbox.</p>
                                           <Textarea
                                             autoFocus
                                             value={replyText}
@@ -269,7 +271,7 @@ export default function AdminMessagesPage() {
                                                 disabled={isSavingReply}
                                                 className="h-12 px-8 rounded-xl bg-primary text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 active:scale-95"
                                               >
-                                                  {isSavingReply ? <Loader2 size={16} className="animate-spin" /> : 'Transmit Response'}
+                                                  {isSavingReply ? <Loader2 size={16} className="animate-spin" /> : 'Send email reply'}
                                               </Button>
                                               <Button onClick={() => setReplyingTo(null)} variant="outline" className="h-12 px-6 rounded-xl font-black uppercase text-[10px] border-slate-100">Cancel</Button>
                                           </div>

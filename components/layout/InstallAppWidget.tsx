@@ -58,7 +58,7 @@ export default function InstallAppWidget() {
     if (isInstalled || !isVisible) return null;
 
     return (
-        <div className="fixed bottom-[calc(10rem+env(safe-area-inset-bottom))] right-3 z-[150] flex items-center gap-1 rounded-full border border-slate-200 bg-white/95 p-1.5 shadow-lg backdrop-blur sm:bottom-6 sm:right-6">
+        <div className="fixed bottom-[calc(15rem+env(safe-area-inset-bottom))] right-3 z-[150] flex items-center gap-1 rounded-full border border-slate-200 bg-white/95 p-1.5 shadow-lg backdrop-blur sm:bottom-[calc(15rem+env(safe-area-inset-bottom))] sm:right-6 lg:bottom-40 lg:right-8">
             <button
                 type="button"
                 onClick={() => void handleInstall()}

@@ -6,7 +6,8 @@ import { isWebPushConfigured } from '@/lib/webPush.server';
 import {
   CUSTOMER_NOTIFICATION_CHANNELS,
   CUSTOMER_NOTIFICATION_STATUSES,
-  normalizeCustomerNotificationConfig
+  normalizeCustomerNotificationConfig,
+  type CustomerNotificationStatus
 } from '@/lib/customerMessaging';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,23 @@ type OrderFlow = {
   id: number;
   status: string;
   createdAt: string;
+  merchantReady: boolean;
+  notificationIssues: Array<{
+    id: number;
+    channel: string;
+    notificationStatus: string;
+    errorMessage: string | null;
+    occurredAt: string;
+    retryable: boolean;
+  }>;
+  merchantAlertIssues: Array<{
+    id: number;
+    channel: string;
+    step: string;
+    status: string;
+    error: string | null;
+    occurredAt: string;
+  }>;
   stages: {
     order: { status: EventStatus; label: string };
     payment: { status: EventStatus; label: string };
@@ -89,6 +107,7 @@ export async function GET() {
   ) {
     return NextResponse.json({ error: 'Order or communications access is required.' }, { status: 403 });
   }
+  const canRetryNotifications = hasAdminPermission(session, 'can_manage_communications');
 
   const database = createServerSupabaseClient();
   if (!database) {
@@ -122,7 +141,7 @@ export async function GET() {
     type DispatchRow = { id: number; order_id: number; selected_rider_name: string | null; decision_type: string; created_at: string };
     type DispatchJobRow = { order_id: number; status: string; attempt_count: number; last_error: string | null; updated_at: string };
     type NotificationRow = { id: number; order_id: number; notification_status: string; channel: string; delivery_status: string; error_message: string | null; created_at: string };
-    type MerchantAlertRow = { id: number; order_id: number | null; channel: string; step: string; status: string; created_at: string };
+    type MerchantAlertRow = { id: number; order_id: number | null; channel: string; step: string; status: string; error: string | null; created_at: string };
     type HeartbeatRow = { worker_key: string; last_seen_at: string };
 
     const orders = (ordersResult.data || []) as OrderRow[];
@@ -181,7 +200,7 @@ export async function GET() {
           .limit(300)
           .abortSignal(AbortSignal.timeout(8000)),
         database.from('merchant_order_alert_log')
-          .select('id,order_id,channel,step,status,created_at')
+          .select('id,order_id,channel,step,status,error,created_at')
           .in('order_id', orderIds)
           .order('created_at', { ascending: false })
           .limit(300)
@@ -240,6 +259,7 @@ export async function GET() {
       for (const row of rows) if (!map.has(row.order_id)) map.set(row.order_id, row);
       return map;
     };
+    const latestStatus = latestByOrder(statusRows);
     const latestMerchant = latestByOrder(merchantRows);
     const latestPayment = latestByOrder(paymentRows);
     const latestDispatch = latestByOrder(dispatchRows);
@@ -344,7 +364,7 @@ export async function GET() {
         orderId: notification.order_id,
         stage: 'customer_notification',
         title: `${notification.channel.toUpperCase()} ${notification.delivery_status} · ${notification.notification_status}`,
-        detail: 'Customer delivery attempt',
+        detail: notification.error_message || `Delivery status: ${notification.delivery_status}`,
         status: deliveryStatus(notification.delivery_status),
         occurredAt: notification.created_at
       });
@@ -356,62 +376,138 @@ export async function GET() {
         orderId: alert.order_id,
         stage: 'merchant_notification',
         title: `Merchant ${alert.channel} alert ${alert.status}`,
-        detail: alert.step.replaceAll('_', ' '),
+        detail: alert.error || alert.step.replaceAll('_', ' '),
         status: deliveryStatus(alert.status),
         occurredAt: alert.created_at
       });
     }
 
+    const inferredMerchantProgress: Record<string, string> = {
+      Processing: 'preparing',
+      Packed: 'ready',
+      Dispatched: 'handed_to_rider',
+      'Picked Up': 'collected',
+      'Out for Delivery': 'collected',
+      Delivered: 'delivered',
+      Completed: 'delivered'
+    };
+    const dispatchProgressStatuses = new Set(['Dispatched', 'Picked Up', 'Out for Delivery', 'Delivered', 'Completed']);
     const flows: OrderFlow[] = orders.map(order => {
       const payment = latestPayment.get(order.id);
       const merchant = latestMerchant.get(order.id);
+      const statusEvent = latestStatus.get(order.id);
       const dispatchJob = dispatchJobs.get(order.id);
       const dispatchDecision = latestDispatch.get(order.id);
       const orderNotifications = notificationsByOrder.get(order.id) || [];
       const merchantAlerts = merchantAlertsByOrder.get(order.id) || [];
-      const paymentVerified = Boolean(payment || order.payment_verified_at);
       const isCash = (order.payment_method || '').toLowerCase() === 'cod';
-      const merchantEvent = merchant?.event_type || null;
       const hasRider = Boolean(order.rider_name || order.rider_phone);
       const orderStatus = order.status || 'Unknown';
+      const paymentInferred = !isCash
+        && Boolean(orderStatus === 'Paid' || [
+          'Stock Reserved', 'Supplier Confirmed', 'Processing', 'Packed',
+          'Dispatched', 'Picked Up', 'Out for Delivery', 'Delivered', 'Completed'
+        ].includes(orderStatus));
+      const paymentVerified = Boolean(payment || order.payment_verified_at || paymentInferred);
+      const inferredProgress = inferredMerchantProgress[orderStatus];
+      const statusAdvancedAfterMerchant = Boolean(
+        statusEvent && merchant && new Date(statusEvent.created_at).getTime() > new Date(merchant.occurred_at).getTime()
+      );
+      const useInferredMerchantProgress = Boolean(inferredProgress && (!merchant || statusAdvancedAfterMerchant));
+      const merchantEvent = useInferredMerchantProgress ? inferredProgress : merchant?.event_type || null;
+      const merchantEventLabel = useInferredMerchantProgress
+        ? `${inferredProgress} · inferred from ${orderStatus}`
+        : merchantEvent?.replaceAll('_', ' ') || 'Awaiting merchant';
+      const merchantFailed = Boolean(merchantEvent && failureStatus(merchantEvent));
+      const merchantReady = !merchantFailed && ['ready', 'handed_to_rider', 'collected', 'delivered'].includes(merchantEvent || '');
       const notification = notificationSummary(orderNotifications);
       const merchantNotification = merchantNotificationSummary(merchantAlerts);
       const dispatchLabel = hasRider
         ? `Assigned${order.rider_name ? ` · ${order.rider_name}` : ''}`
+        : dispatchProgressStatuses.has(orderStatus)
+          ? `Order is ${orderStatus} but no rider is recorded`
         : dispatchJob
-          ? `${dispatchJob.status.replaceAll('_', ' ')}${dispatchJob.status === 'retry' ? ` · attempt ${dispatchJob.attempt_count}` : ''}`
+          ? dispatchJob.status === 'manual_review' && dispatchJob.last_error
+            ? `Review required · ${dispatchJob.last_error}`
+            : ['assigned', 'completed'].includes(dispatchJob.status)
+              ? `Dispatch ${dispatchJob.status} but no rider is recorded`
+              : `${dispatchJob.status.replaceAll('_', ' ')}${dispatchJob.status === 'retry' ? ` · attempt ${dispatchJob.attempt_count}` : ''}`
           : dispatchDecision
             ? 'Decision recorded · rider not on order'
-            : 'Waiting for merchant readiness';
+            : merchantReady
+              ? 'Ready for rider assignment'
+              : merchantFailed
+                ? 'Blocked by merchant exception'
+                : 'Waiting for merchant readiness';
+      const dispatchFailed = !hasRider && (
+        ['manual_review', 'assigned', 'completed'].includes(dispatchJob?.status || '')
+        || Boolean(dispatchDecision)
+        || dispatchProgressStatuses.has(orderStatus)
+      );
+      const deliveryLabel = ['Delivered', 'Completed'].includes(orderStatus)
+        ? orderStatus
+        : ['Cancelled', 'Refunded'].includes(orderStatus)
+          ? orderStatus
+          : hasRider
+            ? `Rider assigned · ${dispatchProgressStatuses.has(orderStatus) ? orderStatus : 'awaiting dispatch'}`
+            : merchantReady
+              ? 'Awaiting rider assignment'
+              : 'Waiting for dispatch';
+      const notificationIssues = orderNotifications
+        .filter(row => row.delivery_status === 'failed' || Boolean(row.error_message))
+        .map(row => ({
+          id: row.id,
+          channel: row.channel,
+          notificationStatus: row.notification_status,
+          errorMessage: row.error_message,
+          occurredAt: row.created_at,
+          retryable: row.delivery_status === 'failed'
+            && orderStatus === row.notification_status
+            && CUSTOMER_NOTIFICATION_STATUSES.includes(row.notification_status as CustomerNotificationStatus)
+        }));
+      const merchantAlertIssues = merchantAlerts
+        .filter(row => failureStatus(row.status) || Boolean(row.error))
+        .map(row => ({
+          id: row.id,
+          channel: row.channel,
+          step: row.step,
+          status: row.status,
+          error: row.error,
+          occurredAt: row.created_at
+        }));
 
       return {
         id: order.id,
         status: orderStatus,
         createdAt: order.created_at,
+        merchantReady,
+        notificationIssues,
+        merchantAlertIssues,
         stages: {
           order: { status: 'success', label: `Placed ${new Date(order.created_at).toLocaleTimeString()}` },
           payment: paymentVerified
-            ? { status: 'success', label: `Verified${payment?.provider ? ` · ${payment.provider}` : ''}` }
+            ? {
+              status: 'success',
+              label: `Verified${payment?.provider ? ` · ${payment.provider}` : paymentInferred ? ` · inferred from ${orderStatus}` : ''}`
+            }
             : isCash
               ? { status: 'info', label: 'Cash due on delivery' }
               : orderStatus === 'Payment Failed'
                 ? { status: 'failed', label: 'Payment failed' }
                 : { status: 'pending', label: 'Awaiting payment' },
           merchant: merchantEvent
-            ? { status: failureStatus(merchantEvent) ? 'failed' : 'success', label: merchantEvent.replaceAll('_', ' ') }
-            : { status: 'pending', label: 'Awaiting merchant' },
+            ? { status: merchantFailed ? 'failed' : 'success', label: merchantEventLabel }
+            : { status: 'pending', label: merchantEventLabel },
           dispatch: hasRider
             ? { status: 'success', label: dispatchLabel }
-            : ['manual_review', 'assigned', 'completed'].includes(dispatchJob?.status || '') || dispatchDecision
+            : dispatchFailed
               ? { status: 'failed', label: dispatchLabel }
-              : dispatchJob
-                ? { status: 'pending', label: dispatchLabel }
-                : { status: 'pending', label: dispatchLabel },
+              : { status: 'pending', label: dispatchLabel },
           delivery: ['Delivered', 'Completed'].includes(orderStatus)
             ? { status: 'success', label: orderStatus }
             : orderStatus === 'Cancelled' || orderStatus === 'Refunded'
               ? { status: 'failed', label: orderStatus }
-              : { status: 'pending', label: orderStatus },
+              : { status: 'pending', label: deliveryLabel },
           notifications: notification,
           merchantNotifications: merchantNotification
         }
@@ -455,9 +551,7 @@ export async function GET() {
       summary: {
         recentOrders: flows.length,
         paymentsVerified: flows.filter(flow => flow.stages.payment.status === 'success').length,
-        merchantsReady: flows.filter(flow => ['ready', 'handed to rider', 'collected', 'delivered'].includes(
-          (latestMerchant.get(flow.id)?.event_type || '').replaceAll('_', ' ')
-        )).length,
+        merchantsReady: flows.filter(flow => flow.merchantReady).length,
         ridersAssigned: flows.filter(flow => flow.stages.dispatch.status === 'success').length,
         dispatchManualReview: flows.filter(flow => flow.stages.dispatch.status === 'failed').length,
         customerNotificationsSent: notificationRows.filter(row => row.delivery_status === 'sent').length,
@@ -468,6 +562,7 @@ export async function GET() {
       },
       orders: flows,
       timeline: timeline.slice(0, 60),
+      canRetryNotifications,
       workers,
       providers: providerReadiness,
       internalNotificationBridge: Boolean(process.env.INTERNAL_API_SECRET?.trim() || process.env.ADMIN_PASSWORD?.trim()),

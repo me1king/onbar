@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -195,6 +195,7 @@ export default function MerchantTraceabilityPage() {
   const [fulfillmentEvent, setFulfillmentEvent] = useState('accepted');
   const [fulfillmentApplicationId, setFulfillmentApplicationId] = useState('');
   const [fulfillmentNote, setFulfillmentNote] = useState('');
+  const autoLookupHandled = useRef(false);
   const [receive, setReceive] = useState({
     applicationId: '',
     productId: '',
@@ -243,7 +244,7 @@ export default function MerchantTraceabilityPage() {
       .toLowerCase().includes(catalogSearch.trim().toLowerCase())
   );
 
-  const lookup = async (kind: 'order' | 'batch', value: string) => {
+  const lookup = useCallback(async (kind: 'order' | 'batch', value: string) => {
     setLoading(true);
     setError(null);
     setMessage(null);
@@ -269,7 +270,16 @@ export default function MerchantTraceabilityPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [fulfillmentApplicationId]);
+
+  useEffect(() => {
+    if (autoLookupHandled.current) return;
+    const orderId = new URLSearchParams(window.location.search).get('orderId');
+    if (!orderId || !/^\d+$/.test(orderId)) return;
+    autoLookupHandled.current = true;
+    setOrderSearch(orderId);
+    void lookup('order', orderId);
+  }, [lookup]);
 
   const action = async (payload: Record<string, unknown>) => {
     setWorking(true);

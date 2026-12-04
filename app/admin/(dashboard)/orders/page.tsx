@@ -151,7 +151,7 @@ export default function AdminOrdersPage() {
   const [products, setProducts] = React.useState<{ id: number; name: string; price: number; cost_price: number; stock: number; variant_stock: Record<string, number>; status: string }[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [statusMessage, setStatusMessage] = React.useState<{
-    type: 'idle' | 'success' | 'error';
+    type: 'idle' | 'success' | 'warning' | 'error';
     text: string;
   }>({ type: 'idle', text: '' });
   const [updatingId, setUpdatingId] = React.useState<number | null>(null);
@@ -173,6 +173,9 @@ export default function AdminOrdersPage() {
   const canDeleteOrders = role === 'admin' || role === 'owner' || permissions.can_delete_items;
   const canSeeMoney = role === 'staff' || role === 'admin' || role === 'owner';
   const canRetryNotifications = ['admin', 'owner', 'super_admin'].includes(role)
+    || permissions.can_manage_communications === true;
+  const canManageCustomerMessages = ['admin', 'owner', 'super_admin'].includes(role)
+    || permissions.can_manage_customer_care === true
     || permissions.can_manage_communications === true;
 
   const productOptions = React.useMemo(() => {
@@ -291,19 +294,25 @@ export default function AdminOrdersPage() {
     for (const order of dashboardSummary?.actionOrders || []) {
       const age = now - new Date(order.created_at).getTime();
       const dispatchReady = ['Paid', 'Confirmed'].includes(order.status) && !order.rider_phone;
+      const waitingForPayment = ['Pending', 'Payment Pending'].includes(order.status);
+      const awaitingAcceptance = order.status === 'Created';
       const stalledBeforeDispatch = !order.rider_phone && age >= 15 * 60 * 1000;
       const stalledDelivery = Boolean(order.rider_phone)
         && ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status)
         && age >= 60 * 60 * 1000;
-      if (!dispatchReady && !stalledBeforeDispatch && !stalledDelivery) continue;
+      if (!dispatchReady && !waitingForPayment && !awaitingAcceptance && !stalledBeforeDispatch && !stalledDelivery) continue;
 
       const reason = dispatchReady
         ? 'Check supplier readiness and assign an eligible rider on the dispatch board.'
+        : awaitingAcceptance
+          ? 'New order needs review and acceptance. Confirm the items and payment path.'
+          : waitingForPayment
+            ? 'Payment is pending. Monitor confirmation before sending this order to dispatch.'
         : stalledDelivery
           ? 'Delivery has been active for over an hour. Check in with the rider and customer.'
-          : order.status === 'Payment Pending' || order.status === 'Pending'
-            ? 'Payment is still pending. Confirm payment before sending this order to dispatch.'
-            : 'No rider is assigned yet. Review supplier acceptance, stock, and dispatch readiness.';
+          : stalledBeforeDispatch && !order.rider_phone
+            ? 'No rider is assigned yet. Review supplier acceptance, stock, and dispatch readiness.'
+            : 'Order needs an operational review.';
       items.push({
         kind: 'order',
         key: `order-${order.id}`,
@@ -407,7 +416,7 @@ export default function AdminOrdersPage() {
         { old: oldStatus ?? null, new: status }
       );
 
-      let loyaltyWarning = '';
+      let sideEffectWarning = '';
       if (status === 'Delivered' && oldStatus !== 'Delivered' && orderToUpdate?.order_items) {
         await loadOrders();
       }
@@ -423,7 +432,7 @@ export default function AdminOrdersPage() {
           if (!loyaltyResponse.ok) throw new Error(loyaltyResult.error || 'Points could not be processed.');
         } catch (loyaltyError) {
           console.error('Order delivered but loyalty points could not be processed:', loyaltyError);
-          loyaltyWarning = ' Loyalty points need a retry; see server logs.';
+          sideEffectWarning = ' Loyalty points need a retry; see server logs.';
         }
       }
 
@@ -436,6 +445,7 @@ export default function AdminOrdersPage() {
       if (status === 'Dispatched' || status === 'Delivered') {
           const currentOrder = orders.find(o => o.id === orderId);
           if (currentOrder) {
+            try {
               const notificationResponse = await fetch('/api/admin/notify-customer', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -444,9 +454,27 @@ export default function AdminOrdersPage() {
                       status
                   })
               });
-              if (!notificationResponse.ok) {
-                  console.error('Customer status notification failed:', await notificationResponse.text());
+              const notificationResult = await notificationResponse.json().catch(() => null) as {
+                ok?: boolean;
+                error?: string;
+                skipped?: string[];
+                results?: Array<{ channel: string; status: string; error?: string }>;
+              } | null;
+              const unsuccessful = notificationResult?.results?.filter(item =>
+                item.status === 'failed' || item.status === 'skipped'
+              ) || [];
+              const handled = notificationResult?.results?.some(item =>
+                item.status === 'sent' || item.status === 'already_sent_or_in_progress'
+              ) === true;
+              if (!notificationResponse.ok || notificationResult?.ok === false || unsuccessful.length > 0
+                || (!handled && Boolean(notificationResult?.skipped?.length || notificationResult?.results?.length))) {
+                  const details = unsuccessful.map(item => `${item.channel}: ${item.error || item.status}`).join('; ');
+                  sideEffectWarning += ` Customer message needs attention: ${notificationResult?.error || details || notificationResult?.skipped?.join('; ') || 'No channel accepted the message.'}`;
               }
+            } catch (notificationError) {
+              console.error('[AdminOrders] Order status changed, but customer notification request failed:', notificationError);
+              sideEffectWarning += ' Customer message needs attention: the notification request could not be completed.';
+            }
           }
 
           // Phase 9: Autonomous Payout Trigger on Delivery
@@ -468,9 +496,10 @@ export default function AdminOrdersPage() {
       }
 
       setStatusMessage({
-        type: 'success',
-        text: `Order #${orderId} marked as ${status}.${loyaltyWarning}`,
+        type: sideEffectWarning.includes('Customer message needs attention') ? 'warning' : 'success',
+        text: `Order #${orderId} marked as ${status}.${sideEffectWarning}`,
       });
+      void loadDashboardSummary();
     } catch (err: unknown) {
       const error = err as Error;
       console.error('Order update error:', error.message || error);
@@ -783,11 +812,29 @@ export default function AdminOrdersPage() {
               Oldest unresolved orders and failed customer notifications first. Paid and confirmed orders open the supplier-readiness and rider assignment board.
             </p>
           </div>
-          {dashboardSummary && (
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              Today&apos;s totals use East Africa Time · updates every 15 seconds
-            </p>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {canManageCustomerMessages && (
+              <>
+                <Link
+                  href="/admin/messages"
+                  className="text-[10px] font-black uppercase tracking-wide text-primary underline underline-offset-2"
+                >
+                  Support inbox · send replies
+                </Link>
+                <Link
+                  href="/admin/communications/automation"
+                  className="text-[10px] font-black uppercase tracking-wide text-primary underline underline-offset-2"
+                >
+                  Message rules + delivery log
+                </Link>
+              </>
+            )}
+            {dashboardSummary && (
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Today&apos;s totals use East Africa Time · updates every 15 seconds
+              </p>
+            )}
+          </div>
         </div>
 
         {dashboardSummary?.notificationWarning && (
@@ -1167,7 +1214,7 @@ export default function AdminOrdersPage() {
                                         disabled={updatingId === order.id}
                                     >
                                         <option value={order.status}>{order.status}</option>
-                                        {getAvailableActions(order.status).map(s => (
+                                        {getAdminStatusActions(order.status).map(s => (
                                             <option key={s} value={s}>{s}</option>
                                         ))}
                                     </select>
@@ -1248,7 +1295,7 @@ export default function AdminOrdersPage() {
                     {filteredOrders.map((order) => {
                         const isSelected = selectedOrders.includes(order.id);
                         return (
-                            <div key={order.id} className={cn(
+                            <div id={`order-row-${order.id}`} key={order.id} className={cn(
                                 "p-6 space-y-4 transition-all",
                                 isSelected ? "bg-primary/5" : "bg-white"
                             )}>
@@ -1289,7 +1336,7 @@ export default function AdminOrdersPage() {
                                         onChange={(e) => updateOrderStatus(order.id, e.target.value as MachineStatus)}
                                     >
                                         <option value={order.status}>{order.status}</option>
-                                        {getAvailableActions(order.status).map(s => <option key={s} value={s}>{s}</option>)}
+                                        {getAdminStatusActions(order.status).map(s => <option key={s} value={s}>{s}</option>)}
                                     </select>
                                 </div>
 
@@ -1309,7 +1356,17 @@ export default function AdminOrdersPage() {
       </div>
 
       {statusMessage.text && (
-        <div className="fixed bottom-8 right-8 p-6 rounded-[2rem] shadow-2xl animate-in slide-in-from-bottom-8 fade-in duration-500 font-black uppercase text-[10px] tracking-widest z-[100] bg-primary text-white shadow-primary/20">
+        <div
+          role={statusMessage.type === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'fixed bottom-8 right-8 z-[100] max-w-[min(34rem,calc(100vw-2rem))] animate-in slide-in-from-bottom-8 fade-in rounded-[2rem] p-6 text-[10px] font-black uppercase tracking-widest shadow-2xl duration-500',
+            statusMessage.type === 'error'
+              ? 'bg-rose-700 text-white shadow-rose-900/20'
+              : statusMessage.type === 'warning'
+                ? 'bg-amber-100 text-amber-950 shadow-amber-900/10'
+                : 'bg-primary text-white shadow-primary/20'
+          )}
+        >
           {statusMessage.text}
         </div>
       )}

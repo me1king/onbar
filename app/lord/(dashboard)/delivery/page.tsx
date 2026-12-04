@@ -256,6 +256,14 @@ export default function DeliveryOpsPage() {
     return () => window.clearInterval(interval);
   }, [refresh]);
 
+  React.useEffect(() => {
+    const orderId = new URLSearchParams(window.location.search).get('orderId');
+    if (orderId && /^\d+$/.test(orderId)) {
+      setSearch(orderId);
+      setFilter('all');
+    }
+  }, []);
+
   const showRoute = React.useCallback(async (orderId: number) => {
     setRouteLoadingOrder(orderId);
     setRouteError(null);

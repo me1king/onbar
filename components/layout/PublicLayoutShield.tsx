@@ -8,6 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, Suspense, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useSettings, type StoreSettings } from '@/lib/useSettings';
+import CartMotion from '@/components/cart/CartMotion';
 import { applyThemeColors, normalizeThemeColors, THEME_UPDATED_EVENT, type ThemeColors } from '@/lib/themeColors';
 import CustomerAnnouncementHost from './CustomerAnnouncementHost';
 import LocationOnboarding from './LocationOnboarding';
@@ -227,6 +228,7 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
             <Footer initialSettings={settings} />
             <ExitIntentPopup />
             <CompareBar />
+            <CartMotion />
             <SupportBubble suppressLauncher={suppressFloatingLaunchers} />
             <AIConcierge suppressLauncher={suppressFloatingLaunchers} />
         </>

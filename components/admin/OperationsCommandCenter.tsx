@@ -2,9 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Activity, ArrowRight, Bell, ClipboardList, FileCheck2, RefreshCcw, ShoppingBag, Truck, Users, WalletCards, type LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import dynamic from 'next/dynamic';
 import CustomerLiveLocationMapPanel from '@/components/admin/CustomerLiveLocationMapPanel';
@@ -42,10 +44,28 @@ type DispatchMapData = {
 };
 
 type FlowStage = { status: string; label: string };
+type NotificationIssue = {
+  id: number;
+  channel: string;
+  notificationStatus: string;
+  errorMessage: string | null;
+  occurredAt: string;
+  retryable: boolean;
+};
+type MerchantAlertIssue = {
+  id: number;
+  channel: string;
+  step: string;
+  status: string;
+  error: string | null;
+  occurredAt: string;
+};
 type OrderFlow = {
   id: number;
   status: string;
   createdAt: string;
+  notificationIssues: NotificationIssue[];
+  merchantAlertIssues: MerchantAlertIssue[];
   stages: {
     order: FlowStage;
     payment: FlowStage;
@@ -90,6 +110,7 @@ type FlowData = {
     enabledChannels: string[];
     available: boolean;
   };
+  canRetryNotifications: boolean;
   warnings: string[];
 };
 
@@ -118,11 +139,19 @@ const modules = [
 ];
 
 export default function OperationsCommandCenter() {
+  const router = useRouter();
   const [data, setData] = React.useState<LiveData>({});
   const [dispatchMap, setDispatchMap] = React.useState<DispatchMapData>({ riders: [], demandZones: [] });
   const [dispatchError, setDispatchError] = React.useState<string | null>(null);
   const [flow, setFlow] = React.useState<FlowData | null>(null);
   const [flowError, setFlowError] = React.useState<string | null>(null);
+  const [orderSearch, setOrderSearch] = React.useState('');
+  const [retryingNotificationId, setRetryingNotificationId] = React.useState<number | null>(null);
+  const [notificationAction, setNotificationAction] = React.useState<{
+    orderId: number;
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [loading, setLoading] = React.useState(true);
 
   const refreshFlow = React.useCallback(async () => {
@@ -138,6 +167,44 @@ export default function OperationsCommandCenter() {
       setFlowError(error instanceof Error ? error.message : 'Order-to-notification flow could not be loaded.');
     }
   }, []);
+
+  const retryCustomerNotification = React.useCallback(async (orderId: number, issue: NotificationIssue) => {
+    setRetryingNotificationId(issue.id);
+    setNotificationAction(null);
+    try {
+      const response = await fetch('/api/admin/notify-customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId,
+          status: issue.notificationStatus,
+          retryChannel: issue.channel
+        })
+      });
+      const result = await response.json() as {
+        error?: string;
+        results?: Array<{ channel: string; status: string; error?: string }>;
+      };
+      const delivery = result.results?.find(item => item.channel === issue.channel);
+      if (!response.ok || delivery?.status !== 'sent') {
+        throw new Error(result.error || delivery?.error || `The ${issue.channel} notification was not sent.`);
+      }
+      setNotificationAction({
+        orderId,
+        type: 'success',
+        text: `${issue.channel} update sent for order #${orderId}.`
+      });
+      await refreshFlow();
+    } catch (error) {
+      setNotificationAction({
+        orderId,
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Notification retry failed.'
+      });
+    } finally {
+      setRetryingNotificationId(null);
+    }
+  }, [refreshFlow]);
 
   const refresh = React.useCallback(async () => {
     setLoading(true);
@@ -327,6 +394,25 @@ export default function OperationsCommandCenter() {
                       {flow.summary.flowsNeedingAttention} needing attention
                     </span>
                   </div>
+                  <form
+                    onSubmit={event => {
+                      event.preventDefault();
+                      const query = orderSearch.trim();
+                      if (query) router.push(`/lord/orders?search=${encodeURIComponent(query)}`);
+                    }}
+                    className="mb-3 flex gap-2"
+                  >
+                    <Input
+                      value={orderSearch}
+                      onChange={event => setOrderSearch(event.target.value)}
+                      aria-label="Search orders by ID, customer name, or phone"
+                      placeholder="Order ID, customer name, or phone"
+                      className="h-10 rounded-xl bg-white text-xs"
+                    />
+                    <Button type="submit" disabled={!orderSearch.trim()} variant="outline" className="h-10 shrink-0 rounded-xl text-[9px] font-black uppercase">
+                      Search orders
+                    </Button>
+                  </form>
                   <div className="space-y-3">
                     {flow.orders.map((order, orderIndex) => {
                       const stages: Array<[string, FlowStage]> = [
@@ -338,6 +424,15 @@ export default function OperationsCommandCenter() {
                         ['Customer notice', order.stages.notifications],
                         ['Merchant alert', order.stages.merchantNotifications]
                       ];
+                      const stageActions: Record<string, { label: string; href: string }> = {
+                        Order: { label: 'Order controls', href: `/lord/orders?orderId=${order.id}` },
+                        Payment: { label: 'Review payment', href: `/lord/orders?orderId=${order.id}` },
+                        Merchant: { label: 'Fulfillment controls', href: `/lord/traceability?orderId=${order.id}` },
+                        Dispatch: { label: 'Assign rider', href: `/lord/dispatch?orderId=${order.id}#assignment-queue` },
+                        Delivery: { label: 'Delivery ledger', href: `/lord/delivery?orderId=${order.id}` },
+                        'Customer notice': { label: 'Notification rules', href: '/lord/communications/automation' },
+                        'Merchant alert': { label: 'Merchant operations', href: '/lord/operations/vendors' }
+                      };
                       const operationalStages = stages.slice(0, 5);
                       const failedStageIndex = operationalStages.findIndex(([, stage]) => stage.status === 'failed');
                       const activeStageIndex = failedStageIndex >= 0
@@ -402,9 +497,84 @@ export default function OperationsCommandCenter() {
                               <span className={cn('mt-1 inline-flex max-w-full rounded-full border px-2 py-1 text-[9px] font-bold capitalize', flowStatusStyle(stage.status))}>
                                 <span className="truncate">{stage.label}</span>
                               </span>
+                              <Link
+                                href={stageActions[label].href}
+                                className="mt-1 block truncate text-[9px] font-bold text-primary hover:underline"
+                              >
+                                {stageActions[label].label}
+                              </Link>
                             </div>
                           ))}
                         </div>
+                        {order.notificationIssues.length > 0 && (
+                          <div className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
+                            <p className="text-[9px] font-black uppercase tracking-wide text-rose-800">Customer notification issues</p>
+                            {order.notificationIssues.map(issue => (
+                              <div key={issue.id} className="flex flex-col gap-2 border-t border-rose-200/70 pt-2 sm:flex-row sm:items-start sm:justify-between">
+                                <div className="min-w-0 text-[10px]">
+                                  <p className="font-bold text-rose-900">
+                                    {issue.channel.toUpperCase()} · {issue.notificationStatus}
+                                    {issue.notificationStatus !== order.status ? ` · order now ${order.status}` : ''}
+                                  </p>
+                                  <p className="mt-0.5 break-words text-rose-800">
+                                    {issue.errorMessage || 'The provider recorded a failure without a reason.'}
+                                  </p>
+                                  <time className="mt-0.5 block text-[9px] text-rose-700/70">
+                                    {new Date(issue.occurredAt).toLocaleString()}
+                                  </time>
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  disabled={
+                                    !flow.canRetryNotifications
+                                    || !issue.retryable
+                                    || retryingNotificationId === issue.id
+                                  }
+                                  onClick={() => void retryCustomerNotification(order.id, issue)}
+                                  title={
+                                    !flow.canRetryNotifications
+                                      ? 'Communications permission is required to retry notifications.'
+                                      : !issue.retryable
+                                        ? "Only a failed notification for the order's current status can be retried."
+                                        : 'Retry this notification channel.'
+                                  }
+                                  className="min-h-9 shrink-0 rounded-lg border-rose-300 bg-white px-3 text-[9px] font-black uppercase text-rose-800"
+                                >
+                                  <RefreshCcw className={cn('mr-1.5 h-3 w-3', retryingNotificationId === issue.id && 'animate-spin')} />
+                                  {retryingNotificationId === issue.id ? 'Retrying' : 'Retry'}
+                                </Button>
+                              </div>
+                            ))}
+                            {notificationAction?.orderId === order.id && (
+                              <p
+                                role={notificationAction.type === 'error' ? 'alert' : 'status'}
+                                className={cn(
+                                  'text-[10px] font-semibold',
+                                  notificationAction.type === 'error' ? 'text-rose-800' : 'text-emerald-800'
+                                )}
+                              >
+                                {notificationAction.text}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {order.merchantAlertIssues.length > 0 && (
+                          <div className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                            <p className="text-[9px] font-black uppercase tracking-wide text-amber-900">Merchant alert failures</p>
+                            {order.merchantAlertIssues.map(issue => (
+                              <div key={issue.id} className="border-t border-amber-200/70 pt-2 text-[10px]">
+                                <p className="font-bold text-amber-950">
+                                  {issue.channel.toUpperCase()} · {issue.step.replaceAll('_', ' ')} · {issue.status}
+                                </p>
+                                {issue.error && <p className="mt-0.5 break-words text-amber-900">{issue.error}</p>}
+                                <time className="mt-0.5 block text-[9px] text-amber-800/70">
+                                  {new Date(issue.occurredAt).toLocaleString()}
+                                </time>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                     })}

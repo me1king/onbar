@@ -148,6 +148,19 @@ function announceChristmasCartAdd(name: string, count: number, image?: string) {
   }
 }
 
+function announceCartMotion(direction: 'to-cart' | 'to-catalog', item: CartItem, cartKey?: string) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('ob:cart-motion', {
+    detail: {
+      direction,
+      id: item.id,
+      name: item.name,
+      image: item.image,
+      ...(cartKey ? { cartKey } : {})
+    }
+  }));
+}
+
 export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartHydrated, setCartHydrated] = useState(false);
@@ -229,6 +242,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     const basketCount = cart.reduce((total, cartItem) => total + Math.max(0, cartItem.quantity), 0)
       + requestedQuantity;
     announceChristmasCartAdd(item.name, basketCount, item.image);
+    announceCartMotion('to-cart', item);
 
     // Analytics and the authoritative stock check stay off the click-to-cart path.
     const win = window as unknown as Window & { fbq?: (...args: unknown[]) => void };
@@ -286,6 +300,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         currentCount + addedCount,
         items.length === 1 ? items[0].image : undefined
       );
+      announceCartMotion('to-cart', items[0]);
     }
     setCart((prevCart) => {
       let newCart = [...prevCart];
@@ -321,6 +336,8 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const removeFromCart = (id: number, cartKey?: string) => {
+    const removedItem = cart.find(item => cartKey ? getCartKey(item) === cartKey : item.id === id);
+    if (removedItem) announceCartMotion('to-catalog', removedItem, cartKey);
     setCart((prevCart) => prevCart.filter((item) => cartKey ? getCartKey(item) !== cartKey : item.id !== id));
   };
 

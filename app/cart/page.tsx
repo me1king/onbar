@@ -33,7 +33,7 @@ export default function Cart() {
           asChild
           className="text-muted-foreground hover:text-foreground"
         >
-          <Link href="/" className="flex items-center gap-2">
+          <Link href="/shop" data-cart-motion-target="catalog" className="flex items-center gap-2">
             <ArrowLeft className="h-4 w-4" />
             Continue Shopping
           </Link>

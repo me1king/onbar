@@ -2,16 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { MessageCircle, X, Zap, ChevronRight, Package, ArrowLeft, Search, Loader2, CheckCircle, Send, Inbox } from 'lucide-react';
-import { useSettings } from '@/lib/useSettings';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 
 import { usePathname } from 'next/navigation';
-
-interface UserProfile {
-    full_name: string;
-}
 
 interface CustomerSupportMessage {
     id: string | number;
@@ -45,9 +40,7 @@ async function getSupportHeaders(token: string, json = false) {
 }
 
 export default function SupportBubble({ suppressLauncher = false }: { suppressLauncher?: boolean }) {
-    const { settings } = useSettings();
     const pathname = usePathname();
-    const [showLabel, setShowLabel] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
     const [mode, setMode] = useState<'menu' | 'track' | 'message' | 'ai' | 'inbox'>('menu');
     const [trackId, setTrackId] = useState('');
@@ -63,7 +56,6 @@ export default function SupportBubble({ suppressLauncher = false }: { suppressLa
     const [msgForm, setMsgForm] = useState({ name: '', email: '', body: '' });
     const [isSending, setIsSending] = useState(false);
     const [sent, setSent] = useState(false);
-    const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [supportToken, setSupportToken] = useState('');
     const [supportMessages, setSupportMessages] = useState<CustomerSupportMessage[]>([]);
     const [supportError, setSupportError] = useState('');
@@ -117,7 +109,6 @@ export default function SupportBubble({ suppressLauncher = false }: { suppressLa
             const detail = (e as CustomEvent).detail;
             if (detail?.active && detail.active !== 'SUPPORT') {
                 setIsOpen(false);
-                setShowLabel(false);
             }
         };
         window.addEventListener('ob-overlay-state', handleOverlay);
@@ -134,36 +125,11 @@ export default function SupportBubble({ suppressLauncher = false }: { suppressLa
         const handleModalActive = (e: Event) => {
             if ((e as CustomEvent).detail?.active) {
                 setIsOpen(false);
-                setShowLabel(false);
             }
         };
         window.addEventListener('ob-modal-active', handleModalActive);
         return () => window.removeEventListener('ob-modal-active', handleModalActive);
     }, [pathname]);
-
-    useEffect(() => {
-        async function checkUser() {
-            if (!supabase) return;
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session) {
-                const { data } = await supabase.from('profiles').select('full_name').eq('id', session.user.id).single();
-                if (data) setUserProfile(data);
-            }
-        }
-        checkUser();
-
-        // Persistent dismissal check
-        const dismissed = localStorage.getItem('support_label_dismissed') === 'true';
-        if (dismissed || pathname?.includes('/track')) return;
-
-        const timer = setTimeout(() => setShowLabel(true), 5000);
-        return () => clearTimeout(timer);
-    }, [pathname]);
-
-    const handleDismissLabel = () => {
-        setShowLabel(false);
-        localStorage.setItem('support_label_dismissed', 'true');
-    };
 
     const handleChat = () => {
         setSupportError('');
@@ -250,29 +216,7 @@ export default function SupportBubble({ suppressLauncher = false }: { suppressLa
     if (pathname === '/affiliate/agreement') return null;
 
     return (
-        <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] lg:bottom-8 right-3 sm:right-8 z-[2100] flex flex-col items-end gap-4">
-
-            {/* Greeting Label */}
-            {!suppressLauncher && showLabel && !isOpen && (
-                <div className="hidden sm:flex bg-white px-6 py-4 rounded-[1.8rem] border border-slate-100 shadow-2xl animate-in slide-in-from-right-4 duration-500 items-center gap-4 group max-w-[calc(100vw-48px)]">
-                    <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center text-white font-black text-xs shadow-lg shadow-primary/20">
-                        {(userProfile?.full_name as string)?.substring(0, 1) || settings?.branding?.owner_name?.substring(0, 1) || 'A'}
-                    </div>
-                    <div className="text-left">
-                        <p className="font-black text-foreground uppercase text-[10px] tracking-tight">{userProfile?.full_name || settings?.branding?.owner_name || 'Admin'}</p>
-                        <p className="text-slate-400 text-[9px] font-bold uppercase tracking-widest mt-0.5">
-                            {userProfile?.full_name ? `Need help with your order, ${userProfile.full_name.split(' ')[0]}?` : "Need help with an order?"}
-                        </p>
-                    </div>
-                    <button
-                        onClick={(e) => { e.stopPropagation(); handleDismissLabel(); }}
-                        className="h-10 w-10 -mr-2 flex items-center justify-center text-slate-300 hover:text-primary hover:bg-orange-50 rounded-full transition-all active:scale-90"
-                        title="Dismiss help bubble"
-                    >
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-            )}
+        <div className="fixed bottom-[calc(10rem+env(safe-area-inset-bottom))] lg:bottom-8 right-3 sm:right-6 lg:right-8 z-[2100] flex flex-col items-end gap-4">
 
             {/* Smart Dashboard */}
             {isOpen && (

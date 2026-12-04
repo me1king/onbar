@@ -50,7 +50,7 @@ export default function CookieConsentBanner() {
             <button
                 type="button"
                 onClick={() => setIsVisible(true)}
-                className="fixed bottom-24 right-4 z-[2000] rounded-full border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-wide text-slate-600 shadow-lg hover:bg-slate-50"
+                className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-[2000] rounded-full border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase tracking-wide text-slate-600 shadow-lg hover:bg-slate-50 sm:bottom-24 sm:right-6"
             >
                 Privacy settings
             </button>

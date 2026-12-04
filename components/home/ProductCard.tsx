@@ -160,7 +160,7 @@ export default function ProductCard({ product, userTier = 'Explorer', allowUnpub
 
   return (
     <>
-      <Card className={`group relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white text-left text-foreground shadow-sm transition-all duration-300 hover:shadow-lg sm:rounded-2xl ${christmasMode ? 'christmas-after-dark-card' : ''}`}>
+      <Card data-cart-motion-product={product.id} className={`group relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white text-left text-foreground shadow-sm transition-all duration-300 hover:shadow-lg sm:rounded-2xl ${christmasMode ? 'christmas-after-dark-card' : ''}`}>
         {/* Visual Container */}
         <div className={`relative aspect-square min-w-0 overflow-hidden rounded-lg p-1.5 sm:m-2 sm:rounded-xl sm:p-1.5 ${christmasMode ? 'christmas-after-dark-product-art' : 'bg-gradient-to-br from-amber-50 via-white to-rose-50'}`}>
             <div aria-hidden="true" className="pointer-events-none absolute inset-[14%] rounded-full bg-white/90 blur-2xl" />

@@ -38,7 +38,7 @@ export default function CartItem({ item, isLast }: CartItemProps) {
   return (
     <div>
       <div className="flex items-start gap-4">
-        <div className="relative w-[100px] h-[100px]">
+        <div data-cart-motion-cart={item.cart_key || String(item.id)} className="relative w-[100px] h-[100px]">
           <DecodedImage
             src={normalizeImage(item.image)}
             alt={item.name}

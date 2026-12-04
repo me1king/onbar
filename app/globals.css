@@ -341,10 +341,16 @@
   position: fixed;
   z-index: 89;
   right: max(1rem, env(safe-area-inset-right));
-  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 3.5rem);
+  bottom: calc(15rem + env(safe-area-inset-bottom));
   width: 3.2rem;
   height: 4.35rem;
   pointer-events: none;
+}
+
+@media (max-width: 1023px) {
+  .christmas-basket-tree {
+    bottom: calc(20rem + env(safe-area-inset-bottom));
+  }
 }
 
 .christmas-tree-layer {
@@ -527,7 +533,7 @@
   position: fixed;
   z-index: 1100;
   right: max(1rem, env(safe-area-inset-right));
-  bottom: max(1rem, env(safe-area-inset-bottom));
+  bottom: calc(20rem + env(safe-area-inset-bottom));
   display: flex;
   max-width: min(22rem, calc(100vw - 2rem));
   align-items: center;
@@ -542,9 +548,82 @@
   animation: receipt-panel-enter 250ms ease-out both;
 }
 
+.cart-motion-carrier {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 .4rem .7rem rgb(15 23 42 / 28%));
+}
+
+.cart-motion-elf {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4.7rem;
+  height: 5.5rem;
+  animation: cart-motion-walk 300ms ease-in-out infinite alternate;
+}
+
+.cart-motion-product {
+  position: absolute;
+  z-index: 1;
+  top: 2.45rem;
+  right: .1rem;
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 2px solid white;
+  border-radius: .4rem;
+  background: white;
+  object-fit: contain;
+}
+
+.cart-motion-basket {
+  position: absolute;
+  z-index: 2;
+  top: .1rem;
+  right: .05rem;
+  display: grid;
+  width: 1.65rem;
+  height: 1.65rem;
+  place-items: center;
+  border: 2px solid white;
+  border-radius: 999px;
+  background: #166534;
+  color: white;
+}
+
+.cart-motion-basket svg {
+  height: 1rem;
+  width: 1rem;
+}
+
+.cart-motion-carrier.is-reversed .cart-motion-elf {
+  animation-name: cart-motion-walk-reversed;
+}
+
+.cart-motion-carrier.is-reversed .cart-motion-product {
+  right: auto;
+  left: .1rem;
+}
+
+.cart-motion-carrier.is-reversed .cart-motion-basket {
+  right: auto;
+  left: .05rem;
+}
+
+@keyframes cart-motion-walk {
+  from { transform: translateY(0) rotate(-2deg); }
+  to { transform: translateY(-.3rem) rotate(2deg); }
+}
+
+@keyframes cart-motion-walk-reversed {
+  from { transform: scaleX(-1) translateY(0) rotate(2deg); }
+  to { transform: scaleX(-1) translateY(-.3rem) rotate(-2deg); }
+}
+
 @media (max-width: 1023px) {
   .christmas-basket-toast {
-    bottom: max(5.5rem, calc(1rem + env(safe-area-inset-bottom)));
+    bottom: calc(25rem + env(safe-area-inset-bottom));
   }
 }
 
@@ -729,6 +808,7 @@
   .christmas-basket-elf,
   .christmas-basket-product,
   .christmas-basket-bag,
+  .cart-motion-elf,
   .christmas-snowflake,
   .christmas-order-package-sleigh,
   .christmas-order-package-taped,
@@ -755,6 +835,7 @@
   .christmas-cheers-glass,
   .christmas-workshop-tag { animation-duration: 0.01ms; animation-iteration-count: 1; }
   .christmas-tree-ornament.is-lit { animation: none; filter: brightness(1.2); }
+  .cart-motion-elf { animation: none; }
   .christmas-gift-box,
   .christmas-peeking-elf { opacity: 1; transform: none; }
   .christmas-sleigh { animation: none; opacity: 1; transform: none; }

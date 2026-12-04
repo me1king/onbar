@@ -631,6 +631,7 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
 
             <Link
               href="/cart"
+              data-cart-motion-target="cart"
               className="relative p-1.5 max-[430px]:p-1 sm:p-2 rounded-full hover:bg-slate-50 transition-all duration-200 group active:scale-95"
               aria-label="Shopping Cart"
             >
@@ -667,6 +668,7 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
             const ticketLink = href === "/tickets";
             return (
               <Link key={`desktop-${label}`} href={href}
+                data-cart-motion-target={href === "/shop" ? "catalog" : undefined}
                 prefetch
                 aria-current={active ? "page" : undefined}
                 className={`shrink-0 border-b-2 px-2.5 py-2 text-[11px] font-semibold transition-colors xl:px-3 ${

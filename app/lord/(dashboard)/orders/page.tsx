@@ -185,18 +185,39 @@ export default function AdminOrdersPage() {
   }, []);
 
   const filteredOrders = React.useMemo(() => {
-      return orders.filter(o =>
-          (o.customer_name || '').toLowerCase().includes((searchQuery || '').toLowerCase()) ||
-          (o.customer_phone || '').includes(searchQuery) ||
-          (o.id || '').toString().includes(searchQuery)
-      );
-  }, [orders, searchQuery]);
+    const query = searchQuery.trim().toLowerCase();
+    return orders.filter(order => {
+      const orderFields = [
+        order.id,
+        order.status,
+        order.customer_name,
+        order.customer_email,
+        order.customer_phone,
+        order.rider_name,
+        order.rider_phone
+      ];
+      const matchesOrderField = orderFields.some(value => String(value || '').toLowerCase().includes(query));
+      const matchesItem = (order.order_items || []).some(item => {
+        const productName = productNameMap.get(item.product_id ?? -1);
+        return `${item.product_name_snapshot || ''} ${productName || ''}`.toLowerCase().includes(query);
+      });
+      return matchesOrderField || matchesItem;
+    });
+  }, [orders, productNameMap, searchQuery]);
 
   React.useEffect(() => {
     void loadOrders();
     const timer = window.setInterval(() => void loadOrders(true), 15_000);
     return () => window.clearInterval(timer);
   }, [loadOrders]);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const search = params.get('search')?.trim();
+    const orderId = params.get('orderId');
+    if (search) setSearchQuery(search);
+    else if (orderId && /^\d+$/.test(orderId)) setSearchQuery(orderId);
+  }, []);
 
   const summary = React.useMemo(() => {
     const totalRevenue = orders
@@ -545,7 +566,7 @@ export default function AdminOrdersPage() {
           <Input
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by name, phone or order ID..."
+            placeholder="Search by order, customer, phone, rider, status or item..."
             className="h-14 rounded-2xl border-slate-100 bg-white pl-12 text-sm font-medium shadow-sm"
           />
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
