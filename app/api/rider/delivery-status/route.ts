@@ -87,7 +87,7 @@ export async function POST(request: Request) {
   if (nextStatus === 'Picked Up' && !order.rider_pickup_arrived_at) {
     return NextResponse.json({ error: 'Record arrival at the merchant before confirming pickup.' }, { status: 409 });
   }
-  if (nextStatus === 'Delivered') {
+  if (nextStatus === 'Delivered' && order.status !== 'Delivered') {
     const { data: handoverIssue, error: issueError } = await database.from('delivery_events')
       .select('id')
       .eq('order_id', orderId)
@@ -161,6 +161,20 @@ export async function POST(request: Request) {
       actor_type: 'rider',
       actor_id: session.phone,
       metadata: { checked_item_ids: checkedItemIds }
+    });
+  }
+  if (nextStatus === 'Delivered') {
+    auditEvents.push({
+      order_id: orderId,
+      from_status: order.status,
+      to_status: 'Customer ID verified at handover',
+      actor_type: 'rider',
+      actor_id: session.phone,
+      metadata: {
+        customer_id_verified: true,
+        handover_code_verified: true,
+        checked_at: new Date().toISOString()
+      }
     });
   }
   let auditWarning: string | undefined;

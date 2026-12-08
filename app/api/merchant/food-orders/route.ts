@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isKitchenFoodProduct } from '@/lib/productDepartment';
+import { findMerchantStaffMembership } from '@/lib/merchantStaff.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,6 +64,7 @@ async function authorize(request: Request) {
     return { error: 'Your merchant access could not be verified.', status: 503 as const };
   }
   let application = linkedApplication;
+  let staffRole: 'owner' | 'manager' | 'cashier' = 'owner';
   if (!application && account.email) {
     const { data: legacyApplication, error: legacyError } = await clients.database
       .from('merchant_applications')
@@ -75,6 +77,31 @@ async function authorize(request: Request) {
       return { error: 'Your merchant access could not be verified.', status: 503 as const };
     }
     application = legacyApplication;
+  }
+  if (!application && account.email) {
+    try {
+      const membership = await findMerchantStaffMembership(
+        clients.database,
+        applicationId,
+        account.id,
+        account.email
+      );
+      if (membership) {
+        const { data: assignedApplication, error: assignedError } = await clients.database
+          .from('merchant_applications')
+          .select(fields)
+          .eq('id', applicationId)
+          .maybeSingle();
+        if (assignedError) throw assignedError;
+        application = assignedApplication;
+        staffRole = membership.role;
+      }
+    } catch (membershipError) {
+      console.error('[MerchantFoodOrders] Could not verify staff membership:', membershipError);
+      return { error: /merchant_staff_memberships|schema cache|does not exist/i.test(membershipError instanceof Error ? membershipError.message : '')
+        ? 'Staff roles are not installed. Apply supabase/MERCHANT_STAFF_ROLES_MIGRATION.sql.'
+        : 'Your staff access could not be verified.', status: 503 as const };
+    }
   }
   if (!application || application.status !== 'approved') {
     return { error: 'An approved business linked to your account is required.', status: 404 as const };
@@ -89,7 +116,7 @@ async function authorize(request: Request) {
       .map(offer => Number(offer.product_id))
       .filter(id => Number.isSafeInteger(id) && id > 0))]
     : [];
-  return { database: clients.database, application, productIds };
+  return { database: clients.database, application, productIds, staffRole };
 }
 
 export async function GET(request: Request) {

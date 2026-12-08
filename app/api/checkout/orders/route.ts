@@ -9,6 +9,7 @@ import { assertPayHeroOrderPaymentConfiguration, initializePayHeroOrderPayment }
 import { getDarajaCredentials, initializeDarajaStkPush } from '@/lib/darajaPayments.server';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 import { normalizeKenyanPhone } from '@/lib/spinCampaign';
+import { isAlcoholProduct } from '@/lib/alcoholCompliance';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,7 @@ type CheckoutBody = {
   referralCode: string | null;
   attributionId: string | null;
   isGift: boolean;
+  alcoholAgeConfirmed: boolean;
   giftMessage: string | null;
   giftRecipient: string | null;
   giftOccasion: string | null;
@@ -58,6 +60,8 @@ type CheckoutBody = {
 type ProductRow = {
   id: number;
   name: string;
+  category: string | null;
+  sub_category: string | null;
   stock: number | null;
   variant_stock: Record<string, number> | null;
   price: number;
@@ -161,6 +165,7 @@ function readBody(value: unknown): CheckoutBody | null {
     referralCode,
     attributionId,
     isGift,
+    alcoholAgeConfirmed,
     giftMessage,
     giftRecipient,
     giftOccasion
@@ -201,6 +206,7 @@ function readBody(value: unknown): CheckoutBody | null {
     || (deliveryZoneId !== null && typeof deliveryZoneId !== 'string')
     || typeof usePoints !== 'boolean'
     || typeof isGift !== 'boolean'
+    || (alcoholAgeConfirmed !== undefined && typeof alcoholAgeConfirmed !== 'boolean')
     || (couponCode !== null && typeof couponCode !== 'string')
     || (referralCode !== null && typeof referralCode !== 'string')
     || (attributionId !== null && typeof attributionId !== 'string')
@@ -258,6 +264,7 @@ function readBody(value: unknown): CheckoutBody | null {
     referralCode: normalizedReferral as string | null,
     attributionId: normalizedAttribution as string | null,
     isGift,
+    alcoholAgeConfirmed: alcoholAgeConfirmed === true,
     giftMessage: isGift ? normalizedGiftMessage as string | null : null,
     giftRecipient: isGift ? normalizedGiftRecipient as string | null : null,
     giftOccasion: isGift ? normalizedGiftOccasion as string | null : null
@@ -326,7 +333,7 @@ export async function POST(request: Request) {
     const [settingsResult, customizedProductsResult] = await Promise.all([
       database.from('settings').select('key, value').eq('is_published', true).in('key', settingKeys),
       database.from('products')
-        .select('id, name, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status, engraving_enabled, engraving_fee, gift_packaging_fee')
+        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status, engraving_enabled, engraving_fee, gift_packaging_fee')
         .in('id', [...new Set(body.items.map((item) => item.productId))])
     ]);
     const { data: settings, error: settingsError } = settingsResult;
@@ -343,7 +350,7 @@ export async function POST(request: Request) {
       }
       console.error('[CheckoutOrder] Engraving migration is missing; continuing checkout without engraving products.');
       const standardProductsResult = await database.from('products')
-        .select('id, name, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status')
+        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status')
         .in('id', [...new Set(body.items.map((item) => item.productId))]);
       productsData = standardProductsResult.data as unknown[] | null;
       productsError = standardProductsResult.error;
@@ -490,6 +497,12 @@ export async function POST(request: Request) {
       }
       return { ...item, product };
     });
+    const containsAlcohol = normalizedLines.some(item => isAlcoholProduct(item.product));
+    if (containsAlcohol && !body.alcoholAgeConfirmed) {
+      return NextResponse.json({
+        error: 'Confirm that you are 18 or older before ordering alcohol. A rider will still check your ID at delivery.'
+      }, { status: 400 });
+    }
     const unpricedItem = normalizedLines.find((item) => {
       const variantPrices = getStoredVariantPrices(item.product.variant_prices, item.product.beverage_specs);
       const price = Number(variantPrices?.[item.size] ?? item.product.price);
@@ -703,7 +716,10 @@ export async function POST(request: Request) {
       pointsRedeemed > 0 ? `Used ${pointsRedeemed} points` : null,
       referralCode ? `Referred by ${referralCode}` : null,
       waitlistMemberIds.length ? 'Waitlist early-access member' : null,
-      body.isGift ? `Gift: ${body.giftMessage || ''}` : null
+      body.isGift ? `Gift: ${body.giftMessage || ''}` : null,
+      containsAlcohol
+        ? `Customer self-confirmed age 18+ at checkout (${new Date().toISOString()}); rider ID check required`
+        : null
     ].filter(Boolean);
     const orderPayload = {
       user_id: userId,

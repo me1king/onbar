@@ -1,5 +1,22 @@
 # Supabase migrations
 
+## Merchant staff roles and PINs
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, and the merchant onboarding
+migrations, apply `MERCHANT_STAFF_ROLES_MIGRATION.sql` in the Supabase SQL
+Editor. It backfills approved merchant owners and creates service-role-only
+employee memberships and salted, rate-limited PIN verification.
+
+Owners manage location-scoped staff from `/merchant/team`. Add the employee's
+verified OnBar account email; employees sign in with their own account and set
+their own six-digit terminal PIN. Owners can reset a PIN without learning it.
+Cashiers are limited to order fulfillment and routine incident reporting;
+managers can use merchant operational actions.
+The PIN is required by the server for employee mutations and is locked for 15
+minutes after five failed attempts. It is an additional terminal check, not a
+replacement for verified account sign-in.
+
 ## Growth calendar and publishing queue
 
 If the Admin Growth Calendar reports that it cannot load the publishing queue,

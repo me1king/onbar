@@ -45,6 +45,7 @@ import {
   type MerchantWeekday
 } from '@/lib/merchantAvailability';
 import { isBeverageInventoryProduct, isKitchenFoodProduct } from '@/lib/productDepartment';
+import { parseMerchantBatchCsv } from '@/lib/merchantBatchCsv';
 import { supabase } from '@/lib/supabaseClient';
 import MerchantAlertsPanel from '@/components/merchant/MerchantAlertsPanel';
 
@@ -73,7 +74,7 @@ type PartnerOrder = {
   customer_phone: string;
   customer_email: string | null;
   created_at: string;
-  items: Array<{ product_name: string; quantity: number; merchant_quantity: number; unit_price: number; listed_price: number; selling_price: number; spread: number; size: string | null }>;
+  items: Array<{ product_name: string; quantity: number; merchant_quantity: number; unit_price: number; unit_cost?: number; listed_price: number; selling_price: number; spread: number; size: string | null }>;
   fulfillment: FulfillmentEvent[];
 };
 type FoodOrderItem = {
@@ -105,6 +106,7 @@ type MerchantPaymentOrder = {
     quantity: number;
     merchant_quantity?: number;
     unit_price: number;
+    unit_cost?: number;
     selling_price?: number;
     size: string | null;
   }>;
@@ -141,6 +143,8 @@ type PartnerApplication = {
     trading_name: string | null;
     business_type: string;
     vendor_type: 'retailer' | 'wholesaler' | 'street_food' | null;
+    staffRole?: 'owner' | 'manager' | 'cashier';
+    pinConfigured?: boolean;
     prep_target_minutes: number | null;
     email: string;
     phone: string;
@@ -457,6 +461,24 @@ function MerchantPaymentsPanel({
     return total + quantity * price;
   }, 0);
   const totalRecordedValue = deliveredOrders.reduce((total, order) => total + orderValue(order), 0);
+  const costCoverageItems = deliveredOrders.flatMap(order => order.items)
+    .filter(item => Number(item.unit_cost) > 0);
+  const totalRecordedCost = costCoverageItems.reduce((total, item) =>
+    total + Math.max(0, Number(item.unit_cost) || 0) * Math.max(0, Number(item.merchant_quantity ?? item.quantity) || 0), 0);
+  const totalRecordedProfitEstimate = deliveredOrders.reduce((total, order) => total + order.items.reduce(
+    (orderTotal, item) => orderTotal
+      + (Number(item.unit_cost) > 0
+        ? (Number(item.selling_price ?? item.unit_price) - Number(item.unit_cost))
+          * Math.max(0, Number(item.merchant_quantity ?? item.quantity) || 0)
+        : 0),
+    0
+  ), 0);
+  const totalDeliveredItems = deliveredOrders.reduce((total, order) => total + order.items.reduce(
+    (orderTotal, item) => orderTotal + Math.max(0, Number(item.merchant_quantity ?? item.quantity) || 0), 0
+  ), 0);
+  const costCoveragePercent = totalDeliveredItems > 0
+    ? Math.round((costCoverageItems.reduce((total, item) => total + Math.max(0, Number(item.merchant_quantity ?? item.quantity) || 0), 0) / totalDeliveredItems) * 100)
+    : 0;
   const latestRequest = requests
     .filter(event => event.event_type === 'payment_statement_requested')
     .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime())[0];
@@ -502,6 +524,21 @@ function MerchantPaymentsPanel({
           <p className="mt-1 text-xs font-bold uppercase text-zinc-400">Recorded delivered item value · not payout</p>
         </article>
       </div>
+      <section className="rounded-2xl border border-white/10 bg-[#1a1b1e] p-4">
+        <h3 className="font-black text-white">Recorded product profit estimate</h3>
+        <p className="mt-1 text-xs leading-5 text-zinc-400">Delivered, merchant-traced quantities × recorded sale price minus the order-time product cost. Cost coverage: {costCoveragePercent}% of delivered units.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-white/5 p-3">
+            <p className="text-xl font-black text-white">KSh {totalRecordedProfitEstimate.toLocaleString('en-KE', { maximumFractionDigits: 2 })}</p>
+            <p className="mt-1 text-xs font-bold uppercase text-zinc-400">Estimated margin on cost-covered units</p>
+          </div>
+          <div className="rounded-xl bg-white/5 p-3">
+            <p className="text-xl font-black text-white">KSh {totalRecordedCost.toLocaleString('en-KE', { maximumFractionDigits: 2 })}</p>
+            <p className="mt-1 text-xs font-bold uppercase text-zinc-400">Recorded cost on covered units</p>
+          </div>
+        </div>
+        <p className="mt-3 text-xs leading-5 text-amber-200">Units without a recorded order-time cost are excluded. This estimate excludes tax, payment/delivery fees, refunds and other deductions, so it is not net profit or payout.</p>
+      </section>
       <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#1a1b1e]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
           <div>
@@ -895,6 +932,7 @@ function FoodMerchantTerminal({
   section,
   application,
   overview,
+  staffRole,
   canOperate,
   working,
   performance,
@@ -914,6 +952,7 @@ function FoodMerchantTerminal({
   section: Section;
   application: PartnerApplication['application'];
   overview: PartnerApplication;
+  staffRole: 'owner' | 'manager' | 'cashier';
   canOperate: boolean;
   working: boolean;
   performance: MerchantPerformance | null;
@@ -983,7 +1022,8 @@ function FoodMerchantTerminal({
 
   const foodOrderCard = (order: FoodOrder, allowActions: boolean) => {
     const latest = currentFoodFulfillment(order);
-    const nextEvents = fulfillmentNext[latest] || [];
+    const nextEvents = (fulfillmentNext[latest] || []).filter(eventType =>
+      staffRole !== 'cashier' || ['accepted', 'preparing', 'ready', 'handed_to_rider', 'collected'].includes(eventType));
     return <article id={`merchant-order-${order.id}`} key={order.id} className={`rounded-2xl border border-white/10 bg-[#1a1b1e] p-5 ${deepLinkOrderId === String(order.id) ? 'ring-2 ring-amber-400' : ''}`}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -1237,6 +1277,7 @@ function AlcoholMerchantTerminal({
   section,
   application,
   overview,
+  staffRole,
   canOperate,
   working,
   performance,
@@ -1251,6 +1292,7 @@ function AlcoholMerchantTerminal({
   section: Section;
   application: PartnerApplication['application'];
   overview: PartnerApplication;
+  staffRole: 'owner' | 'manager' | 'cashier';
   canOperate: boolean;
   working: boolean;
   performance: MerchantPerformance | null;
@@ -1335,7 +1377,8 @@ function AlcoholMerchantTerminal({
         </div>
         {orders.length ? <div className="grid gap-3 lg:grid-cols-2">{orders.map(order => {
           const latest = latestFulfillment(order.fulfillment);
-          const nextEvents = fulfillmentNext[latest] || [];
+          const nextEvents = (fulfillmentNext[latest] || []).filter(eventType =>
+            staffRole !== 'cashier' || ['accepted', 'preparing', 'ready', 'handed_to_rider', 'collected'].includes(eventType));
           return <article key={order.id} className="rounded-2xl border border-white/10 bg-[#1a1b1e] p-5">
             <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-black uppercase text-amber-400">Order #{order.id}</p><h3 className="mt-1 font-bold text-white">{order.customer_name || 'Customer'}</h3><p className="mt-1 text-xs text-zinc-400">{dateTime(order.created_at)} · {order.status}</p></div><span className="rounded-full bg-amber-400/10 px-3 py-1 text-[10px] font-black uppercase text-amber-200">{fulfillmentLabels[latest] || 'Awaiting response'}</span></div>
             <p className="mt-3 rounded-lg bg-amber-400/5 p-3 text-xs leading-5 text-amber-100">18+ ID check required at delivery. Confirm the recipient meets the configured minimum age and do not hand over if they appear intoxicated.</p>
@@ -1542,6 +1585,10 @@ export default function OnBarPartnerNetworkPage() {
   const [unavailableInventoryPhotos, setUnavailableInventoryPhotos] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const [staffPinInput, setStaffPinInput] = useState('');
+  const [staffPin, setStaffPin] = useState('');
+  const [staffPinVerified, setStaffPinVerified] = useState(false);
+  const staffPinTimerRef = useRef<number | null>(null);
   const [resettingPassword, setResettingPassword] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -1550,6 +1597,11 @@ export default function OnBarPartnerNetworkPage() {
   const [message, setMessage] = useState('');
   const [loginError, setLoginError] = useState('');
   const [batchForm, setBatchForm] = useState({ productId: '', lotCode: '', supplierName: '', quantity: '', expiryAt: '', notes: '', exciseStampConfirmed: false });
+  const [batchCsvWorking, setBatchCsvWorking] = useState(false);
+  const [batchCsvStatus, setBatchCsvStatus] = useState('');
+  const [batchCsvError, setBatchCsvError] = useState('');
+  const [batchCsvExciseConfirmed, setBatchCsvExciseConfirmed] = useState(false);
+  const batchCsvInputRef = useRef<HTMLInputElement>(null);
   const [stockCountDraft, setStockCountDraft] = useState<Record<number, string>>({});
   const [stockCountBase, setStockCountBase] = useState<Record<number, number>>({});
   const [offerPriceDraft, setOfferPriceDraft] = useState<Record<number, string>>({});
@@ -1640,7 +1692,10 @@ export default function OnBarPartnerNetworkPage() {
   }, []);
 
   const selected = workspace.find(item => item.application.id === selectedId) || workspace[0] || null;
-  const canOperate = selected?.application.status === 'approved';
+  const staffRole = selected?.application.staffRole || 'owner';
+  const isStaffPinRequired = staffRole === 'manager' || staffRole === 'cashier';
+  const canOperate = selected?.application.status === 'approved'
+    && (!isStaffPinRequired || (selected.application.pinConfigured === true && staffPinVerified));
   const isFoodMerchant = Boolean(selected && (
     ['kitchen', 'restaurant', 'food_vendor'].includes(selected.application.business_type)
     || selected.application.vendor_type === 'street_food'
@@ -1648,6 +1703,32 @@ export default function OnBarPartnerNetworkPage() {
   const isLiquorMerchant = Boolean(selected
     && selected.application.business_type === 'bar'
     && selected.application.vendor_type === 'retailer');
+  const allSections = isFoodMerchant
+    ? foodSections
+    : isLiquorMerchant
+      ? liquorSections
+      : sections.filter(item => item.id !== 'performance' || Boolean(selected?.application.vendor_type));
+  const visibleSections = staffRole === 'cashier'
+    ? allSections.filter(item => ['orders', 'food-live', 'liquor-live'].includes(item.id))
+    : allSections;
+
+  useEffect(() => {
+    setStaffPin('');
+    setStaffPinInput('');
+    setStaffPinVerified(false);
+    if (staffPinTimerRef.current !== null) window.clearTimeout(staffPinTimerRef.current);
+    staffPinTimerRef.current = null;
+  }, [selected?.application.id]);
+
+  useEffect(() => () => {
+    if (staffPinTimerRef.current !== null) window.clearTimeout(staffPinTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (staffRole !== 'cashier') return;
+    const defaultSection: Section = isFoodMerchant ? 'food-live' : isLiquorMerchant ? 'liquor-live' : 'orders';
+    if (section !== defaultSection) setSection(defaultSection);
+  }, [isFoodMerchant, isLiquorMerchant, section, staffRole]);
 
   useEffect(() => {
     if (isFoodMerchant && !foodSections.some(item => item.id === section)) setSection('sales');
@@ -2002,9 +2083,51 @@ export default function OnBarPartnerNetworkPage() {
     }
   };
 
+  const unlockStaffTerminal = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || !accessToken || staffPinInput.length !== 6) return;
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/merchant/staff', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify-pin',
+          applicationId: selected.application.id,
+          pin: staffPinInput
+        })
+      });
+      const payload = await response.json() as { error?: string; verified?: boolean };
+      if (!response.ok || payload.verified !== true) throw new Error(payload.error || 'Staff PIN could not be verified.');
+      setStaffPin(staffPinInput);
+      setStaffPinInput('');
+      setStaffPinVerified(true);
+      if (staffPinTimerRef.current !== null) window.clearTimeout(staffPinTimerRef.current);
+      staffPinTimerRef.current = window.setTimeout(() => {
+        setStaffPin('');
+        setStaffPinVerified(false);
+        staffPinTimerRef.current = null;
+      }, 5 * 60 * 1000);
+    } catch (pinError) {
+      setError(pinError instanceof Error ? pinError.message : 'Staff PIN could not be verified.');
+    }
+  };
+
+  const lockStaffTerminal = () => {
+    setStaffPin('');
+    setStaffPinVerified(false);
+    if (staffPinTimerRef.current !== null) window.clearTimeout(staffPinTimerRef.current);
+    staffPinTimerRef.current = null;
+  };
+
   const apiAction = async (body: Record<string, unknown>, successMessage: string) => {
     if (!accessToken) {
       setError('Your sign-in session has expired. Sign in again to continue.');
+      return false;
+    }
+    if (isStaffPinRequired && (!staffPinVerified || staffPin.length !== 6)) {
+      setError('Unlock this terminal with your six-digit staff PIN before continuing.');
       return false;
     }
     setWorking(true);
@@ -2014,7 +2137,7 @@ export default function OnBarPartnerNetworkPage() {
       const response = await fetch('/api/merchant/network', {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(isStaffPinRequired ? { ...body, staffPin } : body)
       });
       const payload = await response.json() as { error?: string; warning?: string };
       if (!response.ok) throw new Error(payload.error || 'Your update could not be saved.');
@@ -2147,6 +2270,15 @@ export default function OnBarPartnerNetworkPage() {
       return matchesSearch && matchesCategory;
     });
   }, [inventoryCategory, inventorySearch, productOptions, selected?.batches]);
+  const lowStockProducts = useMemo(() => {
+    const availableByProduct = new Map<number, number>();
+    for (const batch of selected?.batches || []) {
+      availableByProduct.set(batch.product_id, (availableByProduct.get(batch.product_id) || 0) + batch.available_quantity);
+    }
+    return productOptions
+      .map(product => ({ ...product, available: availableByProduct.get(product.id) || 0 }))
+      .filter(product => product.available > 0 && product.available <= 5);
+  }, [productOptions, selected?.batches]);
 
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -2264,6 +2396,105 @@ export default function OnBarPartnerNetworkPage() {
       exciseStampConfirmed: batchForm.exciseStampConfirmed
     }, 'Inventory receipt recorded.');
     if (saved) setBatchForm({ productId: '', lotCode: '', supplierName: '', quantity: '', expiryAt: '', notes: '', exciseStampConfirmed: false });
+  };
+
+  const downloadBatchCsvTemplate = () => {
+    const template = 'product_id,lot_code,quantity,supplier_name,expiry_at,storage_notes\r\n';
+    const url = URL.createObjectURL(new Blob([template], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'onbar-inventory-batches-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importBatchCsv = async (file: File) => {
+    setBatchCsvStatus('');
+    setBatchCsvError('');
+    if (!selected || !accessToken) {
+      setBatchCsvError('Sign in and select a merchant workspace before importing inventory.');
+      return;
+    }
+    if (isStaffPinRequired && (!staffPinVerified || staffPin.length !== 6)) {
+      setBatchCsvError('Unlock this terminal with your six-digit staff PIN before importing stock.');
+      return;
+    }
+
+    let rows: ReturnType<typeof parseMerchantBatchCsv>;
+    try {
+      if (file.size > 500_000) throw new Error('The CSV must be 500 KB or smaller.');
+      rows = parseMerchantBatchCsv(await file.text());
+      const permittedProductIds = new Set(productOptions.map(product => product.id));
+      const existingLots = new Set(selected.batches.map(batch => `${batch.product_id}:${batch.lot_code.toLocaleLowerCase()}`));
+      for (const row of rows) {
+        if (!permittedProductIds.has(row.productId)) {
+          throw new Error(`CSV row ${row.rowNumber} refers to product ${row.productId}, which is not in this merchant's approved catalogue.`);
+        }
+        if (row.expiryAt && row.expiryAt < new Date().toISOString().slice(0, 10)) {
+          throw new Error(`CSV row ${row.rowNumber} has an expiry date in the past.`);
+        }
+        if (existingLots.has(`${row.productId}:${row.lotCode.toLocaleLowerCase()}`)) {
+          throw new Error(`CSV row ${row.rowNumber} repeats an existing lot code for this product.`);
+        }
+      }
+      if (isLiquorMerchant && !batchCsvExciseConfirmed) {
+        throw new Error('Confirm the KRA excise-stamp declaration for all alcohol batches in this file before importing.');
+      }
+    } catch (validationError) {
+      setBatchCsvError(validationError instanceof Error ? validationError.message : 'The CSV could not be validated.');
+      if (batchCsvInputRef.current) batchCsvInputRef.current.value = '';
+      return;
+    }
+
+    setBatchCsvWorking(true);
+    setError('');
+    setMessage('');
+    let imported = 0;
+    let failed = false;
+    try {
+      for (const row of rows) {
+        const response = await fetch('/api/merchant/network', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operation: 'receive_batch',
+            applicationId: selected.application.id,
+            productId: row.productId,
+            lotCode: row.lotCode,
+            supplierName: row.supplierName,
+            quantity: row.quantity,
+            expiryAt: row.expiryAt,
+            notes: row.notes,
+            exciseStampConfirmed: isLiquorMerchant && batchCsvExciseConfirmed,
+            ...(isStaffPinRequired ? { staffPin } : {})
+          })
+        });
+        const payload = await response.json() as { error?: string };
+        if (!response.ok) {
+          failed = true;
+          setBatchCsvError(imported
+            ? `Imported ${imported} of ${rows.length} batches. CSV row ${row.rowNumber} failed: ${payload.error || 'The batch could not be recorded.'} Earlier rows remain recorded; remove them before re-uploading.`
+            : `CSV row ${row.rowNumber} failed: ${payload.error || 'The batch could not be recorded.'}`);
+          break;
+        }
+        imported += 1;
+      }
+      if (imported > 0) {
+        await loadWorkspace(accessToken);
+        if (imported === rows.length) setBatchCsvStatus(`Imported all ${imported} inventory batches.`);
+      }
+      if (imported < rows.length && !failed) {
+        setBatchCsvError(`Imported ${imported} of ${rows.length} batches. A later request failed; earlier rows remain recorded. Remove those rows before retrying.`);
+      }
+    } catch (importError) {
+      setBatchCsvError(imported
+        ? `Imported ${imported} of ${rows.length} batches before the connection failed. Earlier rows remain recorded; remove them before retrying.`
+        : importError instanceof Error ? importError.message : 'The inventory import failed.');
+      if (imported > 0) await loadWorkspace(accessToken);
+    } finally {
+      setBatchCsvWorking(false);
+      if (batchCsvInputRef.current) batchCsvInputRef.current.value = '';
+    }
   };
 
   const setProductStockCount = async (
@@ -2537,6 +2768,8 @@ export default function OnBarPartnerNetworkPage() {
           </div>
           <div className="flex items-center gap-3">
             <span className={`hidden text-sm sm:inline ${isFoodMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>{email}</span>
+            {selected && <span className="rounded-full border border-amber-400/30 px-3 py-1 text-[10px] font-black uppercase text-amber-700">{staffRole}</span>}
+            {staffRole === 'owner' && <Link href="/merchant/team" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Team</Link>}
             <Button type="button" variant="outline" onClick={() => void signOut()} className="rounded-xl"><LogOut size={16} className="mr-2" /> Sign out</Button>
           </div>
         </div>
@@ -2557,6 +2790,39 @@ export default function OnBarPartnerNetworkPage() {
           <button type="button" onClick={() => { setError(''); setMessage(''); }} aria-label="Dismiss message">×</button>
         </div>}
 
+        {!loading && selected && isStaffPinRequired && (
+          <section className="mb-5 rounded-2xl border border-amber-300/30 bg-amber-300/5 p-4 text-amber-950">
+            {!selected.application.pinConfigured ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold">Set your six-digit employee PIN before using this merchant terminal.</p>
+                <Link href="/merchant/team" className="rounded-lg bg-amber-400 px-4 py-2 text-xs font-black uppercase text-zinc-950">Set staff PIN</Link>
+              </div>
+            ) : staffPinVerified ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold">Terminal unlocked for five minutes. Your PIN is required again for every server-side change.</p>
+                <Button type="button" variant="outline" onClick={lockStaffTerminal} className="rounded-lg">Lock terminal</Button>
+              </div>
+            ) : (
+              <form onSubmit={unlockStaffTerminal} className="flex flex-wrap items-center gap-3">
+                <label htmlFor="merchant-staff-pin" className="text-sm font-bold">Enter your six-digit PIN to unlock</label>
+                <Input
+                  id="merchant-staff-pin"
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  autoComplete="off"
+                  required
+                  value={staffPinInput}
+                  onChange={event => setStaffPinInput(event.target.value)}
+                  className="h-10 max-w-48 bg-white"
+                />
+                <Button type="submit" disabled={staffPinInput.length !== 6} className="rounded-lg">Unlock terminal</Button>
+              </form>
+            )}
+          </section>
+        )}
+
         {newOrderAlert && (
           <div role="alert" aria-live="assertive" className="mb-5 flex animate-pulse flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-rose-500 bg-rose-50 p-4 text-rose-950 shadow-md">
             <p className="font-black">New order received — check your order queue.</p>
@@ -2571,7 +2837,7 @@ export default function OnBarPartnerNetworkPage() {
         )}
 
         {overview && <nav className={`mb-6 flex gap-2 overflow-x-auto pb-1 ${isFoodMerchant || isLiquorMerchant ? 'border-b border-white/10' : ''}`} aria-label="Merchant workspace sections">
-          {(isFoodMerchant ? foodSections : isLiquorMerchant ? liquorSections : sections.filter(item => item.id !== 'performance' || Boolean(selected?.application.vendor_type))).map(item => {
+          {visibleSections.map(item => {
             const Icon = item.icon;
             const isOrderTab = ['food-live', 'liquor-live', 'orders'].includes(item.id);
             return <button key={item.id} type="button" onClick={() => setSection(item.id)} className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${section === item.id ? (isFoodMerchant || isLiquorMerchant ? 'bg-amber-400 text-zinc-950' : 'bg-primary text-white') : (isFoodMerchant || isLiquorMerchant ? 'text-zinc-400 hover:bg-white/5 hover:text-white' : 'bg-white text-slate-600 hover:bg-slate-100')}`}><Icon size={16} />{item.label}{isOrderTab && pendingOrderCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{pendingOrderCount}</span>}</button>;
@@ -2636,6 +2902,7 @@ export default function OnBarPartnerNetworkPage() {
             section={section}
             application={application}
             overview={overview}
+            staffRole={staffRole}
             canOperate={canOperate}
             working={working}
             performance={performance}
@@ -2659,6 +2926,7 @@ export default function OnBarPartnerNetworkPage() {
             section={section}
             application={application}
             overview={overview}
+            staffRole={staffRole}
             canOperate={canOperate}
             working={working}
             performance={performance}
@@ -2954,7 +3222,8 @@ export default function OnBarPartnerNetworkPage() {
             {!overview.orders.length && <div className="rounded-2xl bg-white p-10 text-center text-sm text-slate-500">No traced orders are currently assigned to this business.</div>}
             {overview.orders.map(order => {
               const latest = latestFulfillment(order.fulfillment);
-              const nextEvents = fulfillmentNext[latest] || [];
+              const nextEvents = (fulfillmentNext[latest] || []).filter(eventType =>
+                staffRole !== 'cashier' || ['accepted', 'preparing', 'ready', 'handed_to_rider', 'collected'].includes(eventType));
               return <article id={`merchant-order-${order.id}`} key={order.id} className={`rounded-2xl bg-white p-5 shadow-sm sm:p-6 ${deepLinkOrderId === String(order.id) ? 'ring-2 ring-amber-400' : ''}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div><p className="text-xs font-black uppercase tracking-wide text-primary">Order #{order.id}</p><p className="mt-1 font-black text-slate-900">{order.customer_name}</p><p className="text-xs text-slate-500">{dateTime(order.created_at)} · customer order status: {order.status}</p></div>
@@ -3026,6 +3295,15 @@ export default function OnBarPartnerNetworkPage() {
             {canOperate && productOptions.length > 0 && (
               <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950">
                 Available stock excludes held or expired batches and stock already allocated to orders. Lowering a count cannot remove units reserved for a customer. Increasing stock requires the real lot code; alcohol stock also needs an excise-stamp attestation.
+              </div>
+            )}
+            {lowStockProducts.length > 0 && (
+              <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <p className="font-black">Low-stock warning · 5 or fewer available units</p>
+                <p className="mt-1 text-xs leading-5">Review these products and record new stock when received. This warning does not place an order or send a reminder.</p>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {lowStockProducts.map(product => <li key={product.id} className="rounded-lg bg-white/70 px-2.5 py-1 text-xs font-bold">{product.name}: {product.available}</li>)}
+                </ul>
               </div>
             )}
             {canOperate && productOptions.length > 0 && (
@@ -3381,6 +3659,40 @@ export default function OnBarPartnerNetworkPage() {
               {isLiquorMerchant && <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950 sm:col-span-2"><input type="checkbox" checked={batchForm.exciseStampConfirmed} onChange={event => setBatchForm(current => ({ ...current, exciseStampConfirmed: event.target.checked }))} className="mt-1 h-4 w-4 shrink-0 accent-amber-500" />I confirm this received batch carries KRA excise stamps. This is a merchant declaration, not an authenticity scan.</label>}
               <Button disabled={working || !canOperate} type="submit" className="h-11 rounded-xl font-black uppercase"><PackageCheck size={16} className="mr-2" /> Record received stock</Button>
             </form>}
+            {canOperate && productOptions.length > 0 && (
+              <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="merchant-batch-csv-title">
+                <div>
+                  <h3 id="merchant-batch-csv-title" className="font-black text-slate-900">Import multiple stock batches</h3>
+                  <p className="mt-1 text-sm leading-5 text-slate-600">Upload a CSV with up to 50 batches. Required columns: product_id, lot_code, quantity. Optional columns: supplier_name, expiry_at (YYYY-MM-DD), storage_notes. Use approved catalog product IDs.</p>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <Button type="button" variant="outline" disabled={batchCsvWorking || working} onClick={downloadBatchCsvTemplate} className="rounded-xl">
+                    <Download size={16} className="mr-2" /> Download CSV template
+                  </Button>
+                  <input
+                    ref={batchCsvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    aria-label="Choose inventory batch CSV"
+                    className="sr-only"
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      if (file) void importBatchCsv(file);
+                    }}
+                  />
+                  <Button type="button" disabled={batchCsvWorking || working} onClick={() => batchCsvInputRef.current?.click()} className="rounded-xl">
+                    {batchCsvWorking ? <Loader2 size={16} className="mr-2 animate-spin" /> : <PackageCheck size={16} className="mr-2" />}
+                    {batchCsvWorking ? 'Importing batches…' : 'Choose CSV and import'}
+                  </Button>
+                </div>
+                {isLiquorMerchant && <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+                  <input type="checkbox" checked={batchCsvExciseConfirmed} disabled={batchCsvWorking} onChange={event => setBatchCsvExciseConfirmed(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-amber-500" />
+                  I confirm every alcohol batch in this CSV carries KRA excise stamps. This is a merchant declaration, not an authenticity scan.
+                </label>}
+                {batchCsvStatus && <p role="status" className="text-sm font-bold text-emerald-700">{batchCsvStatus}</p>}
+                {batchCsvError && <p role="alert" className="text-sm font-semibold text-rose-700">{batchCsvError}</p>}
+              </section>
+            )}
             {!productOptions.length && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">No catalog products have been linked to this business yet. Contact OnBar to have an approved product linked before recording a batch.</p>}
             <div className="grid gap-4 lg:grid-cols-2">
               {overview.batches.map(batch => <article key={batch.id} className="rounded-2xl bg-white p-5 shadow-sm">

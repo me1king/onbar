@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/context/CartContext";
+import { isAlcoholProduct } from "@/lib/alcoholCompliance";
 import { supabase } from "@/lib/supabaseClient";
 import { formatPrice, cn } from "@/lib/utils";
 import { validateCoupon } from "@/lib/couponService";
@@ -87,6 +88,11 @@ declare global {
 
 function CheckoutContent() {
   const { cart, clearCart, removeFromCart } = useCart();
+  const [alcoholAgeConfirmed, setAlcoholAgeConfirmed] = useState(false);
+  const cartContainsAlcohol = cart.some(item => isAlcoholProduct(item));
+  useEffect(() => {
+    setAlcoholAgeConfirmed(false);
+  }, [cart]);
   const { settings, loading: storeSettingsLoading } = useSettings();
   const onlinePaymentProvider = settings.payment_config.online_provider;
 
@@ -725,6 +731,15 @@ function CheckoutContent() {
       return;
     }
 
+    if (cartContainsAlcohol && !alcoholAgeConfirmed) {
+      setCheckoutStatus({
+        type: "error",
+        message: "Confirm that you are 18 or older before ordering alcohol. Your ID will also be checked at delivery."
+      });
+      document.getElementById('checkout-alcohol-age-confirmation')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
     if (paymentMethod === "M-Pesa" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
       setShowCustomerErrors(true);
       setShowQuickDetails(true);
@@ -824,6 +839,7 @@ function CheckoutContent() {
               referralCode,
               attributionId: sessionStorage.getItem('ob_attribution_id'),
               isGift,
+              alcoholAgeConfirmed,
               giftMessage: giftMessage.trim() || null,
               giftRecipient: giftRecipient.trim() || null,
               giftOccasion: giftOccasion.trim() || null
@@ -1682,6 +1698,24 @@ function CheckoutContent() {
                           </Button>
                       </div>
                   </div>
+              )}
+
+              {cartContainsAlcohol && (
+                <label
+                  id="checkout-alcohol-age-confirmation"
+                  className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950"
+                >
+                  <input
+                    type="checkbox"
+                    checked={alcoholAgeConfirmed}
+                    onChange={event => setAlcoholAgeConfirmed(event.target.checked)}
+                    disabled={isPlacingOrder || placedOrderId !== null}
+                    className="mt-1 h-4 w-4 shrink-0 accent-amber-600"
+                  />
+                  <span>
+                    I confirm that I am 18 or older. This is a self-declaration, not an ID check. The rider must verify my ID at handover and may refuse delivery if age cannot be confirmed or I appear intoxicated.
+                  </span>
+                </label>
               )}
 
               <Button

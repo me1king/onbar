@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { isValidMerchantOperatingHours } from '@/lib/merchantAvailability';
 import { isBeverageInventoryProduct, isKitchenFoodProduct } from '@/lib/productDepartment';
 import { alertAllocatedMerchants } from '@/lib/merchantOrderAlerts.server';
+import { findMerchantStaffMembership, verifyMerchantStaffPin } from '@/lib/merchantStaff.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,7 +106,7 @@ function validDate(value: unknown): value is string {
 }
 
 async function findApplication(database: SupabaseClient, id: unknown, context: MerchantContext) {
-  if (!isUuid(id)) return { application: null, error: null };
+  if (!isUuid(id)) return { application: null, role: null, membership: null, error: null };
   const fields = 'id, status, email, business_type, vendor_type, offered_goods_pricing, alcohol_onboarding';
   const { data: linkedApplication, error: linkedError } = await database
     .from('merchant_applications')
@@ -113,16 +114,29 @@ async function findApplication(database: SupabaseClient, id: unknown, context: M
     .eq('id', id)
     .eq('account_user_id', context.userId)
     .maybeSingle();
-  if (linkedError) return { application: null, error: linkedError };
-  if (linkedApplication) return { application: linkedApplication, error: null };
-  if (!context.email) return { application: null, error: null };
-  const { data, error } = await database
-    .from('merchant_applications')
-    .select(fields)
-    .eq('id', id)
-    .eq('email', context.email)
-    .maybeSingle();
-  return { application: data, error };
+  if (linkedError) return { application: null, role: null, membership: null, error: linkedError };
+  if (linkedApplication) return { application: linkedApplication, role: 'owner' as const, membership: null, error: null };
+  if (context.email) {
+    const { data, error } = await database
+      .from('merchant_applications')
+      .select(fields)
+      .eq('id', id)
+      .eq('email', context.email)
+      .maybeSingle();
+    if (error) return { application: null, role: null, membership: null, error };
+    if (data) return { application: data, role: 'owner' as const, membership: null, error: null };
+  }
+  try {
+    const membership = await findMerchantStaffMembership(database, id, context.userId, context.email);
+    if (!membership) return { application: null, role: null, membership: null, error: null };
+    const { data, error } = await database.from('merchant_applications')
+      .select(fields)
+      .eq('id', id)
+      .maybeSingle();
+    return { application: data, role: membership.role, membership, error };
+  } catch (error) {
+    return { application: null, role: null, membership: null, error };
+  }
 }
 
 async function getPagedBatchRows<T>(
@@ -230,7 +244,7 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
   const itemIds = [...new Set(traceRows.map(trace => trace.order_item_id))];
   const { data: orderItems, error: itemsError } = itemIds.length
     ? await database.from('order_items')
-      .select('id, order_id, product_id, quantity, unit_price, size, status')
+      .select('id, order_id, product_id, quantity, unit_price, unit_cost, size, status')
       .in('id', itemIds)
     : { data: [], error: null };
   if (itemsError) throw itemsError;
@@ -287,6 +301,7 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
       .map(item => ({
         ...item,
         product_name: productRows.find(product => product.id === item.product_id)?.name || 'Product',
+        unit_cost: Math.max(0, Number(item.unit_cost) || 0),
         listed_price: Number(productRows.find(product => product.id === item.product_id)?.price || 0),
         selling_price: Number(item.unit_price || 0),
         spread: Number(item.unit_price || 0) - Number(productRows.find(product => product.id === item.product_id)?.price || 0),
@@ -380,7 +395,7 @@ export async function GET(request: Request) {
       .limit(25);
     if (linkedError) throw linkedError;
     let applications = linkedApplications || [];
-    if (!applications.length && context.email) {
+    if (context.email) {
       const { data: legacyApplications, error: legacyError } = await context.database
         .from('merchant_applications')
         .select(fields)
@@ -390,6 +405,48 @@ export async function GET(request: Request) {
         .limit(25);
       if (legacyError) throw legacyError;
       applications = legacyApplications || [];
+    }
+    const staffDetails = new Map<string, { role: string; pinConfigured: boolean }>();
+    if (!applications.length && context.email) {
+      const { data: userMemberships, error: userMembershipError } = await context.database
+        .from('merchant_staff_memberships')
+        .select('application_id, user_id, role')
+        .eq('user_id', context.userId)
+        .eq('status', 'active');
+      if (userMembershipError) throw userMembershipError;
+      const { data: emailMemberships, error: emailMembershipError } = await context.database
+        .from('merchant_staff_memberships')
+        .select('application_id, user_id, role')
+        .eq('email', context.email)
+        .eq('status', 'active');
+      if (emailMembershipError) throw emailMembershipError;
+      const membershipIds = [...new Set([...(userMemberships || []), ...(emailMemberships || [])]
+        .filter(row => !row.user_id || row.user_id === context.userId)
+        .map(row => row.application_id))];
+      if (membershipIds.length) {
+        const { data: assignedApplications, error: assignedError } = await context.database
+          .from('merchant_applications')
+          .select(fields)
+          .in('id', membershipIds)
+          .eq('status', 'approved')
+          .order('submitted_at', { ascending: false });
+        if (assignedError) throw assignedError;
+        applications = [...new Map(
+          [...applications, ...(assignedApplications || [])].map(application => [application.id, application])
+        ).values()];
+        for (const application of applications) {
+          const membership = await findMerchantStaffMembership(
+            context.database,
+            application.id,
+            context.userId,
+            context.email
+          );
+          if (membership) staffDetails.set(application.id, {
+            role: membership.role,
+            pinConfigured: Boolean(membership.pin_hash)
+          });
+        }
+      }
     }
     if (!applications.length) {
       return NextResponse.json({
@@ -414,15 +471,51 @@ export async function GET(request: Request) {
       if (auditError) throw auditError;
     }
 
-    const workspaces = await Promise.all(applications.map(application =>
-      getApplicationWorkspace(context.database, application as unknown as Record<string, unknown>)
-    ));
+    const rawWorkspaces = await Promise.all(applications.map(application => {
+      const staff = staffDetails.get(application.id);
+      return getApplicationWorkspace(context.database, {
+        ...application,
+        staffRole: staff?.role || 'owner',
+        pinConfigured: staff?.pinConfigured ?? false
+      } as unknown as Record<string, unknown>);
+    }));
+    const workspaces = rawWorkspaces.map((workspace, index) => {
+      if (staffDetails.get(applications[index].id)?.role !== 'cashier') return workspace;
+      return {
+        ...workspace,
+        application: {
+          ...workspace.application,
+          offered_goods_pricing: [],
+          documents: [],
+          alcohol_onboarding: null
+        },
+        events: [],
+        batches: [],
+        incidents: [],
+        orders: workspace.orders.map(order => ({
+          ...order,
+          items: order.items.map(item => ({
+            product_name: item.product_name,
+            quantity: item.merchant_quantity,
+            merchant_quantity: item.merchant_quantity,
+            unit_price: item.unit_price,
+            unit_cost: item.unit_cost,
+            listed_price: item.listed_price,
+            selling_price: item.selling_price,
+            spread: item.spread,
+            size: item.size
+          }))
+        }))
+      };
+    });
     return NextResponse.json({ applications: workspaces }, {
       headers: { 'Cache-Control': 'private, no-store, max-age=0' }
     });
   } catch (error) {
     console.error('[MerchantNetwork] Could not load partner workspace:', error);
-    const message = error instanceof Error && /alcohol_onboarding|excise_stamp_confirmed/i.test(error.message)
+    const message = error instanceof Error && /merchant_staff_memberships/i.test(error.message)
+      ? 'Staff roles are not installed. Apply supabase/MERCHANT_STAFF_ROLES_MIGRATION.sql.'
+      : error instanceof Error && /alcohol_onboarding|excise_stamp_confirmed/i.test(error.message)
       ? 'Alcohol retailer workspace is not installed. Run supabase/MERCHANT_LIQUOR_ONBOARDING_MIGRATION.sql after merchant operations.'
       : error instanceof Error && /merchant_|does not exist|schema cache/i.test(error.message)
         ? 'Merchant operations data is unavailable. Confirm supabase/MERCHANT_OPERATIONS_MIGRATION.sql and supabase/DISPATCH_MIGRATION.sql are installed.'
@@ -444,11 +537,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid request body is required.' }, { status: 400 });
   }
 
-  const { application, error: applicationError } = await findApplication(context.database, body.applicationId, context);
+  const { application, role, membership, error: applicationError } = await findApplication(context.database, body.applicationId, context);
   if (applicationError) {
     console.error('[MerchantNetwork] Could not verify partner ownership:', applicationError);
+    const applicationErrorMessage = applicationError instanceof Error ? applicationError.message : '';
     return NextResponse.json({
-      error: /alcohol_onboarding|schema cache/i.test(applicationError.message)
+      error: /merchant_staff_memberships|schema cache/i.test(applicationErrorMessage)
+        ? 'Staff roles are not installed. Apply supabase/MERCHANT_STAFF_ROLES_MIGRATION.sql.'
+        : /alcohol_onboarding|schema cache/i.test(applicationErrorMessage)
         ? 'Alcohol retailer workspace is not installed. Run supabase/MERCHANT_LIQUOR_ONBOARDING_MIGRATION.sql after merchant operations.'
         : 'Your business access could not be verified.'
     }, { status: 503 });
@@ -456,6 +552,43 @@ export async function POST(request: Request) {
   if (!application) return NextResponse.json({ error: 'That business is not linked to your verified account.' }, { status: 404 });
   if (application.status !== 'approved') {
     return NextResponse.json({ error: 'Only currently approved partners can make operational updates.' }, { status: 403 });
+  }
+  const staffRole = role || 'owner';
+  if (staffRole !== 'owner') context.actor = `${context.actor} (${staffRole})`;
+  if (staffRole === 'manager' && body.operation === 'request_payment_statement') {
+    return NextResponse.json({ error: 'Only the owner can submit a merchant finance statement request.' }, { status: 403 });
+  }
+  if (staffRole === 'cashier') {
+    const operation = body.operation;
+    const eventType = body.eventType;
+    const permittedFulfillment = new Set(['accepted', 'preparing', 'ready', 'handed_to_rider', 'collected']);
+    if ((operation !== 'fulfillment' && operation !== 'report_incident')
+      || (operation === 'fulfillment' && (typeof eventType !== 'string' || !permittedFulfillment.has(eventType)))
+      || (operation === 'report_incident' && body.category === 'suspected_counterfeit')) {
+      return NextResponse.json({ error: 'Cashier access is limited to order fulfillment and routine incident reporting.' }, { status: 403 });
+    }
+  }
+  if (staffRole === 'manager' || staffRole === 'cashier') {
+    if (!membership?.pin_hash) {
+      return NextResponse.json({ error: 'Set your six-digit staff PIN in Merchant → Team before performing this action.' }, { status: 428 });
+    }
+    try {
+      const verification = await verifyMerchantStaffPin(context.database, application.id, context.userId, body.staffPin);
+      if (!verification.ok) {
+        return NextResponse.json({
+          error: verification.lockedUntil
+            ? 'Staff PIN entry is locked for 15 minutes after repeated failed attempts.'
+            : 'Enter your correct six-digit staff PIN to confirm this action.'
+        }, { status: verification.lockedUntil ? 429 : 401 });
+      }
+    } catch (pinError) {
+      console.error('[MerchantNetwork] Staff PIN verification failed:', pinError);
+      return NextResponse.json({
+        error: /verify_merchant_staff_pin|schema cache|does not exist/i.test(pinError instanceof Error ? pinError.message : '')
+          ? 'Staff PIN security is not installed. Apply supabase/MERCHANT_STAFF_ROLES_MIGRATION.sql.'
+          : 'Staff authorization could not be verified.'
+      }, { status: 503 });
+    }
   }
 
   if (body.operation === 'request_product_photo') {

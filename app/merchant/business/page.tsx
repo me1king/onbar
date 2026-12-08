@@ -308,7 +308,10 @@ export default function MerchantBusinessPage() {
         {error && token && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-500/10 p-4 text-sm text-rose-200">{error}</p>}
         {message && <p role="status" className="rounded-xl border border-emerald-300/30 bg-emerald-300/5 p-4 text-sm text-emerald-100">{message}</p>}
 
-        <p className="text-xs leading-5 text-white/40">Branch access is based on your verified owner account. Do not share your owner sign-in. Branch manager PINs and per-employee roles are not enabled in this version.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <p className="text-xs leading-5 text-white/50">Use individual verified OnBar accounts for staff. Never share the owner sign-in.</p>
+          <Link href="/merchant/team" className="rounded-xl border border-amber-400/30 px-4 py-2 text-xs font-black uppercase text-amber-200 hover:bg-amber-400/10">Manage staff roles</Link>
+        </div>
       </div>
     </main>
   );
