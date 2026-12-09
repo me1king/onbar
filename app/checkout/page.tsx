@@ -801,10 +801,16 @@ function CheckoutContent() {
         : null;
       const sessionId = localStorage.getItem('ob_session_id');
       if (!sessionId) throw new Error('Your checkout session expired. Refresh the page and try again.');
+      let idempotencyKey = sessionStorage.getItem('ob_checkout_idempotency_key');
+      if (!idempotencyKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+        idempotencyKey = uuidv4();
+        sessionStorage.setItem('ob_checkout_idempotency_key', idempotencyKey);
+      }
       const orderResponse = await withTimeout(fetch('/api/checkout/orders', {
           method: 'POST',
           headers: {
               'Content-Type': 'application/json',
+              'Idempotency-Key': idempotencyKey,
               ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
           },
           signal: AbortSignal.timeout(15000),
@@ -861,6 +867,7 @@ function CheckoutContent() {
           currency?: string;
           provider?: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
           paymentStarted?: boolean;
+          replayed?: boolean;
       };
       if (!orderResponse.ok || !orderResult.orderId || typeof orderResult.total !== 'number') {
           if (orderResult.code === 'STOCK_UNAVAILABLE' && orderResult.stockIssue) {
@@ -873,6 +880,12 @@ function CheckoutContent() {
       const authoritativeTotal = orderResult.total;
       const newsletterStatus = emailMarketingConsent ? 'joined' : null;
       setPlacedOrderId(orderId);
+
+      if (orderResult.replayed) {
+        clearGiftDraft();
+        window.location.href = `/checkout/success?orderId=${orderId}`;
+        return;
+      }
 
       if (paymentMethod === "M-Pesa") {
         if (!orderResult.reference) throw new Error('The payment reference could not be created. Please try again.');

@@ -10,6 +10,7 @@
     "build": "cross-env NODE_OPTIONS=--max-old-space-size=4096 NEXT_TURBO_DISABLE=1 next build",
     "start": "next start",
     "lint": "next lint",
+    "test:reliability": "node --test tests/checkoutRequestFingerprint.test.mjs tests/checkoutTotals.test.mjs tests/productVisibility.test.mjs",
     "worker:merchant-alerts": "node workers/vendor-order-alerts.mjs",
     "deploy:cf": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },

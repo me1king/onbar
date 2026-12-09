@@ -12,15 +12,26 @@ type SystemCheck = {
     latencyMs: number | null;
     detail: string;
 };
+type OperationsMetric = {
+    value: number | null;
+    detail: string;
+};
 type SystemPulse = {
     database: SystemCheck;
     menu: SystemCheck;
     runners: SystemCheck;
     dispatch: SystemCheck;
+    operations: {
+        ordersLastHour: OperationsMetric;
+        paymentSuccess24h: OperationsMetric;
+        pendingPaymentsOver5m: OperationsMetric;
+        notificationDelivery24h: OperationsMetric;
+    };
     checkedAt: string;
 };
 
 const checking: SystemCheck = { status: 'checking', latencyMs: null, detail: 'Checking…' };
+const checkingMetric: OperationsMetric = { value: null, detail: 'Checking…' };
 
 export default function SystemPulseWidget() {
     const [pulse, setPulse] = React.useState<SystemPulse | null>(null);
@@ -70,7 +81,7 @@ export default function SystemPulseWidget() {
                 });
                 const result = await readJsonResponse<Omit<SystemPulse, 'menu'> & { error?: string }>(response, 'System monitoring');
                 if (!response.ok) throw new Error(result.error || 'System monitoring could not be loaded.');
-                if (!result.database || !result.runners || !result.dispatch) {
+                if (!result.database || !result.runners || !result.dispatch || !result.operations) {
                     throw new Error('System monitoring returned an incomplete report.');
                 }
                 return result;
@@ -91,6 +102,12 @@ export default function SystemPulseWidget() {
                         menu,
                         runners: unavailable,
                         dispatch: unavailable,
+                        operations: {
+                            ordersLastHour: { value: null, detail },
+                            paymentSuccess24h: { value: null, detail },
+                            pendingPaymentsOver5m: { value: null, detail },
+                            notificationDelivery24h: { value: null, detail }
+                        },
                         checkedAt: new Date().toISOString()
                     });
                 }
@@ -138,6 +155,12 @@ export default function SystemPulseWidget() {
         { label: 'Menu API', check: pulse?.menu || checking, icon: Globe },
         { label: 'Runners', check: pulse?.runners || checking, icon: Truck },
         { label: 'Dispatch', check: pulse?.dispatch || checking, icon: RadioTower },
+    ];
+    const operationsMetrics = [
+        { label: 'Orders / hour', metric: pulse?.operations.ordersLastHour || checkingMetric, format: (value: number) => String(value) },
+        { label: 'Payments paid / 24h', metric: pulse?.operations.paymentSuccess24h || checkingMetric, format: (value: number) => `${value}%` },
+        { label: 'Pending payments >5m', metric: pulse?.operations.pendingPaymentsOver5m || checkingMetric, format: (value: number) => String(value) },
+        { label: 'Notifications delivered / 24h', metric: pulse?.operations.notificationDelivery24h || checkingMetric, format: (value: number) => `${value}%` },
     ];
     const statusTone = (value: CheckStatus) => value === 'online'
         ? 'text-emerald-500'
@@ -205,6 +228,26 @@ export default function SystemPulseWidget() {
                                 )}>{m.check.detail === 'Checking…' ? 'checking' : m.check.status}</span>
                                 <span title={m.check.detail} className="max-w-36 break-words text-[7px] font-bold text-slate-400 uppercase">
                                     {m.check.latencyMs === null ? m.check.detail : `${m.check.latencyMs}ms · ${m.check.detail}`}
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                <div className="space-y-3 border-t border-slate-100 pt-4">
+                    <p className="text-[8px] font-black uppercase tracking-widest text-slate-400">Operational rates</p>
+                    {operationsMetrics.map(metric => (
+                        <div key={metric.label} className="flex items-start justify-between gap-3">
+                            <span className="text-[8px] font-bold uppercase text-slate-500">{metric.label}</span>
+                            <div className="text-right">
+                                <span className={cn(
+                                    'block text-[9px] font-black',
+                                    metric.metric.value === null ? 'text-amber-600'
+                                        : metric.label === 'Pending payments >5m' && metric.metric.value > 0
+                                            ? 'text-rose-600'
+                                            : 'text-slate-700'
+                                )}>{metric.metric.value === null ? '—' : metric.format(metric.metric.value)}</span>
+                                <span title={metric.metric.detail} className="block max-w-48 text-[7px] font-bold text-slate-400">
+                                    {metric.metric.detail}
                                 </span>
                             </div>
                         </div>

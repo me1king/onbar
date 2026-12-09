@@ -10,6 +10,9 @@ import { getDarajaCredentials, initializeDarajaStkPush } from '@/lib/darajaPayme
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 import { normalizeKenyanPhone } from '@/lib/spinCampaign';
 import { isAlcoholProduct } from '@/lib/alcoholCompliance';
+import { createCheckoutRequestFingerprint } from '@/lib/checkoutRequestFingerprint';
+import { calculateCheckoutTotal } from '@/lib/checkoutTotals';
+import { aggregateRequestedQuantities } from '@/lib/checkoutStock';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +111,7 @@ function getDatabase() {
   return {
     url,
     publicKey,
+    idempotencySecret: serviceKey,
     database: createClient(url, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false }
     })
@@ -294,6 +298,10 @@ export async function POST(request: Request) {
   if (!body) {
     return NextResponse.json({ error: 'Checkout details are incomplete or invalid.' }, { status: 400 });
   }
+  const idempotencyKey = request.headers.get('idempotency-key')?.trim() || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    return NextResponse.json({ error: 'A valid checkout idempotency key is required.' }, { status: 400 });
+  }
 
   try {
     const authorization = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -314,6 +322,44 @@ export async function POST(request: Request) {
     }
 
     const { database } = configuration;
+    const requestFingerprint = createCheckoutRequestFingerprint({ ...body, userId }, configuration.idempotencySecret);
+    const getIdempotentOrderResponse = async () => {
+      const { data: existingOrder, error: existingOrderError } = await database
+        .from('orders')
+        .select('id,idempotency_fingerprint,total_price,payment_method,checkout_request_id,status')
+        .eq('idempotency_key', idempotencyKey)
+        .maybeSingle();
+      if (existingOrderError) {
+        console.error('[CheckoutOrder] Could not look up an idempotent checkout:', existingOrderError);
+        const missingMigration = ['42703', 'PGRST204'].includes(existingOrderError.code || '')
+          || /idempotency_key|idempotency_fingerprint/i.test(existingOrderError.message);
+        return NextResponse.json({
+          error: missingMigration
+            ? 'Checkout retry protection is not installed yet. Apply supabase/CHECKOUT_IDEMPOTENCY_MIGRATION.sql.'
+            : 'The existing checkout could not be verified. Please try again.'
+        }, { status: 503 });
+      }
+      if (!existingOrder) return null;
+      if (existingOrder.idempotency_fingerprint !== requestFingerprint) {
+        return NextResponse.json({
+          error: 'This checkout key is already associated with a different order. Check your Orders before starting another checkout.',
+          code: 'IDEMPOTENCY_KEY_REUSED'
+        }, { status: 409 });
+      }
+      return NextResponse.json({
+        orderId: existingOrder.id,
+        reference: existingOrder.checkout_request_id,
+        total: Number(existingOrder.total_price),
+        currency: 'KES',
+        provider: existingOrder.payment_method,
+        paymentStarted: false,
+        replayed: true,
+        orderStatus: existingOrder.status
+      }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
+    };
+    const replayResponse = await getIdempotentOrderResponse();
+    if (replayResponse) return replayResponse;
+
     let waitlistMemberIds: string[] = [];
     if (userId && verifiedUserEmail) {
       const { data: waitlistMembers, error: waitlistLookupError } = await database
@@ -574,11 +620,11 @@ export async function POST(request: Request) {
       && subtotal >= deliveryPricing.free_delivery_over;
     let deliveryFee = qualifiesForFreeDelivery ? 0 : zoneFee;
 
-    const requestedQuantities = new Map<string, number>();
-    for (const item of normalizedLines) {
-      const stockKey = `${item.product.id}:${item.size}`;
-      requestedQuantities.set(stockKey, (requestedQuantities.get(stockKey) || 0) + item.quantity);
-    }
+    const requestedQuantities = aggregateRequestedQuantities(normalizedLines.map(item => ({
+      productId: item.product.id,
+      size: item.size,
+      quantity: item.quantity
+    })));
     for (const [stockKey, quantity] of requestedQuantities) {
       const [productId, size] = stockKey.split(':');
       const product = productById.get(Number(productId))!;
@@ -693,7 +739,7 @@ export async function POST(request: Request) {
       if (!referrer || referrer.id === userId) referralCode = null;
     }
 
-    const total = Math.max(0, subtotal + deliveryFee - couponDiscount - pointsDiscount);
+    const total = calculateCheckoutTotal(subtotal, deliveryFee, couponDiscount, pointsDiscount);
     if (body.paymentMethod !== 'COD' && total <= 0) {
       return NextResponse.json({ error: 'Online payment total must be greater than zero.' }, { status: 400 });
     }
@@ -750,6 +796,8 @@ export async function POST(request: Request) {
       gift_message: body.giftMessage,
       gift_recipient: body.giftRecipient,
       gift_occasion: body.giftOccasion,
+      idempotency_key: idempotencyKey,
+      idempotency_fingerprint: requestFingerprint,
       note: noteParts.join(' | ')
     };
     const { data: order, error: orderError } = await database
@@ -758,6 +806,17 @@ export async function POST(request: Request) {
       .select('id')
       .single();
     if (orderError || !order) {
+      if (orderError?.code === '23505') {
+        const concurrentReplay = await getIdempotentOrderResponse();
+        if (concurrentReplay) return concurrentReplay;
+      }
+      if (orderError && (['42703', 'PGRST204'].includes(orderError.code || '')
+        || /idempotency_key|idempotency_fingerprint/i.test(orderError.message))) {
+        console.error('[CheckoutOrder] Checkout idempotency migration is missing:', orderError);
+        return NextResponse.json({
+          error: 'Checkout retry protection is not installed yet. Apply supabase/CHECKOUT_IDEMPOTENCY_MIGRATION.sql.'
+        }, { status: 503 });
+      }
       console.error('[CheckoutOrder] Could not create order:', orderError);
       return NextResponse.json({ error: 'The order could not be saved. Please try again.' }, { status: 503 });
     }

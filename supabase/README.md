@@ -1,5 +1,35 @@
 # Supabase migrations
 
+## Checkout retry protection and operations metrics
+
+Before deploying checkout retry protection, apply
+`CHECKOUT_IDEMPOTENCY_MIGRATION.sql` in the Supabase SQL Editor. The checkout
+browser reuses an idempotency key while an order is unresolved; matching retries
+return the original order and do not initialize another payment prompt. Reusing
+the key with changed checkout details is rejected. The migration is additive,
+and existing orders remain unaffected.
+
+The Admin **Cellar Pulse** panel reports orders in the last hour and paid online
+orders and completed customer-notification attempts in the last 24 hours.
+It also highlights online orders still pending after five minutes. This is a
+stale-payment signal only; it does not query a payment provider or reconcile the
+order. Notification metrics show as unavailable until
+`CUSTOMER_NOTIFICATION_AUTOMATION_MIGRATION.sql` is installed.
+
+This dashboard is not an alerting or reconciliation service. No Sentry DSN,
+phone/WhatsApp alert destination, uptime monitor, or scheduled pending-payment
+checker is configured by these migrations. Daraja callbacks remain the
+authoritative payment confirmation path: do not automatically mark an order
+paid from a status-only query without matching amount and receipt data. Configure
+provider-backed pending checks and reconciliation only after validating those
+fields against the provider's source of truth.
+
+For rollout, apply the migration in staging first, run
+`npm run test:reliability` and the project's type/lint checks, then verify
+callbacks and notification logs using sandbox orders. Release to a small pilot
+before widening access. Production monitoring, a tested database restore, and a
+merchant pilot require separate operational setup and confirmation.
+
 ## Merchant staff roles and PINs
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
