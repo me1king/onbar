@@ -397,6 +397,33 @@ async function processJob(job) {
 
 let dispatchPollRunning = false;
 let dispatchPollWarning = '';
+let stockAlertPollRunning = false;
+let stockAlertPollWarning = '';
+async function pollLowStockAlerts() {
+  if (stockAlertPollRunning || !dispatchAutomationConfigured) return;
+  stockAlertPollRunning = true;
+  try {
+    const response = await fetch(new URL('/api/internal/merchant-alerts/stock', dispatchAutomationBaseUrl), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${internalApiSecret}` },
+      cache: 'no-store'
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : `Low-stock alert scan failed (${response.status}).`);
+    }
+    stockAlertPollWarning = '';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Low-stock alert polling failed.';
+    if (stockAlertPollWarning !== message) {
+      console.error('[MerchantStockAlerts] Low-stock alert polling is unavailable:', message);
+      stockAlertPollWarning = message;
+    }
+  } finally {
+    stockAlertPollRunning = false;
+  }
+}
+
 async function pollAutomaticDispatchJobs() {
   if (dispatchPollRunning || !dispatchAutomationConfigured) return;
   dispatchPollRunning = true;
@@ -501,6 +528,8 @@ if (!dispatchAutomationConfigured) {
 const heartbeatTimer = setInterval(() => void heartbeat(), 30_000);
 void pollAutomaticDispatchJobs();
 const dispatchPollTimer = setInterval(() => void pollAutomaticDispatchJobs(), 5_000);
+void pollLowStockAlerts();
+const stockAlertPollTimer = setInterval(() => void pollLowStockAlerts(), 30_000);
 worker.on('completed', job => console.log(`[MerchantOrderAlerts] Completed ${job.name} for order #${job.data.orderId}`));
 worker.on('failed', (job, error) => console.error(`[MerchantOrderAlerts] Failed ${job?.name || 'job'}:`, error.message));
 worker.on('error', error => console.error('[MerchantOrderAlerts] Worker error:', error.message));
@@ -510,6 +539,7 @@ async function shutdown(signal) {
   console.log(`[MerchantOrderAlerts] Shutting down on ${signal}.`);
   clearInterval(heartbeatTimer);
   clearInterval(dispatchPollTimer);
+  clearInterval(stockAlertPollTimer);
   await worker.close();
   process.exit(0);
 }

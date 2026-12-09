@@ -218,6 +218,26 @@ the application code and this migration together, then test base and size
 requests, their pending display, approval/rejection, and a fresh storefront read
 on staging.
 
+## Merchant smart stock alerts
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
+`MERCHANT_STOCK_COUNTS_MIGRATION.sql`, and `MERCHANT_ORDER_ALERTS_MIGRATION.sql`,
+apply `MERCHANT_SMART_STOCK_ALERTS_MIGRATION.sql`. It adds private per-product
+threshold settings and atomic de-duplication, using the existing stock summary
+and merchant push subscriptions. A merchant or manager can set a threshold in
+the inventory workspace; `0` disables the reminder. Recipients need an active
+push subscription configured in the merchant **Alerts** section.
+
+The existing `npm run worker:merchant-alerts` process must be running with
+`INTERNAL_API_SECRET`, `INTERNAL_API_BASE_URL` (or `NEXT_PUBLIC_BASE_URL`), and
+the web-push VAPID settings documented above. It checks every 30 seconds and
+sends a generic product/quantity reminder when available stock is at or below
+the configured threshold. Duplicate pushes are throttled to one per product
+per low-stock episode; failed sends retry no more often than every 10 minutes.
+A successful reminder is sent again only after stock rises above and later
+falls back to the threshold. Push delivery still depends on browser permission,
+device connectivity, and a valid subscription.
+
 ## Dispatch fulfillment recovery
 
 After `MERCHANT_OPERATIONS_MIGRATION.sql`, `DISPATCH_MIGRATION.sql`, and

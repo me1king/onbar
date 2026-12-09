@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isValidMerchantOperatingHours } from '@/lib/merchantAvailability';
 import { isBeverageInventoryProduct, isKitchenFoodProduct } from '@/lib/productDepartment';
-import { alertAllocatedMerchants } from '@/lib/merchantOrderAlerts.server';
+import { alertAllocatedMerchants, sendMerchantLowStockAlert } from '@/lib/merchantOrderAlerts.server';
 import { findMerchantStaffMembership, verifyMerchantStaffPin } from '@/lib/merchantStaff.server';
 
 export const dynamic = 'force-dynamic';
@@ -105,6 +105,30 @@ function validDate(value: unknown): value is string {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+async function attemptLowStockAlert(
+  database: SupabaseClient,
+  applicationId: string,
+  productId: number,
+  productName: string
+) {
+  const { data: stock, error } = await database.from('merchant_product_stock_summary')
+    .select('available_quantity')
+    .eq('application_id', applicationId)
+    .eq('product_id', productId)
+    .maybeSingle();
+  if (error) {
+    console.error('[MerchantNetwork] Could not check stock for low-stock alert:', error);
+    return 'The stock update was saved, but its low-stock reminder could not be checked.';
+  }
+  const result = await sendMerchantLowStockAlert(database, {
+    applicationId,
+    productId,
+    productName,
+    available: Math.max(0, Number(stock?.available_quantity) || 0)
+  });
+  return result.warning;
+}
+
 async function findApplication(database: SupabaseClient, id: unknown, context: MerchantContext) {
   if (!isUuid(id)) return { application: null, role: null, membership: null, error: null };
   const fields = 'id, status, email, business_type, vendor_type, offered_goods_pricing, alcohol_onboarding';
@@ -163,7 +187,8 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
     { data: events, error: eventsError },
     { data: batches, error: batchesError },
     { data: fulfillment, error: fulfillmentError },
-    { data: incidents, error: incidentsError }
+    { data: incidents, error: incidentsError },
+    { data: stockAlerts, error: stockAlertsError }
   ] = await Promise.all([
     database.from('merchant_application_events')
       .select('event_type, details, created_at')
@@ -186,9 +211,12 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
       .select('id, incident_code, order_id, batch_id, category, description, status, severity, resolution_note, created_at')
       .eq('application_id', applicationId)
       .order('created_at', { ascending: false })
-      .limit(200)
+      .limit(200),
+    database.from('merchant_stock_alert_settings')
+      .select('product_id, threshold, low_stock_alerted, last_sent_at, last_error')
+      .eq('application_id', applicationId)
   ]);
-  const queryError = eventsError || batchesError || fulfillmentError || incidentsError;
+  const queryError = eventsError || batchesError || fulfillmentError || incidentsError || stockAlertsError;
   if (queryError) throw queryError;
 
   const batchRows = [...(batches || [])];
@@ -373,6 +401,7 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
     },
     events: events || [],
     batches: batchData,
+    stockAlerts: stockAlerts || [],
     orders: orderData,
     incidents: incidents || []
   };
@@ -491,6 +520,7 @@ export async function GET(request: Request) {
         },
         events: [],
         batches: [],
+        stockAlerts: [],
         incidents: [],
         orders: workspace.orders.map(order => ({
           ...order,
@@ -515,6 +545,8 @@ export async function GET(request: Request) {
     console.error('[MerchantNetwork] Could not load partner workspace:', error);
     const message = error instanceof Error && /merchant_staff_memberships/i.test(error.message)
       ? 'Staff roles are not installed. Apply supabase/MERCHANT_STAFF_ROLES_MIGRATION.sql.'
+      : error instanceof Error && /merchant_stock_alert_settings/i.test(error.message)
+      ? 'Smart stock alerts are not installed. Apply supabase/MERCHANT_SMART_STOCK_ALERTS_MIGRATION.sql.'
       : error instanceof Error && /alcohol_onboarding|excise_stamp_confirmed/i.test(error.message)
       ? 'Alcohol retailer workspace is not installed. Run supabase/MERCHANT_LIQUOR_ONBOARDING_MIGRATION.sql after merchant operations.'
       : error instanceof Error && /merchant_|does not exist|schema cache/i.test(error.message)
@@ -849,6 +881,53 @@ export async function POST(request: Request) {
     return NextResponse.json({ saved: true });
   }
 
+  if (body.operation === 'set_stock_alert') {
+    const productId = Number(body.productId);
+    const threshold = Number(body.threshold);
+    if (!Number.isSafeInteger(productId) || productId < 1
+      || !Number.isSafeInteger(threshold) || threshold < 0 || threshold > 1_000_000) {
+      return NextResponse.json({ error: 'Choose a catalog product and a whole-number stock threshold from 0 to 1,000,000. Use 0 to turn the alert off.' }, { status: 400 });
+    }
+
+    const offers = Array.isArray(application.offered_goods_pricing)
+      ? application.offered_goods_pricing as Array<{ product_id?: unknown }>
+      : [];
+    if (!offers.some(offer => Number(offer.product_id) === productId)) {
+      return NextResponse.json({ error: 'Stock alerts are limited to products in your approved business catalogue.' }, { status: 403 });
+    }
+    const { data: product, error: productError } = await context.database.from('products')
+      .select('name, category, sub_category, is_bite, is_snack, is_souvenir')
+      .eq('id', productId)
+      .maybeSingle();
+    if (productError) {
+      console.error('[MerchantNetwork] Could not verify stock alert product:', productError);
+      return NextResponse.json({ error: 'The stock alert product could not be verified.' }, { status: 503 });
+    }
+    if (!product || !isAllowedMerchantProduct(application, product)) {
+      return NextResponse.json({ error: 'This product is not available to your merchant category.' }, { status: 403 });
+    }
+
+    const { error } = await context.database.from('merchant_stock_alert_settings').upsert({
+      application_id: application.id,
+      product_id: productId,
+      threshold,
+      updated_by: context.actor,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'application_id,product_id' });
+    if (error) {
+      console.error('[MerchantNetwork] Could not save low-stock threshold:', error);
+      return NextResponse.json({
+        error: /merchant_stock_alert_settings|schema cache/i.test(error.message)
+          ? 'Smart stock alerts are not installed. Apply supabase/MERCHANT_SMART_STOCK_ALERTS_MIGRATION.sql.'
+          : 'The low-stock threshold could not be saved.'
+      }, { status: 503 });
+    }
+    const warning = threshold > 0
+      ? await attemptLowStockAlert(context.database, application.id, productId, product.name)
+      : null;
+    return NextResponse.json({ saved: true, warning });
+  }
+
   if (body.operation === 'set_stock_count') {
     const productId = Number(body.productId);
     const quantity = Number(body.quantity);
@@ -871,7 +950,7 @@ export async function POST(request: Request) {
 
     const { data: stockProduct, error: stockProductError } = await context.database
       .from('products')
-      .select('category, sub_category, is_bite, is_snack, is_souvenir')
+      .select('name, category, sub_category, is_bite, is_snack, is_souvenir')
       .eq('id', productId)
       .maybeSingle();
     if (stockProductError) {
@@ -910,7 +989,8 @@ export async function POST(request: Request) {
           : 'The stock count could not be saved. Refresh the catalog and try again.'
       }, { status: staleCount ? 409 : validationError ? 400 : 409 });
     }
-    return NextResponse.json({ stock: data }, { status: 200 });
+    const warning = await attemptLowStockAlert(context.database, application.id, productId, stockProduct.name);
+    return NextResponse.json({ stock: data, warning }, { status: 200 });
   }
 
   if (body.operation === 'request_payment_statement') {
@@ -1053,7 +1133,7 @@ export async function POST(request: Request) {
 
     const { data: linkedProduct, error: productError } = await context.database
       .from('products')
-      .select('id, category, sub_category, is_bite, is_snack, is_souvenir')
+      .select('id, name, category, sub_category, is_bite, is_snack, is_souvenir')
       .eq('id', productId)
       .maybeSingle();
     if (productError) {
@@ -1096,7 +1176,8 @@ export async function POST(request: Request) {
               : 'The inventory batch could not be recorded. Confirm merchant operations are installed.'
       }, { status: 503 });
     }
-    return NextResponse.json({ batch: data }, { status: 201 });
+    const warning = await attemptLowStockAlert(context.database, application.id, productId, linkedProduct.name);
+    return NextResponse.json({ batch: data, warning }, { status: 201 });
   }
 
   if (body.operation === 'fulfillment') {

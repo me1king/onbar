@@ -71,6 +71,91 @@ export function getMerchantAlertConfiguration() {
   };
 }
 
+export async function sendMerchantLowStockAlert(
+  database: SupabaseClient,
+  input: { applicationId: string; productId: number; productName: string; available: number }
+) {
+  const { data: claim, error: claimError } = await database.rpc('claim_merchant_low_stock_alert', {
+    p_application_id: input.applicationId,
+    p_product_id: input.productId,
+    p_available_quantity: input.available
+  });
+  if (claimError) {
+    console.error('[MerchantOrderAlerts] Could not claim low-stock alert:', claimError);
+    return { sent: false, warning: 'Stock was saved, but the low-stock reminder could not be checked.' };
+  }
+  const claimed = Array.isArray(claim) ? claim[0]?.claimed === true : false;
+  if (!claimed) return { sent: false, warning: null };
+
+  const { data: contacts, error: contactsError } = await database.from('merchant_alert_contacts')
+    .select('id')
+    .eq('application_id', input.applicationId)
+    .eq('active', true)
+    .contains('channels', ['push']);
+  if (contactsError) {
+    console.error('[MerchantOrderAlerts] Could not load low-stock alert recipients:', contactsError);
+    await database.rpc('finish_merchant_low_stock_alert', {
+      p_application_id: input.applicationId, p_product_id: input.productId, p_sent: false,
+      p_error: 'Could not load active push recipients.'
+    });
+    return { sent: false, warning: 'Stock was saved, but low-stock push recipients could not be loaded.' };
+  }
+  const contactIds = (contacts || []).map(contact => contact.id);
+  const { data: devices, error: devicesError } = contactIds.length
+    ? await database.from('merchant_push_subscriptions')
+      .select('id, contact_id, endpoint, p256dh, auth')
+      .eq('application_id', input.applicationId)
+      .in('contact_id', contactIds)
+    : { data: [], error: null };
+  if (devicesError) {
+    console.error('[MerchantOrderAlerts] Could not load low-stock push devices:', devicesError);
+    await database.rpc('finish_merchant_low_stock_alert', {
+      p_application_id: input.applicationId, p_product_id: input.productId, p_sent: false,
+      p_error: 'Could not load subscribed devices.'
+    });
+    return { sent: false, warning: 'Stock was saved, but low-stock push devices could not be loaded.' };
+  }
+
+  const subscriptions = devices || [];
+  let delivered = 0;
+  const errors: string[] = [];
+  for (const device of subscriptions) {
+    try {
+      await sendWebPush(
+        { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
+        {
+          title: `Low stock: ${input.productName}`,
+          body: `Only ${input.available} available. Review stock and reorder if needed.`,
+          url: `/merchant/network?section=inventory&applicationId=${encodeURIComponent(input.applicationId)}`,
+          tag: `merchant-low-stock-${input.applicationId}-${input.productId}`
+        },
+        3600
+      );
+      delivered += 1;
+    } catch (error) {
+      const status = typeof error === 'object' && error !== null && 'statusCode' in error
+        ? Number(error.statusCode)
+        : null;
+      if (status === 404 || status === 410) {
+        const { error: deleteError } = await database.from('merchant_push_subscriptions').delete().eq('id', device.id);
+        if (deleteError) console.error('[MerchantOrderAlerts] Could not remove expired low-stock device:', deleteError);
+      }
+      errors.push(error instanceof Error ? error.message.slice(0, 300) : 'Push delivery failed');
+    }
+  }
+
+  const completed = await database.rpc('finish_merchant_low_stock_alert', {
+    p_application_id: input.applicationId,
+    p_product_id: input.productId,
+    p_sent: delivered > 0,
+    p_error: delivered > 0 ? null : subscriptions.length ? errors.join('; ') : 'No active push subscriptions.'
+  });
+  if (completed.error) console.error('[MerchantOrderAlerts] Could not record low-stock alert result:', completed.error);
+  return delivered > 0
+    ? { sent: true, warning: null }
+    : { sent: false, warning: 'Stock was saved, but no subscribed device received the low-stock reminder.' };
+}
+
 function endpointKey(endpoint: string) {
   return createHash('sha256').update(endpoint).digest('hex');
 }

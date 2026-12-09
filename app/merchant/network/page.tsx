@@ -209,6 +209,13 @@ type PartnerApplication = {
   };
   events: PartnerEvent[];
   batches: PartnerBatch[];
+  stockAlerts: Array<{
+    product_id: number;
+    threshold: number;
+    low_stock_alerted: boolean;
+    last_sent_at: string | null;
+    last_error: string | null;
+  }>;
   orders: PartnerOrder[];
   incidents: PartnerIncident[];
 };
@@ -1603,6 +1610,7 @@ export default function OnBarPartnerNetworkPage() {
   const [batchCsvExciseConfirmed, setBatchCsvExciseConfirmed] = useState(false);
   const batchCsvInputRef = useRef<HTMLInputElement>(null);
   const [stockCountDraft, setStockCountDraft] = useState<Record<number, string>>({});
+  const [stockAlertDraft, setStockAlertDraft] = useState<Record<number, string>>({});
   const [stockCountBase, setStockCountBase] = useState<Record<number, number>>({});
   const [offerPriceDraft, setOfferPriceDraft] = useState<Record<number, string>>({});
   const [offerVariantDraft, setOfferVariantDraft] = useState<Record<number, string>>({});
@@ -3533,6 +3541,59 @@ export default function OnBarPartnerNetworkPage() {
                         Mark out of stock
                       </Button>
                       </form>
+                      {(() => {
+                        const alertSetting = overview?.stockAlerts.find(item => item.product_id === product.id);
+                        return <form
+                          onSubmit={event => {
+                            event.preventDefault();
+                            void apiAction({
+                              operation: 'set_stock_alert',
+                              applicationId: application.id,
+                              productId: product.id,
+                              threshold: Number(stockAlertDraft[product.id] ?? alertSetting?.threshold ?? 5)
+                            }, `${product.name} low-stock push reminder saved.`);
+                          }}
+                          className="space-y-2 rounded-xl border border-sky-100 bg-sky-50 p-3"
+                        >
+                          <label className="block text-xs font-bold text-slate-800" htmlFor={`merchant-stock-alert-${product.id}`}>
+                            Push reminder when stock reaches
+                            <span className="mt-1 flex items-center gap-2">
+                              <Input
+                                id={`merchant-stock-alert-${product.id}`}
+                                type="number"
+                                min="0"
+                                max="1000000"
+                                step="1"
+                                required
+                                value={stockAlertDraft[product.id] ?? String(alertSetting?.threshold ?? 5)}
+                                onChange={event => setStockAlertDraft(current => ({ ...current, [product.id]: event.target.value }))}
+                                className="h-10 rounded-lg bg-white"
+                                aria-label={`Low stock push threshold for ${product.name}`}
+                              />
+                              <span className="shrink-0 text-xs font-medium text-slate-600">units or fewer</span>
+                            </span>
+                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] leading-4 text-slate-600">
+                              {alertSetting?.threshold
+                                ? `Active at ${alertSetting.threshold} units.`
+                                : 'Set to 0 to disable.'}
+                              {' '}Enable push for a merchant contact in Alerts. Checks run every 30 seconds; failed sends retry at most every 10 minutes, and successful reminders wait for stock to rise above the threshold and fall again.
+                            </p>
+                            <Button
+                              type="submit"
+                              variant="outline"
+                              disabled={!canOperate || working || !Number.isSafeInteger(Number(stockAlertDraft[product.id] ?? alertSetting?.threshold ?? 5))}
+                              className="h-9 shrink-0 rounded-lg bg-white text-xs font-bold"
+                            >
+                              <BellRing size={14} className="mr-2" />
+                              Save reminder
+                            </Button>
+                          </div>
+                          {alertSetting?.last_sent_at && <p className="text-[11px] text-emerald-800">Last push sent {dateTime(alertSetting.last_sent_at)}.</p>}
+                          {alertSetting?.last_error && <p role="status" className="text-[11px] text-amber-900">Last attempt did not send: {alertSetting.last_error}</p>}
+                        </form>;
+                      })()}
                       {(() => {
                         const selectedVariant = offerVariantDraft[product.id] ?? product.offer.sizes[0] ?? '';
                         const currentPrice = selectedVariant
