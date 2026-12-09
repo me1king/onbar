@@ -1,0 +1,293 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { NextResponse } from 'next/server';
+import { isSameOriginRequest } from '@/lib/adminAccess.server';
+
+export const dynamic = 'force-dynamic';
+const APPLICATION_FIELDS = 'id,business_name,trading_name,business_type,status';
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function getConfiguration() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const publicKey = (
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  )?.trim();
+  return url && serviceKey && publicKey ? { url, serviceKey, publicKey } : null;
+}
+
+function missingOwnerLinkColumn(error: { code?: string; message?: string }) {
+  return error.code === '42703'
+    || error.code === 'PGRST204'
+    || /account_user_id/i.test(error.message || '');
+}
+
+function serviceUnavailable(message: string, error: { code?: string; message?: string }) {
+  console.error(`[MerchantBilling] ${message}:`, error);
+  const migrationMissing = ['42P01', 'PGRST202', 'PGRST205'].includes(error.code || '')
+    || /merchant_pilot_|schema cache/i.test(error.message || '');
+  return NextResponse.json({
+    error: migrationMissing
+      ? 'Merchant billing is not installed yet. OnlineBar must apply the merchant account-link and pilot billing migrations.'
+      : message
+  }, { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+}
+
+async function getOwnedApprovedApplications(
+  database: SupabaseClient,
+  userId: string,
+  email: string
+) {
+  const byId = await database.from('merchant_applications')
+    .select(APPLICATION_FIELDS)
+    .eq('account_user_id', userId)
+    .eq('status', 'approved')
+    .limit(100);
+  if (byId.error && !missingOwnerLinkColumn(byId.error)) {
+    return { applications: null, error: byId.error };
+  }
+  if (byId.error) {
+    console.warn('[MerchantBilling] Owner account-link migration is not installed; using the verified account email for lookup.');
+  }
+
+  const emailPattern = email.replace(/[\\%_]/g, '\\$&');
+  const byEmail = await database.from('merchant_applications')
+    .select(APPLICATION_FIELDS)
+    .ilike('email', emailPattern)
+    .eq('status', 'approved')
+    .limit(100);
+  if (byEmail.error) return { applications: null, error: byEmail.error };
+
+  const applications = new Map<string, {
+    id: string;
+    business_name: string;
+    trading_name: string | null;
+    business_type: string;
+    status: string;
+  }>();
+  for (const application of [...(byId.data || []), ...(byEmail.data || [])]) {
+    applications.set(application.id, application);
+  }
+  return { applications: [...applications.values()], error: null };
+}
+
+export async function GET(request: Request) {
+  const configuration = getConfiguration();
+  if (!configuration) {
+    return NextResponse.json({ error: 'Merchant billing is not configured.' }, { status: 503 });
+  }
+  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return NextResponse.json({ error: 'Sign in to view your merchant billing.' }, { status: 401 });
+
+  const auth = createClient(configuration.url, configuration.publicKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data: authResult, error: authError } = await auth.auth.getUser(token);
+  const user = authResult.user;
+  const email = user?.email?.trim().toLowerCase();
+  if (authError || !user || !email || !(user.email_confirmed_at || user.confirmed_at)) {
+    return NextResponse.json({ error: 'Sign in with the verified owner account for your approved merchant location.' }, { status: 401 });
+  }
+
+  const database: SupabaseClient = createClient(configuration.url, configuration.serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
+  if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
+  const ownedApplications = ownedResult.applications || [];
+  const applicationIds = ownedApplications.map(application => application.id);
+  if (applicationIds.length === 0) {
+    return NextResponse.json({ locations: [], enrollments: [], invoices: [] }, {
+      headers: { 'Cache-Control': 'private, no-store, max-age=0' }
+    });
+  }
+
+  const { data: enrollments, error: enrollmentError } = await database
+    .from('merchant_pilot_enrollments')
+    .select('id,application_id,plan,monthly_fee_kes,onboarding_fee_kes,monthly_discount_percent,trial_days,status,merchant_accepted_at,activated_at,reviewed_at,created_at')
+    .in('application_id', applicationIds)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (enrollmentError) {
+    return serviceUnavailable('Your pilot offer could not be loaded.', enrollmentError);
+  }
+
+  const enrollmentIds = (enrollments || []).map(enrollment => enrollment.id);
+  let invoices: Array<Record<string, unknown>> = [];
+  let reviews: Array<Record<string, unknown>> = [];
+  if (enrollmentIds.length) {
+    const [invoiceResult, reviewResult] = await Promise.all([
+      database.from('merchant_pilot_invoices')
+        .select('id,enrollment_id,invoice_number,invoice_type,amount_kes,due_date,period_start,period_end,status,payment_reference,payment_method,paid_at,note')
+        .in('enrollment_id', enrollmentIds)
+        .order('created_at', { ascending: false })
+        .limit(500),
+      database.from('merchant_pilot_weekly_reviews')
+        .select('id,enrollment_id,review_week,overall_rating,worked_well,needs_fixing,would_add,would_remove,submitted_by,submitted_at')
+        .in('enrollment_id', enrollmentIds)
+        .order('submitted_at', { ascending: false })
+        .limit(500)
+    ]);
+    if (invoiceResult.error) return serviceUnavailable('Your pilot invoices could not be loaded.', invoiceResult.error);
+    if (reviewResult.error) return serviceUnavailable('Your weekly feedback could not be loaded.', reviewResult.error);
+    invoices = invoiceResult.data || [];
+    reviews = reviewResult.data || [];
+  }
+
+  return NextResponse.json({
+    locations: ownedApplications,
+    enrollments: enrollments || [],
+    invoices,
+    reviews
+  }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+}
+
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
+  const configuration = getConfiguration();
+  if (!configuration) return NextResponse.json({ error: 'Merchant billing is not configured.' }, { status: 503 });
+  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return NextResponse.json({ error: 'Sign in to respond to your pilot offer.' }, { status: 401 });
+
+  const auth = createClient(configuration.url, configuration.publicKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const { data: authResult, error: authError } = await auth.auth.getUser(token);
+  const user = authResult.user;
+  const email = user?.email?.trim().toLowerCase();
+  if (authError || !user || !email || !(user.email_confirmed_at || user.confirmed_at)) {
+    return NextResponse.json({ error: 'Sign in with the verified owner account for your approved merchant location.' }, { status: 401 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'Send a valid pilot offer response.' }, { status: 400 });
+  }
+
+  if (body.action === 'submit_weekly_review') {
+    const textFields = ['workedWell', 'needsFixing', 'wouldAdd', 'wouldRemove'] as const;
+    const hasInvalidText = textFields.some(field => {
+      const value = body[field];
+      return typeof value !== 'string' || value.trim().length < 3 || value.trim().length > 2000;
+    });
+    if (
+      typeof body.enrollmentId !== 'string'
+      || !uuidPattern.test(body.enrollmentId)
+      || typeof body.weekNumber !== 'number'
+      || !Number.isSafeInteger(body.weekNumber)
+      || typeof body.overallRating !== 'number'
+      || !Number.isSafeInteger(body.overallRating)
+      || body.overallRating < 1
+      || body.overallRating > 5
+      || hasInvalidText
+    ) {
+      return NextResponse.json({ error: 'Rate your experience and complete each weekly feedback prompt.' }, { status: 400 });
+    }
+
+    const database = createClient(configuration.url, configuration.serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
+    if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
+    const applicationIds = (ownedResult.applications || []).map(application => application.id);
+    if (!applicationIds.length) return NextResponse.json({ error: 'No approved merchant location is linked to this owner account.' }, { status: 403 });
+
+    const { data: enrollment, error: enrollmentError } = await database.from('merchant_pilot_enrollments')
+      .select('id,status,activated_at,trial_days')
+      .eq('id', body.enrollmentId)
+      .in('application_id', applicationIds)
+      .maybeSingle();
+    if (enrollmentError) return serviceUnavailable('Your pilot details could not be loaded.', enrollmentError);
+    if (!enrollment) return NextResponse.json({ error: 'Pilot not found for this owner account.' }, { status: 404 });
+    if (enrollment.status !== 'active' || !enrollment.activated_at) {
+      return NextResponse.json({ error: 'Weekly reviews are available only while your pilot is active.' }, { status: 409 });
+    }
+    const dueWeekCount = Math.min(
+      Math.floor(enrollment.trial_days / 7),
+      Math.floor((Date.now() - new Date(enrollment.activated_at).getTime()) / (7 * 24 * 60 * 60 * 1000))
+    );
+    if (body.weekNumber < 1 || body.weekNumber > dueWeekCount) {
+      return NextResponse.json({ error: 'This weekly review is not due yet.' }, { status: 409 });
+    }
+
+    const { data: review, error: reviewError } = await database.rpc('submit_merchant_pilot_weekly_review', {
+      p_enrollment_id: enrollment.id,
+      p_review_week: body.weekNumber,
+      p_overall_rating: body.overallRating,
+      p_worked_well: body.workedWell,
+      p_needs_fixing: body.needsFixing,
+      p_would_add: body.wouldAdd,
+      p_would_remove: body.wouldRemove,
+      p_actor: email
+    });
+    if (reviewError) {
+      console.error('[MerchantBilling] Weekly merchant feedback could not be saved:', reviewError);
+      if (['PGRST202', '42883'].includes(reviewError.code || '')) {
+        return NextResponse.json({ error: 'Weekly reviews are not installed yet. OnlineBar must apply the pilot billing migration.' }, { status: 503 });
+      }
+      if (reviewError.code === '23505') {
+        return NextResponse.json({ error: 'You have already submitted feedback for this pilot week.' }, { status: 409 });
+      }
+      return NextResponse.json({
+        error: /not due yet/i.test(reviewError.message)
+          ? 'This weekly review is not due yet.'
+          : /active pilot/i.test(reviewError.message)
+            ? 'Weekly reviews are available only while your pilot is active.'
+            : 'Your weekly feedback could not be saved. Please try again or contact OnlineBar.'
+      }, { status: /not due yet|active pilot/i.test(reviewError.message) ? 409 : 503 });
+    }
+    return NextResponse.json({ ok: true, review }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (
+    !['accept_offer', 'decline_offer'].includes(String(body.action))
+    || typeof body.enrollmentId !== 'string'
+    || !uuidPattern.test(body.enrollmentId)
+    || (body.note !== undefined && (typeof body.note !== 'string' || body.note.trim().length > 1000))
+  ) {
+    return NextResponse.json({ error: 'Choose a valid offer response.' }, { status: 400 });
+  }
+
+  const database = createClient(configuration.url, configuration.serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+  const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
+  if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
+  const applicationIds = (ownedResult.applications || []).map(application => application.id);
+  if (!applicationIds.length) return NextResponse.json({ error: 'No approved merchant location is linked to this owner account.' }, { status: 403 });
+
+  const { data: enrollment, error: enrollmentError } = await database.from('merchant_pilot_enrollments')
+    .select('id')
+    .eq('id', body.enrollmentId)
+    .in('application_id', applicationIds)
+    .maybeSingle();
+  if (enrollmentError) return serviceUnavailable('Your pilot offer could not be loaded.', enrollmentError);
+  if (!enrollment) return NextResponse.json({ error: 'Pilot offer not found for this owner account.' }, { status: 404 });
+
+  const action = body.action === 'accept_offer' ? 'merchant_accept' : 'merchant_decline';
+  const { error: actionError } = await database.rpc('manage_merchant_pilot_enrollment', {
+    p_enrollment_id: enrollment.id,
+    p_action: action,
+    p_note: typeof body.note === 'string' ? body.note.trim() : null,
+    p_actor: email,
+    p_merchant_accepted: action === 'merchant_accept'
+  });
+  if (actionError) {
+    console.error('[MerchantBilling] Merchant pilot response could not be recorded:', actionError);
+    if (['PGRST202', '42883'].includes(actionError.code || '')) {
+      return NextResponse.json({ error: 'Merchant pilot billing is not installed yet. OnlineBar must apply the pilot billing migration.' }, { status: 503 });
+    }
+    return NextResponse.json({
+      error: /transition is not permitted/i.test(actionError.message)
+        ? 'This offer is no longer waiting for a response. Refresh your billing page.'
+        : 'Your offer response could not be saved. Please try again or contact OnlineBar.'
+    }, { status: /transition is not permitted/i.test(actionError.message) ? 409 : 503 });
+  }
+  return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
+}

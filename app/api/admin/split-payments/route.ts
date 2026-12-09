@@ -37,17 +37,22 @@ export async function GET() {
 
   const [ordersResult, paymentsResult] = await Promise.all([
     database.from('orders')
-      .select('id,customer_name,total_price,status,created_at')
+      .select('id,customer_name,total_price,status,payment_method,created_at')
       .in('id', orderIds),
     database.from('split_order_payments')
-      .select('id,session_id,amount_ksh,payer_name,payer_phone_e164,status,mpesa_receipt,created_at')
+      .select('id,session_id,amount_ksh,payer_name,payer_phone_e164,status,mpesa_receipt,provider_reference,created_at')
       .in('session_id', sessionRows.map(row => row.id))
       .order('created_at', { ascending: true })
       .limit(2000)
   ]);
   if (ordersResult.error || paymentsResult.error) {
-    console.error('[AdminSplitPayments] Could not load split payment details:', ordersResult.error || paymentsResult.error);
-    return NextResponse.json({ error: 'Split payment usage could not be loaded.' }, { status: 503 });
+    const error = ordersResult.error || paymentsResult.error;
+    console.error('[AdminSplitPayments] Could not load split payment details:', error);
+    return NextResponse.json({
+      error: error && /split_order_payments|provider_reference|schema cache|does not exist/i.test(error.message)
+        ? 'Provider-ready split-payment reporting is not installed. Apply supabase/PAYHERO_SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+        : 'Split payment usage could not be loaded.'
+    }, { status: 503 });
   }
   const orderById = new Map((ordersResult.data || []).map(order => [Number(order.id), order]));
   const paymentsBySession = new Map<string, NonNullable<typeof paymentsResult.data>>();
@@ -64,6 +69,7 @@ export async function GET() {
         orderId: Number(splitSession.order_id),
         customerName: order?.customer_name || 'Unknown',
         orderStatus: order?.status || 'unknown',
+        provider: order?.payment_method || 'unknown',
         orderTotalKsh: Number(order?.total_price || 0),
         sessionStatus: splitSession.status === 'active' && Date.parse(splitSession.expires_at) <= Date.now()
           ? 'expired_pending_review'
@@ -74,7 +80,7 @@ export async function GET() {
           phone: maskPhone(payment.payer_phone_e164),
           amountKsh: Number(payment.amount_ksh),
           status: payment.status,
-          receipt: payment.status === 'paid' ? payment.mpesa_receipt : null,
+          receipt: payment.status === 'paid' ? payment.provider_reference || payment.mpesa_receipt : null,
           createdAt: payment.created_at
         }))
       };

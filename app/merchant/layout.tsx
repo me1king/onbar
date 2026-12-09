@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation';
 import './marketplace.css';
 import MerchantUpdatesBanner from '@/components/merchant/MerchantUpdatesBanner';
+import MerchantBillingBanner from '@/components/merchant/MerchantBillingBanner';
 
 export default function MerchantLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
@@ -16,6 +17,7 @@ export default function MerchantLayout({ children }: Readonly<{ children: React.
   const content = isMarketplaceRoute ? <div className="mm-shell">{children}</div> : children;
   return (
     <>
+      {isMerchantWorkspace && <MerchantBillingBanner />}
       {isMerchantWorkspace && <MerchantUpdatesBanner />}
       {content}
     </>

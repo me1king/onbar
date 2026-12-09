@@ -40,7 +40,7 @@ function migrationMissing(error: { code?: string; message?: string }) {
 function unavailable(error?: unknown) {
   if (error) console.error('[MerchantRiders] Rider connection request failed:', error);
   return NextResponse.json({
-    error: 'Merchant rider connections are not installed. Apply supabase/MERCHANT_RIDER_CONNECTIONS_MIGRATION.sql.'
+    error: 'Rider connection review is not installed. Apply supabase/MERCHANT_RIDER_CONNECTIONS_MIGRATION.sql and supabase/MERCHANT_RIDER_ADMIN_REVIEW_MIGRATION.sql.'
   }, { status: 503 });
 }
 
@@ -89,7 +89,7 @@ export async function GET(request: Request) {
   if ('response' in access) return access.response;
 
   const { data: invites, error } = await access.database.from('merchant_rider_invites')
-    .select('id,rider_phone,status,created_at,accepted_at')
+    .select('id,rider_phone,status,created_at,accepted_at,review_note')
     .eq('application_id', access.application.id)
     .order('created_at', { ascending: false });
   if (error) return databaseFailure(error, 'Rider connections could not be loaded. Please try again.');
@@ -114,7 +114,8 @@ export async function GET(request: Request) {
         verificationStatus: rider?.verification_status || null,
         status: invite.status,
         createdAt: invite.created_at,
-        acceptedAt: invite.accepted_at
+        acceptedAt: invite.accepted_at,
+        reviewNote: invite.review_note
       };
     })
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -145,9 +146,16 @@ export async function POST(request: Request) {
 
   const saved = existing
     ? await access.database.from('merchant_rider_invites')
-      .update({ status: 'pending', created_by: access.actor, accepted_at: null })
+      .update({
+        status: 'pending',
+        created_by: access.actor,
+        accepted_at: null,
+        reviewed_at: null,
+        reviewed_by: null,
+        review_note: null
+      })
       .eq('id', existing.id)
-      .select('id,rider_phone,status,created_at,accepted_at')
+      .select('id,rider_phone,status,created_at,accepted_at,review_note')
       .single()
     : await access.database.from('merchant_rider_invites')
       .insert({
@@ -156,7 +164,7 @@ export async function POST(request: Request) {
         status: 'pending',
         created_by: access.actor
       })
-      .select('id,rider_phone,status,created_at,accepted_at')
+      .select('id,rider_phone,status,created_at,accepted_at,review_note')
       .single();
   if (saved.error) return databaseFailure(saved.error, 'The rider invitation could not be saved. Please try again.');
 
@@ -232,7 +240,7 @@ export async function DELETE(request: Request) {
     .update({ status: 'revoked' })
     .eq('id', inviteId)
     .eq('application_id', access.application.id)
-    .in('status', ['pending', 'accepted'])
+    .in('status', ['pending', 'awaiting_admin', 'accepted'])
     .select('id')
     .maybeSingle();
   if (error) return databaseFailure(error, 'The rider connection could not be removed. Please try again.');

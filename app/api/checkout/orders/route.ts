@@ -433,9 +433,9 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
     if (body.splitPayment) {
-      if (body.paymentMethod !== 'Daraja' || activeProvider !== 'Daraja') {
+      if (!['Daraja', 'PayHero'].includes(body.paymentMethod) || body.paymentMethod !== activeProvider) {
         return NextResponse.json({
-          error: 'Split payments are currently available only through Safaricom M-Pesa.'
+          error: 'Split payments require Safaricom Daraja or PayHero M-Pesa to be the active online payment provider.'
         }, { status: 409 });
       }
       const { error: splitMigrationError } = await database
@@ -446,6 +446,15 @@ export async function POST(request: Request) {
         console.error('[CheckoutOrder] Split payment migration is missing:', splitMigrationError);
         return NextResponse.json({
           error: 'Split payments are not installed yet. Apply supabase/SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+        }, { status: 503 });
+      }
+      const { error: providerSplitMigrationError } = await database.from('split_order_payments')
+        .select('payhero_reference,payhero_external_reference,provider_reference')
+        .limit(0);
+      if (providerSplitMigrationError) {
+        console.error('[CheckoutOrder] Provider split-payment migration is missing:', providerSplitMigrationError);
+        return NextResponse.json({
+          error: 'Provider-ready split payments are not installed. Apply supabase/PAYHERO_SPLIT_ORDER_PAYMENTS_MIGRATION.sql after the split and payment-provider migrations.'
         }, { status: 503 });
       }
     }
@@ -866,13 +875,13 @@ export async function POST(request: Request) {
         }, { status: 503 });
       }
     }
-    const payHeroCallbackSecret = body.paymentMethod === 'PayHero'
+    const payHeroCallbackSecret = body.paymentMethod === 'PayHero' && !body.splitPayment
       ? randomBytes(32).toString('hex')
       : null;
     const darajaCallbackToken = body.paymentMethod === 'Daraja'
       ? randomBytes(32).toString('hex')
       : null;
-    if (body.paymentMethod === 'PayHero' && reference && payHeroCallbackSecret) {
+    if (body.paymentMethod === 'PayHero' && !body.splitPayment && reference && payHeroCallbackSecret) {
       const { error: attemptError } = await database.from('payhero_order_payment_attempts').insert({
         order_id: order.id,
         external_reference: reference,
@@ -1078,8 +1087,10 @@ export async function POST(request: Request) {
       console.error('[CheckoutOrder] Order was created, but INTERNAL_API_SECRET is not configured for placed notifications.');
     }
 
-    let paymentStarted = body.paymentMethod !== 'PayHero' && body.paymentMethod !== 'Daraja';
-    if (body.paymentMethod === 'PayHero' && reference && payHeroCallbackSecret) {
+    let paymentStarted = body.splitPayment
+      ? false
+      : body.paymentMethod !== 'PayHero' && body.paymentMethod !== 'Daraja';
+    if (body.paymentMethod === 'PayHero' && !body.splitPayment && reference && payHeroCallbackSecret) {
       try {
         const callbackUrl = new URL('/api/payhero/orders/webhook', getPublicBaseUrl());
         callbackUrl.searchParams.set('key', payHeroCallbackSecret);
@@ -1112,7 +1123,7 @@ export async function POST(request: Request) {
         }
       }
     }
-    if (body.paymentMethod === 'Daraja' && reference && darajaCallbackToken) {
+    if (body.paymentMethod === 'Daraja' && !body.splitPayment && reference && darajaCallbackToken) {
       try {
         const callbackUrl = new URL(
           `/api/mpesa/orders/webhook/${encodeURIComponent(darajaCallbackToken)}`,
@@ -1171,7 +1182,7 @@ export async function POST(request: Request) {
       ...(splitShareToken ? { splitPaymentUrl: `/split-pay/${splitShareToken}` } : {}),
       paymentStarted,
     }, {
-      status: ['PayHero', 'Daraja'].includes(body.paymentMethod) && !paymentStarted ? 202 : 201,
+      status: ['PayHero', 'Daraja'].includes(body.paymentMethod) && !paymentStarted && !body.splitPayment ? 202 : 201,
       headers: { 'Cache-Control': 'no-store' }
     });
   } catch (error) {

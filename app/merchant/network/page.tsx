@@ -292,9 +292,10 @@ type RiderConnection = {
   phone: string;
   name: string | null;
   verificationStatus: string | null;
-  status: 'pending' | 'accepted' | 'declined' | 'revoked';
+  status: 'pending' | 'awaiting_admin' | 'accepted' | 'declined' | 'rejected' | 'revoked';
   createdAt: string;
   acceptedAt: string | null;
+  reviewNote?: string | null;
 };
 
 const MERCHANT_ACCENT_PRESETS = ['#F5A000', '#39D98A', '#4E9BFF', '#A78BFA', '#FF8A4C', '#F05D6C'];
@@ -2058,9 +2059,9 @@ export default function OnBarPartnerNetworkPage() {
       setMessage(result.rider.verificationStatus === 'Verified'
         ? result.notificationWarning
           || (result.notificationSent
-            ? `Push invitation sent to ${result.rider.name || result.rider.phone}. They must accept it in the rider app before connecting.`
-            : `Invitation saved for ${result.rider.name || result.rider.phone}. Ask them to open Rider Terminal and accept it before connecting.`)
-        : 'Invitation saved. Ask this rider to apply or sign in with this phone number, finish verification, then accept the invitation in the rider app.');
+            ? `Push invitation sent to ${result.rider.name || result.rider.phone}. After they accept, OnBar will review the connection before dispatch can prioritize them.`
+            : `Invitation saved for ${result.rider.name || result.rider.phone}. Ask them to accept it in Rider Terminal; OnBar will then review the connection.`)
+        : 'Invitation saved. Ask this rider to apply or sign in with this phone number, finish verification, and accept the invitation. OnBar will review the connection before dispatch can prioritize them.');
       await loadRiderConnections();
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : 'The rider invitation could not be saved.');
@@ -2850,6 +2851,9 @@ export default function OnBarPartnerNetworkPage() {
             const isOrderTab = ['food-live', 'liquor-live', 'orders'].includes(item.id);
             return <button key={item.id} type="button" onClick={() => setSection(item.id)} className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${section === item.id ? (isFoodMerchant || isLiquorMerchant ? 'bg-amber-400 text-zinc-950' : 'bg-primary text-white') : (isFoodMerchant || isLiquorMerchant ? 'text-zinc-400 hover:bg-white/5 hover:text-white' : 'bg-white text-slate-600 hover:bg-slate-100')}`}><Icon size={16} />{item.label}{isOrderTab && pendingOrderCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{pendingOrderCount}</span>}</button>;
           })}
+          <Link href="/merchant/billing" className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-300 hover:bg-white/5 hover:text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}>
+            <CreditCard size={16} /> Plans &amp; billing
+          </Link>
           <button type="button" disabled={loading} onClick={() => accessToken && void loadWorkspace(accessToken)} aria-label="Refresh workspace" className={`ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-50 ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-400 hover:bg-white/5' : 'bg-white text-slate-600 hover:bg-slate-100'}`}><RefreshCw size={16} /></button>
         </nav>}
 
@@ -3151,7 +3155,7 @@ export default function OnBarPartnerNetworkPage() {
               <p className="text-xs font-black uppercase tracking-wide text-primary">Your delivery team</p>
               <h2 className="mt-2 text-xl font-black text-slate-900">Connect designated riders</h2>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-                Invite a rider by their Kenyan mobile number. They must use the same number to complete rider verification, sign in to the Rider Terminal, and accept your invitation before they are connected. When an accepted rider is verified, online, sharing a fresh location, and has capacity, dispatch ranks them ahead for your pickup orders. This does not bypass OnBar rider approval or payment and fulfilment checks.
+                Invite a rider by their Kenyan mobile number. They must use the same number to complete rider verification and accept in Rider Terminal. OnBar then reviews the connection; only approved connections can receive dispatch priority. Rider availability, location, capacity, payment, and fulfilment checks still apply.
               </p>
               {application.status === 'approved' && (
                 <form onSubmit={addRider} className="mt-5 flex flex-col gap-3 sm:flex-row">
@@ -3189,22 +3193,40 @@ export default function OnBarPartnerNetworkPage() {
                       <p className="mt-1 text-sm text-slate-500">{connection.phone}</p>
                       <p className="mt-2 text-xs text-slate-500">
                         {connection.status === 'accepted'
-                          ? 'Connected in the rider app'
-                          : connection.verificationStatus === 'Verified'
-                            ? 'Verified rider · waiting for them to accept'
-                            : connection.verificationStatus
-                              ? `Rider verification: ${connection.verificationStatus}`
-                              : 'Waiting for the rider to apply or sign in with this number'}
+                          ? 'Connection approved and active for dispatch priority'
+                          : connection.status === 'awaiting_admin'
+                            ? 'Rider accepted · waiting for OnBar admin review'
+                            : connection.status === 'rejected'
+                              ? `Connection not approved${connection.reviewNote ? `: ${connection.reviewNote}` : ''}`
+                              : connection.status === 'declined'
+                                ? 'Rider declined this invitation'
+                                : connection.verificationStatus === 'Verified'
+                                  ? 'Verified rider · waiting for them to accept'
+                                  : connection.verificationStatus
+                                    ? `Rider verification: ${connection.verificationStatus}`
+                                    : 'Waiting for the rider to apply or sign in with this number'}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className={`rounded-full px-3 py-1.5 text-[10px] font-black uppercase ${connection.status === 'accepted' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
-                        {connection.status === 'accepted' ? 'Connected' : 'Invitation pending'}
+                      <span className={`rounded-full px-3 py-1.5 text-[10px] font-black uppercase ${
+                        connection.status === 'accepted' ? 'bg-emerald-100 text-emerald-800'
+                          : connection.status === 'rejected' || connection.status === 'declined' || connection.status === 'revoked'
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-amber-100 text-amber-900'
+                      }`}>
+                        {connection.status === 'accepted' ? 'Connected'
+                          : connection.status === 'awaiting_admin' ? 'Admin review'
+                            : connection.status === 'rejected' ? 'Not approved'
+                              : connection.status === 'declined' ? 'Declined'
+                                : connection.status === 'revoked' ? 'Removed'
+                                  : 'Invitation pending'}
                       </span>
-                      <Button type="button" variant="outline" disabled={Boolean(riderActionId)} onClick={() => void removeRider(connection)}
-                        className="h-10 rounded-xl border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-50">
-                        {riderActionId === connection.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Remove'}
-                      </Button>
+                      {['pending', 'awaiting_admin', 'accepted'].includes(connection.status) && (
+                        <Button type="button" variant="outline" disabled={Boolean(riderActionId)} onClick={() => void removeRider(connection)}
+                          className="h-10 rounded-xl border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-50">
+                          {riderActionId === connection.id ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Remove'}
+                        </Button>
+                      )}
                     </div>
                   </article>
                 ))}

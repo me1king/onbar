@@ -850,7 +850,7 @@ function CheckoutContent() {
               giftMessage: giftMessage.trim() || null,
               giftRecipient: giftRecipient.trim() || null,
               giftOccasion: giftOccasion.trim() || null,
-              ...(splitPayment && paymentMethod === 'M-Pesa' && onlinePaymentProvider === 'daraja'
+              ...(splitPayment && paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider)
                 ? { splitPayment: true }
                 : {})
           })
@@ -1556,7 +1556,7 @@ function CheckoutContent() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">Cash, M-Pesa prompt, or secure scan at handover</p>
                   </button>
             </div>
-            {paymentMethod === 'M-Pesa' && onlinePaymentProvider === 'daraja' && (
+            {paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider) && (
               <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
                 <input
                   type="checkbox"
@@ -1566,9 +1566,16 @@ function CheckoutContent() {
                 />
                 <span>
                   <span className="block text-sm font-black text-emerald-950">Let friends split this bill</span>
-                  <span className="mt-1 block text-xs leading-5 text-emerald-900">Create one order with a shareable M-Pesa link. The order stays pending until every contribution is verified.</span>
+                  <span className="mt-1 block text-xs leading-5 text-emerald-900">
+                    Create one order with a shareable link. Each person gets a separate {onlinePaymentProvider === 'payhero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt, and the order stays pending until every contribution is verified.
+                  </span>
                 </span>
               </label>
+            )}
+            {paymentMethod === 'M-Pesa' && !['daraja', 'payhero'].includes(onlinePaymentProvider) && (
+              <p className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600">
+                Group payments are currently available with Safaricom Daraja or PayHero M-Pesa. They are not supported through Paystack.
+              </p>
             )}
           </section>
 

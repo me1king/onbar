@@ -5,10 +5,11 @@ import { Check, Loader2, Store, X } from 'lucide-react';
 
 type Connection = {
   id: string;
-  status: 'pending' | 'accepted';
+  status: 'pending' | 'awaiting_admin' | 'accepted' | 'rejected';
   businessName: string;
   town: string;
   county: string;
+  reviewNote?: string | null;
 };
 
 export default function MerchantConnectionsPanel({
@@ -68,7 +69,9 @@ export default function MerchantConnectionsPanel({
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || 'Your response could not be saved.');
-      setMessage(decision === 'accept' ? 'Merchant connection accepted.' : 'Merchant connection declined.');
+      setMessage(decision === 'accept'
+        ? 'Invitation accepted. The connection is waiting for OnBar admin review.'
+        : 'Merchant connection declined.');
       await loadConnections();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Your response could not be saved.');
@@ -83,7 +86,7 @@ export default function MerchantConnectionsPanel({
         <Store className="h-4 w-4" /> Merchant connections
       </h2>
       <p className="mt-2 text-xs leading-relaxed text-white/45">
-        A merchant invitation only connects your verified rider account after you accept it here.
+        Accept a merchant invitation here. OnBar reviews the connection before it becomes active for dispatch priority.
       </p>
       {loading ? (
         <p className="mt-4 flex items-center gap-2 text-xs text-white/50"><Loader2 className="h-4 w-4 animate-spin" /> Checking invitations…</p>
@@ -94,7 +97,13 @@ export default function MerchantConnectionsPanel({
               <p className="font-bold">{connection.businessName}</p>
               <p className="mt-1 text-[11px] text-white/45">{[connection.town, connection.county].filter(Boolean).join(', ') || 'OnBar merchant'}</p>
               {connection.status === 'accepted' ? (
-                <p className="mt-3 text-[10px] font-black uppercase tracking-wide" style={{ color: accentColor }}>Connected</p>
+                <p className="mt-3 text-[10px] font-black uppercase tracking-wide" style={{ color: accentColor }}>Connected and approved</p>
+              ) : connection.status === 'awaiting_admin' ? (
+                <p className="mt-3 text-xs text-amber-200">You accepted. Waiting for OnBar admin review; dispatch priority starts after approval.</p>
+              ) : connection.status === 'rejected' ? (
+                <p className="mt-3 text-xs text-rose-200">
+                  OnBar did not approve this connection{connection.reviewNote ? `: ${connection.reviewNote}` : '.'}
+                </p>
               ) : (
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => void respond(connection.id, 'accept')} disabled={Boolean(workingId)}

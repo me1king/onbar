@@ -135,80 +135,91 @@ export default function MerchantTeamPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-10 text-white sm:px-7">
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 sm:px-7">
       <div className="mx-auto max-w-4xl space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-400">OnBar Merchant</p>
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-700">OnBar Merchant</p>
             <h1 className="mt-2 text-3xl font-black">Team access</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-300">Assign access by approved location. Every staff member must use their own verified OnBar account; do not share the owner login.</p>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Add each employee to the right location and role. Staff use their own verified OnBar account; never share the owner login.</p>
           </div>
-          <Link href="/merchant/business" className="rounded-xl border border-white/15 px-4 py-2 text-sm font-bold hover:bg-white/5">Business locations</Link>
+          <Link href="/merchant/business" className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold shadow-sm hover:bg-slate-100">Business locations</Link>
         </header>
 
-        {(error || message) && <p role={error ? 'alert' : 'status'} className={`rounded-xl p-4 text-sm ${error ? 'bg-rose-950 text-rose-200' : 'bg-emerald-950 text-emerald-200'}`}>{error || message}</p>}
+        {(error || message) && <p role={error ? 'alert' : 'status'} className={`rounded-xl border p-4 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{error || message}</p>}
 
         {loading ? (
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-8 text-center text-sm text-zinc-300">Loading team access…</div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-sm">Loading team access…</div>
         ) : !locations.length ? (
-          <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-6 text-sm leading-6 text-amber-100">No approved location is linked to this account. The owner must open this page after their merchant account is approved, or the owner must add your verified account email to a location.</div>
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm leading-6 text-amber-900">No approved location is linked to this account. The owner must open this page after their merchant account is approved, or add your verified account email to a location.</div>
         ) : (
           <>
-            <label className="block text-xs font-bold uppercase tracking-wide text-zinc-300">Business location
+            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">Business location
               <select value={applicationId} onChange={event => {
                 const id = event.target.value;
                 setApplicationId(id);
                 setLoading(true);
                 void loadWorkspace(id).catch(cause => setError(cause instanceof Error ? cause.message : 'Could not load this location.')).finally(() => setLoading(false));
-              }} className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-white">
+              }} className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-sm">
                 {locations.map(location => <option key={location.id} value={location.id}>{location.businessName} · {location.role}</option>)}
               </select>
             </label>
 
             {role === 'owner' ? (
-              <section className="space-y-5 rounded-2xl border border-white/10 bg-white/5 p-5 sm:p-7">
+              <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                 <div>
                   <h2 className="text-xl font-black">Add an employee</h2>
-                  <p className="mt-1 text-sm leading-6 text-zinc-300">Use the email on the employee’s own verified OnBar account. Access is limited to this location. Manager can update operations; cashier can process permitted fulfillment actions.</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">Use the email on the employee’s own verified OnBar account. Their access applies only to the selected location.</p>
                 </div>
+                <ol className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm text-slate-700 sm:grid-cols-3">
+                  <li><span className="font-black text-slate-900">1. Add their email</span><br />It must match their verified account.</li>
+                  <li><span className="font-black text-slate-900">2. Choose a role</span><br />Cashier or manager permissions apply automatically.</li>
+                  <li><span className="font-black text-slate-900">3. They set a PIN</span><br />The employee signs in and creates their own six-digit terminal PIN.</li>
+                </ol>
                 <form onSubmit={addStaff} className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
-                  <Input required type="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="employee@example.com" className="h-12 border-white/15 bg-zinc-900 text-white" />
-                  <select value={newRole} onChange={event => setNewRole(event.target.value as 'manager' | 'cashier')} className="h-12 rounded-xl border border-white/15 bg-zinc-900 px-3 text-sm text-white">
+                  <Input required type="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="employee@example.com" className="h-12 border-slate-200 bg-white text-slate-900 placeholder:text-slate-400" />
+                  <select value={newRole} onChange={event => setNewRole(event.target.value as 'manager' | 'cashier')} className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900">
                     <option value="cashier">Cashier</option><option value="manager">Manager</option>
                   </select>
                   <Button type="submit" disabled={working || !email.trim()} className="h-12 rounded-xl font-black">Add staff</Button>
                 </form>
-                <div className="divide-y divide-white/10 rounded-xl border border-white/10">
+                <p className="text-xs leading-5 text-slate-500">
+                  Cashiers can fulfill orders and report routine incidents. Managers can use merchant operational actions. Owners can change roles, reset PINs, and revoke access.
+                </p>
+                <div className="overflow-hidden rounded-xl border border-slate-200">
+                  <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-500">Staff at this location</div>
+                  <div className="divide-y divide-slate-100">
                   {members.map(member => <article key={member.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div className="min-w-0">
                       <p className="break-all font-bold">{member.email}</p>
-                      <p className="mt-1 text-xs text-zinc-400">{member.role} · {member.status} · {member.pinConfigured ? 'PIN configured' : 'PIN not configured'}</p>
+                      <p className="mt-1 text-xs text-slate-500">{member.role} · {member.status} · {member.pinConfigured ? 'PIN configured' : 'PIN not configured'}</p>
                     </div>
                     {member.role !== 'owner' && member.status === 'active' && <div className="flex gap-2">
-                      <select aria-label={`Role for ${member.email}`} value={member.role} disabled={working} onChange={event => void submit('set-role', { membershipId: member.id, role: event.target.value }, 'Staff role updated.')} className="h-10 rounded-lg border border-white/15 bg-zinc-900 px-2 text-xs">
+                      <select aria-label={`Role for ${member.email}`} value={member.role} disabled={working} onChange={event => void submit('set-role', { membershipId: member.id, role: event.target.value }, 'Staff role updated.')} className="h-10 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900">
                         <option value="cashier">Cashier</option><option value="manager">Manager</option>
                       </select>
-                      {member.pinConfigured && <Button type="button" variant="outline" disabled={working} onClick={() => void submit('reset-pin', { membershipId: member.id }, 'Staff PIN reset. The employee must set a new PIN.')} className="h-10 rounded-lg border-amber-400/30 text-amber-200">Reset PIN</Button>}
-                      <Button type="button" variant="outline" disabled={working} onClick={() => void submit('revoke', { membershipId: member.id }, 'Staff access revoked.')} className="h-10 rounded-lg border-rose-400/30 text-rose-200">Revoke</Button>
+                      {member.pinConfigured && <Button type="button" variant="outline" disabled={working} onClick={() => void submit('reset-pin', { membershipId: member.id }, 'Staff PIN reset. The employee must set a new PIN.')} className="h-10 rounded-lg border-amber-300 text-amber-800 hover:bg-amber-50">Reset PIN</Button>}
+                      <Button type="button" variant="outline" disabled={working} onClick={() => void submit('revoke', { membershipId: member.id }, 'Staff access revoked.')} className="h-10 rounded-lg border-rose-300 text-rose-700 hover:bg-rose-50">Revoke</Button>
                     </div>}
                   </article>)}
-                  {!members.length && <p className="p-4 text-sm text-zinc-400">No staff members are assigned to this location yet.</p>}
+                  {!members.length && <p className="p-4 text-sm text-slate-500">No staff members are assigned to this location yet.</p>}
+                  </div>
                 </div>
               </section>
             ) : role === 'manager' || role === 'cashier' ? (
-              <section className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-5 sm:p-7">
+              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
                 <div>
                   <h2 className="text-xl font-black">Your {role} access</h2>
-                  <p className="mt-1 text-sm leading-6 text-zinc-300">PINs are stored as salted password hashes and are rate-limited. Your verified account remains your identity; the PIN is an additional terminal check.</p>
+                  <p className="mt-1 text-sm leading-6 text-slate-600">Your verified account is your identity; the PIN is an extra terminal check. PINs are securely hashed and rate-limited.</p>
                 </div>
                 <form onSubmit={setPin} className="grid gap-3 sm:grid-cols-3">
-                  {pinConfigured && <Input required type="password" autoComplete="off" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={currentPin} onChange={event => setCurrentPin(event.target.value)} placeholder="Current 6-digit PIN" aria-label="Current PIN" className="h-12 border-white/15 bg-zinc-900 text-white" />}
-                  <Input required type="password" autoComplete="off" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={newPin} onChange={event => setNewPin(event.target.value)} placeholder="New 6-digit PIN" aria-label="New PIN" className="h-12 border-white/15 bg-zinc-900 text-white" />
+                  {pinConfigured && <Input required type="password" autoComplete="off" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={currentPin} onChange={event => setCurrentPin(event.target.value)} placeholder="Current 6-digit PIN" aria-label="Current PIN" className="h-12 border-slate-200 bg-white text-slate-900" />}
+                  <Input required type="password" autoComplete="off" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={newPin} onChange={event => setNewPin(event.target.value)} placeholder="New 6-digit PIN" aria-label="New PIN" className="h-12 border-slate-200 bg-white text-slate-900" />
                   <Button type="submit" disabled={working || newPin.length !== 6 || (pinConfigured && currentPin.length !== 6)} className="h-12 rounded-xl font-black">{pinConfigured ? 'Change PIN' : 'Set PIN'}</Button>
                 </form>
               </section>
             ) : (
-              <p className="rounded-xl border border-rose-400/20 bg-rose-400/5 p-4 text-sm text-rose-100">This account has no active staff role for the selected location.</p>
+              <p className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">This account has no active staff role for the selected location.</p>
             )}
           </>
         )}

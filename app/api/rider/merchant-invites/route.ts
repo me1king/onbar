@@ -22,7 +22,7 @@ function normalizePhone(value: string) {
 function unavailable(error?: unknown) {
   if (error) console.error('[RiderMerchantInvites] Request failed:', error);
   return NextResponse.json({
-    error: 'Merchant rider connections are not installed. Apply supabase/MERCHANT_OPERATIONS_MIGRATION.sql, DISPATCH_MIGRATION.sql, and MERCHANT_RIDER_CONNECTIONS_MIGRATION.sql.'
+    error: 'Rider connection review is not installed. Apply supabase/MERCHANT_OPERATIONS_MIGRATION.sql, DISPATCH_MIGRATION.sql, MERCHANT_RIDER_CONNECTIONS_MIGRATION.sql, and MERCHANT_RIDER_ADMIN_REVIEW_MIGRATION.sql.'
   }, { status: 503 });
 }
 
@@ -60,9 +60,9 @@ export async function GET(request: Request) {
   if ('response' in access) return access.response;
 
   const { data, error } = await access.database.from('merchant_rider_invites')
-    .select('id,application_id,status,created_at,accepted_at,merchant:merchant_applications(business_name,town,county)')
+    .select('id,application_id,status,created_at,accepted_at,review_note,merchant:merchant_applications(business_name,town,county)')
     .eq('rider_phone', access.phone)
-    .in('status', ['pending', 'accepted'])
+    .in('status', ['pending', 'awaiting_admin', 'accepted', 'rejected'])
     .order('created_at', { ascending: false });
   if (error) return databaseFailure(error, 'Merchant invitations could not be loaded. Please try again.');
   const connections = (data || []).map(invite => {
@@ -73,6 +73,7 @@ export async function GET(request: Request) {
       status: invite.status,
       createdAt: invite.created_at,
       acceptedAt: invite.accepted_at,
+      reviewNote: invite.review_note,
       businessName: business?.business_name || 'Merchant',
       town: business?.town || '',
       county: business?.county || ''
@@ -102,7 +103,7 @@ export async function POST(request: Request) {
 
   const { data, error } = await access.database.from('merchant_rider_invites')
     .update({
-      status: decision === 'accept' ? 'accepted' : 'declined',
+      status: decision === 'accept' ? 'awaiting_admin' : 'declined',
       accepted_at: decision === 'accept' ? new Date().toISOString() : null
     })
     .eq('id', inviteId)

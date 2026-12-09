@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 import { getDarajaCredentials, initializeDarajaStkPush } from '@/lib/darajaPayments.server';
+import { assertPayHeroOrderPaymentConfiguration, initializePayHeroOrderPayment } from '@/lib/payheroOrders.server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,7 @@ type PaymentRecord = {
   status: string;
   created_at: string;
   mpesa_receipt: string | null;
+  provider_reference: string | null;
 };
 
 function getDatabase() {
@@ -34,7 +36,7 @@ function serviceUnavailable(error?: { message?: string }) {
   if (error) console.error('[SplitPayment] Split payment request failed:', error);
   return NextResponse.json({
     error: !error || /split_payment_sessions|split_order_payments|reserve_split_order_payment|schema cache|does not exist/i.test(error.message || '')
-      ? 'Split payments are not installed. Apply supabase/SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+      ? 'Split payments are not installed. Apply supabase/SPLIT_ORDER_PAYMENTS_MIGRATION.sql and supabase/PAYHERO_SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
       : 'Split payment service is unavailable. Try again later.'
   }, { status: 503 });
 }
@@ -60,11 +62,11 @@ async function loadSummary(token: string) {
 
   const [orderResult, paymentsResult] = await Promise.all([
     database.from('orders')
-      .select('id,total_price,status,created_at')
+      .select('id,total_price,status,created_at,payment_method')
       .eq('id', session.order_id)
       .maybeSingle(),
     database.from('split_order_payments')
-      .select('id,amount_ksh,payer_name,status,created_at,mpesa_receipt')
+      .select('id,amount_ksh,payer_name,status,created_at,mpesa_receipt,provider_reference')
       .eq('session_id', session.id)
       .order('created_at', { ascending: true })
       .limit(100)
@@ -97,8 +99,11 @@ async function loadSummary(token: string) {
         amountKsh: Number(payment.amount_ksh),
         status: payment.status,
         createdAt: payment.created_at,
-        receipt: payment.status === 'paid' ? payment.mpesa_receipt : null
-      }))
+        receipt: payment.status === 'paid'
+          ? payment.provider_reference || payment.mpesa_receipt
+          : null
+      })),
+      provider: orderResult.data.payment_method
     }
   };
 }
@@ -144,14 +149,38 @@ export async function POST(
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
     return NextResponse.json({ error: 'Check the payer name, Kenyan M-Pesa number, whole-KSh amount, and payment key.' }, { status: 400 });
   }
-  try {
-    await getDarajaCredentials(database);
-  } catch (error) {
-    console.error('[SplitPayment] Daraja configuration is unavailable:', error);
-    return NextResponse.json({ error: 'M-Pesa split payments are not configured. Contact support.' }, { status: 503 });
+  const shareTokenHash = createHash('sha256').update(token).digest('hex');
+  const summaryResult = await loadSummary(token);
+  if ('response' in summaryResult) return summaryResult.response;
+  const provider = summaryResult.order.payment_method;
+  if (provider !== 'Daraja' && provider !== 'PayHero') {
+    return NextResponse.json({ error: 'This shared order is not configured for supported M-Pesa payments.' }, { status: 409 });
+  }
+  if (provider === 'PayHero') {
+    const { error: payHeroSchemaError } = await database.from('split_order_payments')
+      .select('payhero_reference,payhero_external_reference')
+      .limit(0);
+    if (payHeroSchemaError) {
+      console.error('[SplitPayment] PayHero split-payment migration is missing:', payHeroSchemaError);
+      return NextResponse.json({
+        error: 'PayHero group payments are not installed. Apply supabase/PAYHERO_SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+      }, { status: 503 });
+    }
+    try {
+      assertPayHeroOrderPaymentConfiguration();
+    } catch (error) {
+      console.error('[SplitPayment] PayHero configuration is unavailable:', error);
+      return NextResponse.json({ error: 'PayHero split payments are not configured. Contact support.' }, { status: 503 });
+    }
+  } else {
+    try {
+      await getDarajaCredentials(database);
+    } catch (error) {
+      console.error('[SplitPayment] Daraja configuration is unavailable:', error);
+      return NextResponse.json({ error: 'Safaricom M-Pesa split payments are not configured. Contact support.' }, { status: 503 });
+    }
   }
 
-  const shareTokenHash = createHash('sha256').update(token).digest('hex');
   const callbackToken = randomBytes(32).toString('hex');
   const callbackTokenHash = createHash('sha256').update(callbackToken).digest('hex');
   const { data: reservation, error: reserveError } = await database.rpc('reserve_split_order_payment', {
@@ -183,6 +212,74 @@ export async function POST(
         ? 'This contribution is already confirmed.'
         : 'This request was already processed. Check payment status before trying again.'
     }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (provider === 'PayHero') {
+    const externalReference = `OB-${randomUUID()}`;
+    const { data: savedExternalReference, error: externalReferenceError } = await database.from('split_order_payments')
+      .update({ payhero_external_reference: externalReference, updated_at: new Date().toISOString() })
+      .eq('id', paymentId)
+      .eq('status', 'initializing')
+      .select('id')
+      .maybeSingle();
+    if (externalReferenceError || !savedExternalReference) {
+      console.error('[SplitPayment] Could not reserve a PayHero external reference:', externalReferenceError);
+      return serviceUnavailable(externalReferenceError || { message: 'PayHero split reservation was no longer initializing.' });
+    }
+
+    try {
+      const callbackUrl = new URL('/api/payhero/split-orders/webhook', getPublicBaseUrl());
+      callbackUrl.searchParams.set('key', callbackToken);
+      if (callbackUrl.protocol !== 'https:' && process.env.NODE_ENV === 'production') {
+        throw new Error('PayHero split callbacks require a public HTTPS application URL.');
+      }
+      const payment = await initializePayHeroOrderPayment({
+        amountMinor: amountKsh * 100,
+        phone: normalizedPhone,
+        customerName: payerName,
+        externalReference,
+        callbackUrl: callbackUrl.toString()
+      });
+      const { data: updated, error } = await database.from('split_order_payments')
+        .update({
+          payhero_reference: payment.reference,
+          checkout_request_id: payment.checkoutRequestId,
+          status: 'pending',
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', paymentId)
+        .eq('status', 'initializing')
+        .select('id')
+        .maybeSingle();
+      if (error || !updated) {
+        console.error('[SplitPayment] PayHero prompt started but references could not be saved:', error);
+        return NextResponse.json({
+          paymentStatus: 'unknown',
+          amountKsh,
+          promptStarted: true,
+          message: 'PayHero may have sent a prompt. Do not retry this contribution; refresh this page or contact support.'
+        }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
+      }
+      return NextResponse.json({
+        paymentStatus: 'pending',
+        amountKsh,
+        promptStarted: true,
+        message: 'PayHero M-Pesa prompt sent. Approve it on your phone, then wait for confirmation.'
+      }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
+    } catch (error) {
+      console.error('[SplitPayment] PayHero could not confirm whether the prompt started:', error);
+      const { error: saveError } = await database.from('split_order_payments')
+        .update({ status: 'unknown', updated_at: new Date().toISOString() })
+        .eq('id', paymentId)
+        .eq('status', 'initializing');
+      if (saveError) console.error('[SplitPayment] Could not mark ambiguous PayHero initialization:', saveError);
+      return NextResponse.json({
+        paymentStatus: 'unknown',
+        amountKsh,
+        promptStarted: false,
+        message: 'We could not confirm whether PayHero sent the prompt. Do not retry this contribution; wait for confirmation or contact support.'
+      }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
+    }
   }
 
   try {
@@ -220,7 +317,7 @@ export async function POST(
       paymentStatus: 'pending',
       amountKsh,
       promptStarted: true,
-      message: 'M-Pesa prompt sent. Approve it on your phone, then wait for confirmation.'
+      message: 'Safaricom M-Pesa prompt sent. Approve it on your phone, then wait for confirmation.'
     }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[SplitPayment] Safaricom could not confirm whether the prompt started:', error);

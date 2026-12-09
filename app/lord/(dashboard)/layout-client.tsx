@@ -230,6 +230,7 @@ export default function AdminLayoutClient({
       { name: 'Tasks Board', href: '/lord/operations/tasks', icon: LayoutIcon, permission: 'can_manage_orders' },
       { name: 'Vendor Launch Pipeline', href: '/lord/vendor-onboarding', icon: ClipboardList, minRole: 'admin' },
       { name: 'Partner Submissions', href: '/lord/merchants', icon: ClipboardList, minRole: 'admin' },
+      { name: 'Merchant Pilots & Billing', href: '/lord/merchant-pilots', icon: DollarSign, minRole: 'admin' },
       { name: 'Market Seller Applications & Operations', href: '/lord/market', icon: Store, permission: 'can_manage_inventory', minRole: 'admin' },
       { name: 'Traceability & Incidents', href: '/lord/traceability', icon: PackageSearch, permission: 'can_manage_orders' },
       { name: 'Partner Bars', href: '/lord/operations/vendors', icon: Store, permission: 'can_manage_settings' },

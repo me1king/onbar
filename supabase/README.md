@@ -1,5 +1,43 @@
 # Supabase migrations
 
+## Merchant pilot offers and billing
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
+`MERCHANT_PILOT_BILLING_MIGRATION.sql`. Admins can open
+**Operations → Merchant Pilots & Billing** after a merchant application has
+been approved. The console records offer terms (plan, monthly price, setup fee,
+discount, and the fixed 60-day free trial). Merchants review, accept, or decline
+offers at `/merchant/billing`; an accepted offer still requires admin activation
+before the 60-day trial starts. The pilot requires one merchant review every
+seven days (eight reviews total). Merchants rate the experience and report what
+worked well, what needs fixing, what to add, and what to remove. Submissions are
+available to admins in the pilot console and are append-only. Activation,
+completion, and cancellation are admin-managed. Decisions and
+invoice/payment references are retained in an append-only audit log.
+If an earlier version of this pilot migration was already applied, run the
+updated SQL again: new offers use 60 days while existing offers keep their
+original agreed trial length.
+
+An accepted offer with a non-zero setup fee creates an onboarding invoice.
+Admins can also create subscription invoices after the agreed trial ends, then
+record a verified payment reference, waive, or void an unpaid invoice. This is
+an administrative invoice ledger only: it does not send offers, issue M-Pesa
+STK prompts, automatically collect recurring payments, send payment or weekly
+feedback reminders, or enforce subscription entitlements. Verify a receipt
+against the provider or bank record before marking an invoice paid. Configure
+and test a platform
+payment-provider integration separately before claiming automatic collection.
+
+Merchants can review standard plan prices, included features, their accepted
+offer terms, trial end date, post-trial monthly amount, invoices, and submit
+weekly pilot feedback at
+`/merchant/billing`. The standard options are Starter at KES 2,500/month,
+Growth at KES 5,500/month, and Multi-location at KES 12,000/month for up to
+three locations, with KES 2,000/month per additional location. An admin's
+accepted offer and issued invoices are authoritative if they differ from the
+standard price card.
+
 ## Checkout retry protection and operations metrics
 
 Before deploying checkout retry protection, apply
@@ -32,12 +70,15 @@ merchant pilot require separate operational setup and confirmation.
 
 ## Split M-Pesa payments
 
-Apply `DARAJA_CHECKOUT_MIGRATION.sql` and `CHECKOUT_IDEMPOTENCY_MIGRATION.sql`
-before `SPLIT_ORDER_PAYMENTS_MIGRATION.sql`. Split checkout is only offered when
-Safaricom Daraja is the configured online payment provider. Checkout creates a
-single order and a 15-minute share link; each contributor gets a separate
-idempotent payment record, and in-flight amounts reserve the remaining balance.
-The order is marked paid and released only after the sum of server-verified
+Apply `DARAJA_CHECKOUT_MIGRATION.sql`, `PAYHERO_DRINK_ORDERS_MIGRATION.sql`, and
+`CHECKOUT_IDEMPOTENCY_MIGRATION.sql`, then
+`SPLIT_ORDER_PAYMENTS_MIGRATION.sql`, followed by
+`PAYHERO_SPLIT_ORDER_PAYMENTS_MIGRATION.sql`. Split checkout is available when
+either Safaricom Daraja or PayHero is the configured online provider. Checkout
+creates a single order and a 15-minute share link; each contributor gets a
+separate idempotent payment record, and in-flight amounts reserve the remaining
+balance. Both provider callbacks verify each contribution before settlement.
+The order is marked paid and released only after the sum of verified
 contributions exactly matches its total.
 
 Customers can view the shared balance and contributors at `/split-pay/<token>`.
@@ -45,8 +86,8 @@ Authorized admin users can review the last 30 days of adoption and contributor
 names with masked phone numbers under **Finance → Split Payment Usage**. The
 expiry is enforced when reserving each payment and when the share page is
 accessed; there is no scheduled expiry worker. Partial-payment refunds are
-flagged for manual support and are not automated. Test Daraja sandbox callbacks
-and fulfillment in staging before enabling this for customers.
+flagged for manual support and are not automated. Test both Daraja and PayHero
+sandbox callbacks and fulfillment in staging before enabling this for customers.
 
 ## Merchant staff roles and PINs
 
@@ -64,6 +105,19 @@ managers can use merchant operational actions.
 The PIN is required by the server for employee mutations and is locked for 15
 minutes after five failed attempts. It is an additional terminal check, not a
 replacement for verified account sign-in.
+
+## Admin review of rider–merchant connections
+
+After applying `MERCHANT_RIDER_CONNECTIONS_MIGRATION.sql`, apply
+`MERCHANT_RIDER_ADMIN_REVIEW_MIGRATION.sql`. A merchant invite is first
+accepted by the rider in Rider Terminal, then appears in **Delivery operations
+→ Rider fleet** for an admin with rider-management permission to approve or
+reject. The merchant and rider must still be approved/verified at review time.
+Only admin-approved connections receive dispatch priority; existing accepted
+connections remain active. Rejections require a reason and are visible to both
+the merchant and rider. This is connection approval only, not a substitute for
+order-level dispatch, availability, location, capacity, payment, or fulfillment
+checks.
 
 ## Merchant expense ledger
 

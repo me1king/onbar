@@ -26,6 +26,7 @@ interface SplitPaymentReport {
         orderId: number;
         customerName: string;
         orderStatus: string;
+        provider: string;
         orderTotalKsh: number;
         sessionStatus: string;
         createdAt: string;
@@ -210,7 +211,7 @@ export default function AdminReportsPage() {
                                     <details key={order.orderId} className="rounded-2xl border border-slate-200">
                                         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4">
                                             <span><strong>Order #{order.orderId}</strong><span className="ml-2 text-sm text-slate-600">· {order.customerName}</span></span>
-                                            <span className="flex items-center gap-3 text-sm"><strong>{formatPrice(order.orderTotalKsh)}</strong><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{order.sessionStatus.replaceAll('_', ' ')}</span></span>
+                                            <span className="flex flex-wrap items-center gap-3 text-sm"><span className="text-xs font-semibold text-slate-500">{order.provider === 'PayHero' ? 'PayHero M-Pesa' : order.provider === 'Daraja' ? 'Safaricom M-Pesa' : order.provider}</span><strong>{formatPrice(order.orderTotalKsh)}</strong><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{order.sessionStatus.replaceAll('_', ' ')}</span></span>
                                         </summary>
                                         <div className="border-t border-slate-100 px-4 py-3">
                                             {order.contributors.length === 0

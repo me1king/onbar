@@ -13,6 +13,7 @@ type Contributor = {
 };
 type SplitSummary = {
   orderId: number;
+  provider: 'PayHero' | 'Daraja' | string;
   orderStatus: string;
   totalKsh: number;
   paidKsh: number;
@@ -103,7 +104,7 @@ export default function SplitPaymentPage() {
       });
       const result = await response.json() as { message?: string; error?: string };
       if (!response.ok && response.status !== 202) throw new Error(result.error || 'Could not start this payment.');
-      setNotice(result.message || 'Check your phone for the M-Pesa prompt.');
+      setNotice(result.message || `Check your phone for the ${summary.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt.`);
       if (response.ok || response.status === 202) {
         setPayerName('');
         setPhone('');
@@ -149,7 +150,7 @@ export default function SplitPaymentPage() {
         <header className="text-center">
           <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Online Bar · split bill</p>
           <h1 className="mt-2 text-3xl font-black">One order, shared payments</h1>
-          <p className="mt-2 text-sm text-slate-600">Pay a part of the order with your own M-Pesa prompt. The order is released only after the full balance is verified.</p>
+          <p className="mt-2 text-sm text-slate-600">Pay a part of the order with your own {summary?.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt. The order is released only after the full balance is verified.</p>
         </header>
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</p>}
@@ -169,6 +170,7 @@ export default function SplitPaymentPage() {
                 {summary.reservedKsh > 0 && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">{money(summary.reservedKsh)} is in a pending M-Pesa prompt and reserved against the balance. Do not send another payment while it is pending.</p>}
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
                   <span>{pendingContributions} pending contribution{pendingContributions === 1 ? '' : 's'}</span>
+                  <span>{summary.provider === 'PayHero' ? 'PayHero M-Pesa' : 'Safaricom M-Pesa'}</span>
                   <span>Payment window ends {new Date(summary.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                 </div>
               </section>
