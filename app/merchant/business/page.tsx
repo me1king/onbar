@@ -185,8 +185,14 @@ export default function MerchantBusinessPage() {
             <h1 className="mt-2 text-3xl font-black tracking-tight">{business?.business_name || 'Manage your locations'}</h1>
             <p className="mt-2 text-sm text-white/60">One verified owner account for multiple independently reviewed branches.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/merchant/dashboard" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Merchant Studio</Link>
+            <Link href="/merchant/learning" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Learning guides</Link>
+            {token && <Link href="/merchant/expenses" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Expense ledger</Link>}
+            {token && <Link href="/merchant/operations" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Shifts & crates</Link>}
+            {token && <Link href="/merchant/procurement" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Supplier orders</Link>}
+            {token && <Link href="/merchant/events" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Events & groups</Link>}
+            {token && <Link href="/merchant/tax" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Tax records</Link>}
             {token && <button onClick={signOut} className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Sign out</button>}
           </div>
         </header>

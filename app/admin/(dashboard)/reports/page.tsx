@@ -21,6 +21,26 @@ import { formatPrice, cn } from '@/lib/utils';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
+interface SplitPaymentReport {
+    sessions: {
+        orderId: number;
+        customerName: string;
+        orderStatus: string;
+        orderTotalKsh: number;
+        sessionStatus: string;
+        createdAt: string;
+        contributors: {
+            name: string;
+            phone: string;
+            amountKsh: number;
+            status: string;
+            receipt: string | null;
+            createdAt: string;
+        }[];
+    }[];
+    truncated: boolean;
+}
+
 export default function AdminReportsPage() {
     const [orders, setOrders] = useState<{ id: number; customer_name: string; total_price: number; status: string; payment_method: string; created_at: string }[]>([]);
     const [products, setProducts] = useState<{ id: number; name: string; category: string; price: number; stock: number }[]>([]);
@@ -28,6 +48,24 @@ export default function AdminReportsPage() {
     const [generating, setGenerating] = useState<string | null>(null);
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
+    const [splitPayments, setSplitPayments] = useState<SplitPaymentReport | null>(null);
+    const [splitPaymentsError, setSplitPaymentsError] = useState('');
+    const [splitPaymentsLoading, setSplitPaymentsLoading] = useState(true);
+
+    const fetchSplitPayments = async () => {
+        setSplitPaymentsLoading(true);
+        setSplitPaymentsError('');
+        try {
+            const response = await fetch('/api/admin/split-payments', { cache: 'no-store' });
+            const result = await response.json() as SplitPaymentReport & { error?: string };
+            if (!response.ok) throw new Error(result.error || 'Split payment usage could not be loaded.');
+            setSplitPayments(result);
+        } catch (error) {
+            setSplitPaymentsError(error instanceof Error ? error.message : 'Split payment usage could not be loaded.');
+        } finally {
+            setSplitPaymentsLoading(false);
+        }
+    };
 
     const fetchData = async () => {
         if (!supabase) return;
@@ -48,6 +86,7 @@ export default function AdminReportsPage() {
 
     useEffect(() => {
         fetchData();
+        void fetchSplitPayments();
     }, []);
 
     const generatePDF = (type: 'Daily' | 'Weekly' | 'Monthly' | 'Profit' | 'Inventory' | 'Custom') => {
@@ -142,6 +181,55 @@ export default function AdminReportsPage() {
                     <RefreshCcw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} /> Sync Cellar
                 </Button>
             </header>
+
+            <Card className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                    <div>
+                        <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Payment adoption · last 30 days</p>
+                        <h2 className="mt-2 text-2xl font-black text-slate-950">Split payment usage</h2>
+                        <p className="mt-1 text-sm text-slate-500">See which orders used shared M-Pesa payments and who contributed. Phone numbers are masked.</p>
+                    </div>
+                    <Button onClick={() => void fetchSplitPayments()} variant="outline" className="rounded-xl">
+                        <RefreshCcw className={cn("mr-2 h-4 w-4", splitPaymentsLoading && "animate-spin")} /> Refresh
+                    </Button>
+                </div>
+                {splitPaymentsError && <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{splitPaymentsError}</p>}
+                {splitPaymentsLoading && <p className="mt-5 text-sm text-slate-500">Loading split payment activity…</p>}
+                {!splitPaymentsLoading && splitPayments && (
+                    <>
+                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Shared orders</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.length}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.reduce((sum, item) => sum + item.contributors.length, 0)}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Paid contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.reduce((sum, item) => sum + item.contributors.filter(payer => payer.status === 'paid').length, 0)}</p></div>
+                        </div>
+                        {splitPayments.truncated && <p className="mt-4 text-xs font-semibold text-amber-700">Showing a limited recent sample (up to 200 shared orders and 2,000 contributions).</p>}
+                        {splitPayments.sessions.length === 0
+                            ? <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No split payment activity in the last 30 days.</p>
+                            : <div className="mt-5 space-y-3">
+                                {splitPayments.sessions.map(order => (
+                                    <details key={order.orderId} className="rounded-2xl border border-slate-200">
+                                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4">
+                                            <span><strong>Order #{order.orderId}</strong><span className="ml-2 text-sm text-slate-600">· {order.customerName}</span></span>
+                                            <span className="flex items-center gap-3 text-sm"><strong>{formatPrice(order.orderTotalKsh)}</strong><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{order.sessionStatus.replaceAll('_', ' ')}</span></span>
+                                        </summary>
+                                        <div className="border-t border-slate-100 px-4 py-3">
+                                            {order.contributors.length === 0
+                                                ? <p className="text-sm text-slate-500">No contributions started.</p>
+                                                : <div className="divide-y divide-slate-100">
+                                                    {order.contributors.map((payer, index) => (
+                                                        <div key={`${payer.name}-${payer.createdAt}-${index}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                                                            <span><strong>{payer.name}</strong><span className="ml-2 text-slate-500">{payer.phone}</span>{payer.receipt && <span className="ml-2 text-xs text-slate-500">Receipt {payer.receipt}</span>}</span>
+                                                            <span className="flex items-center gap-3"><strong>{formatPrice(payer.amountKsh)}</strong><span className="text-xs capitalize text-slate-500">{payer.status}</span></span>
+                                                        </div>
+                                                    ))}
+                                                </div>}
+                                        </div>
+                                    </details>
+                                ))}
+                            </div>}
+                    </>
+                )}
+            </Card>
 
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                 {[

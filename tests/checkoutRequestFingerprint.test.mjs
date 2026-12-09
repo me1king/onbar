@@ -67,6 +67,13 @@ test('checkout fingerprints change when the requested payment changes', () => {
   );
 });
 
+test('checkout fingerprints change when split payment is selected', () => {
+  assert.notEqual(
+    createCheckoutRequestFingerprint(checkout, 'test-secret'),
+    createCheckoutRequestFingerprint({ ...checkout, splitPayment: true }, 'test-secret')
+  );
+});
+
 test('checkout fingerprints are keyed by a secret', () => {
   assert.notEqual(
     createCheckoutRequestFingerprint(checkout, 'first-secret'),

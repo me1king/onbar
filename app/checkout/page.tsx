@@ -120,6 +120,7 @@ function CheckoutContent() {
   const [checkoutDraftOwnerId, setCheckoutDraftOwnerId] = useState<string | null>(null);
   const [profileSaveNotice, setProfileSaveNotice] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"M-Pesa" | "COD">("M-Pesa");
+  const [splitPayment, setSplitPayment] = useState(false);
   const [freeDeliveryAreas, setFreeDeliveryAreas] = useState<DeliveryArea[]>([]);
   const [selectedDeliveryZoneId, setSelectedDeliveryZoneId] = useState('');
   const [freeDeliveryOver, setFreeDeliveryOver] = useState(3000);
@@ -848,7 +849,10 @@ function CheckoutContent() {
               alcoholAgeConfirmed,
               giftMessage: giftMessage.trim() || null,
               giftRecipient: giftRecipient.trim() || null,
-              giftOccasion: giftOccasion.trim() || null
+              giftOccasion: giftOccasion.trim() || null,
+              ...(splitPayment && paymentMethod === 'M-Pesa' && onlinePaymentProvider === 'daraja'
+                ? { splitPayment: true }
+                : {})
           })
       }), 16000, 'The order service did not respond within 15 seconds. Your order may still be processing; check Orders before retrying to avoid a duplicate.');
       const orderResult = await orderResponse.json() as {
@@ -868,6 +872,7 @@ function CheckoutContent() {
           provider?: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
           paymentStarted?: boolean;
           replayed?: boolean;
+          splitPaymentUrl?: string;
       };
       if (!orderResponse.ok || !orderResult.orderId || typeof orderResult.total !== 'number') {
           if (orderResult.code === 'STOCK_UNAVAILABLE' && orderResult.stockIssue) {
@@ -880,6 +885,13 @@ function CheckoutContent() {
       const authoritativeTotal = orderResult.total;
       const newsletterStatus = emailMarketingConsent ? 'joined' : null;
       setPlacedOrderId(orderId);
+
+      if (orderResult.splitPaymentUrl) {
+        clearCart();
+        clearGiftDraft();
+        window.location.href = orderResult.splitPaymentUrl;
+        return;
+      }
 
       if (orderResult.replayed) {
         clearGiftDraft();
@@ -1544,6 +1556,20 @@ function CheckoutContent() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">Cash, M-Pesa prompt, or secure scan at handover</p>
                   </button>
             </div>
+            {paymentMethod === 'M-Pesa' && onlinePaymentProvider === 'daraja' && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                <input
+                  type="checkbox"
+                  checked={splitPayment}
+                  onChange={event => setSplitPayment(event.target.checked)}
+                  className="mt-1 h-4 w-4 accent-emerald-700"
+                />
+                <span>
+                  <span className="block text-sm font-black text-emerald-950">Let friends split this bill</span>
+                  <span className="mt-1 block text-xs leading-5 text-emerald-900">Create one order with a shareable M-Pesa link. The order stays pending until every contribution is verified.</span>
+                </span>
+              </label>
+            )}
           </section>
 
           {checkoutStatus.type === 'success' && (

@@ -30,6 +30,24 @@ callbacks and notification logs using sandbox orders. Release to a small pilot
 before widening access. Production monitoring, a tested database restore, and a
 merchant pilot require separate operational setup and confirmation.
 
+## Split M-Pesa payments
+
+Apply `DARAJA_CHECKOUT_MIGRATION.sql` and `CHECKOUT_IDEMPOTENCY_MIGRATION.sql`
+before `SPLIT_ORDER_PAYMENTS_MIGRATION.sql`. Split checkout is only offered when
+Safaricom Daraja is the configured online payment provider. Checkout creates a
+single order and a 15-minute share link; each contributor gets a separate
+idempotent payment record, and in-flight amounts reserve the remaining balance.
+The order is marked paid and released only after the sum of server-verified
+contributions exactly matches its total.
+
+Customers can view the shared balance and contributors at `/split-pay/<token>`.
+Authorized admin users can review the last 30 days of adoption and contributor
+names with masked phone numbers under **Finance → Split Payment Usage**. The
+expiry is enforced when reserving each payment and when the share page is
+accessed; there is no scheduled expiry worker. Partial-payment refunds are
+flagged for manual support and are not automated. Test Daraja sandbox callbacks
+and fulfillment in staging before enabling this for customers.
+
 ## Merchant staff roles and PINs
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
@@ -46,6 +64,49 @@ managers can use merchant operational actions.
 The PIN is required by the server for employee mutations and is locked for 15
 minutes after five failed attempts. It is an additional terminal check, not a
 replacement for verified account sign-in.
+
+## Merchant expense ledger
+
+Apply `MERCHANT_EXPENSE_LEDGER_MIGRATION.sql` to enable the owner-only expense
+ledger at `/merchant/expenses`. It stores merchant-entered operating expenses
+and exports them as CSV for accounting workflows. The export is not a tax
+submission or eTIMS-certified report; KRA/eTIMS integration requires a verified
+provider connection and merchant tax configuration.
+
+Apply `MERCHANT_OPERATIONS_TOOLKIT_MIGRATION.sql` for owner-only staff shift
+scheduling and returnable crate/bottle/keg movement records at
+`/merchant/operations`. Shift overlaps for the same staff email are rejected.
+Container balances are a manual ledger and should be reconciled with supplier
+statements; the app does not settle deposits or charge customers.
+
+## Supplier procurement
+
+After `MERCHANT_OPERATIONS_MIGRATION.sql`, apply
+`MERCHANT_SUPPLIER_PROCUREMENT_MIGRATION.sql`. Owners can create location-bound
+purchase requests, compare itemized supplier quotes, award one, record supplier
+acceptance and delivery, and retain invoice references from
+`/merchant/procurement`. Supplier invitations are private bearer links; the
+merchant must deliver them directly to the intended supplier. The app does not
+send supplier email or store invoice files.
+
+## Merchant events and consented customer groups
+
+Apply the core/operations schema, `CRM_CONSENT_MESSAGING_MIGRATION.sql`, and
+then `MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql`. In `/merchant/events`, owners
+can create event drafts and groups based on completed order count, spend, and
+recency for a single location. Audience counts and in-app event notifications
+require both marketing consent and in-app marketing consent, and customers are
+eligible only if they have completed an order at that location. The feature
+does not send SMS, email, or WhatsApp messages and does not expose customer
+contact details to merchants.
+
+## KRA/eTIMS readiness
+
+`/merchant/tax` shows recorded sales and expenses and can export an internal
+bookkeeping CSV. The export is explicitly not tax-ready, eTIMS-certified, or a
+tax submission. Live eTIMS submission remains disabled until an authorized
+provider, verified API specification, merchant tax identifiers, and credentials
+are configured and tested.
 
 ## Growth calendar and publishing queue
 

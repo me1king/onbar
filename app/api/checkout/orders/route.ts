@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, createHmac, randomBytes } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { after, NextResponse } from 'next/server';
 import { alertAllocatedMerchants } from '@/lib/merchantOrderAlerts.server';
@@ -37,6 +37,7 @@ type CheckoutBody = {
   customerPhone: string;
   customerEmail: string | null;
   paymentMethod: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
+  splitPayment?: boolean;
   sessionId: string;
   deliveryZoneId: string | null;
   coordinates: { lat: number; lng: number } | null;
@@ -172,7 +173,8 @@ function readBody(value: unknown): CheckoutBody | null {
     alcoholAgeConfirmed,
     giftMessage,
     giftRecipient,
-    giftOccasion
+    giftOccasion,
+    splitPayment
   } = value;
 
   if (!Array.isArray(items) || items.length < 1 || items.length > 50) return null;
@@ -206,6 +208,7 @@ function readBody(value: unknown): CheckoutBody | null {
     || (customerEmail !== null && typeof customerEmail !== 'string')
     || (typeof customerEmail === 'string' && customerEmail.length > 254)
     || (paymentMethod !== 'Paystack' && paymentMethod !== 'PayHero' && paymentMethod !== 'Daraja' && paymentMethod !== 'COD')
+    || (splitPayment !== undefined && typeof splitPayment !== 'boolean')
     || typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 160
     || (deliveryZoneId !== null && typeof deliveryZoneId !== 'string')
     || typeof usePoints !== 'boolean'
@@ -254,6 +257,7 @@ function readBody(value: unknown): CheckoutBody | null {
     customerPhone: customerPhone.trim(),
     customerEmail: typeof customerEmail === 'string' ? customerEmail.trim() || null : null,
     paymentMethod,
+    ...(splitPayment === true ? { splitPayment: true } : {}),
     sessionId: sessionId.trim(),
     deliveryZoneId: typeof deliveryZoneId === 'string' && deliveryZoneId.trim() ? deliveryZoneId.trim() : null,
     coordinates: coordinate,
@@ -323,6 +327,11 @@ export async function POST(request: Request) {
 
     const { database } = configuration;
     const requestFingerprint = createCheckoutRequestFingerprint({ ...body, userId }, configuration.idempotencySecret);
+    const splitShareToken = body.splitPayment
+      ? createHmac('sha256', configuration.idempotencySecret)
+        .update(`split-share:${idempotencyKey}`)
+        .digest('hex')
+      : null;
     const getIdempotentOrderResponse = async () => {
       const { data: existingOrder, error: existingOrderError } = await database
         .from('orders')
@@ -352,6 +361,7 @@ export async function POST(request: Request) {
         total: Number(existingOrder.total_price),
         currency: 'KES',
         provider: existingOrder.payment_method,
+        ...(splitShareToken ? { splitPaymentUrl: `/split-pay/${splitShareToken}` } : {}),
         paymentStarted: false,
         replayed: true,
         orderStatus: existingOrder.status
@@ -421,6 +431,23 @@ export async function POST(request: Request) {
         error: 'The online payment provider changed. Refresh checkout and try again.',
         code: 'PAYMENT_PROVIDER_CHANGED'
       }, { status: 409 });
+    }
+    if (body.splitPayment) {
+      if (body.paymentMethod !== 'Daraja' || activeProvider !== 'Daraja') {
+        return NextResponse.json({
+          error: 'Split payments are currently available only through Safaricom M-Pesa.'
+        }, { status: 409 });
+      }
+      const { error: splitMigrationError } = await database
+        .from('split_payment_sessions')
+        .select('id')
+        .limit(0);
+      if (splitMigrationError) {
+        console.error('[CheckoutOrder] Split payment migration is missing:', splitMigrationError);
+        return NextResponse.json({
+          error: 'Split payments are not installed yet. Apply supabase/SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+        }, { status: 503 });
+      }
     }
     if (body.paymentMethod === 'PayHero') {
       try {
@@ -753,7 +780,9 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
 
-    const reference = body.paymentMethod !== 'COD' ? `OB-${crypto.randomUUID()}` : null;
+    const reference = body.splitPayment
+      ? `SPLIT-${crypto.randomUUID()}`
+      : body.paymentMethod !== 'COD' ? `OB-${crypto.randomUUID()}` : null;
     const noteParts = [
       `Delivery zone: ${deliveryLabel}`,
       qualifiesForFreeDelivery ? `Free delivery over KSh ${deliveryPricing.free_delivery_over}` : null,
@@ -820,6 +849,23 @@ export async function POST(request: Request) {
       console.error('[CheckoutOrder] Could not create order:', orderError);
       return NextResponse.json({ error: 'The order could not be saved. Please try again.' }, { status: 503 });
     }
+    if (body.splitPayment && splitShareToken) {
+      const shareTokenHash = createHash('sha256').update(splitShareToken).digest('hex');
+      const { error: splitSessionError } = await database.rpc('create_split_payment_session', {
+        p_order_id: order.id,
+        p_share_token_hash: shareTokenHash
+      });
+      if (splitSessionError) {
+        console.error('[CheckoutOrder] Could not create split payment session:', splitSessionError);
+        const { error: cleanupError } = await database.from('orders').delete().eq('id', order.id);
+        if (cleanupError) console.error('[CheckoutOrder] Could not remove order after split-session creation failed:', cleanupError);
+        return NextResponse.json({
+          error: /create_split_payment_session|schema cache|does not exist/i.test(splitSessionError.message)
+            ? 'Split payments are not installed yet. Apply supabase/SPLIT_ORDER_PAYMENTS_MIGRATION.sql.'
+            : 'A shared payment link could not be created. The order was not submitted.'
+        }, { status: 503 });
+      }
+    }
     const payHeroCallbackSecret = body.paymentMethod === 'PayHero'
       ? randomBytes(32).toString('hex')
       : null;
@@ -842,7 +888,7 @@ export async function POST(request: Request) {
         }, { status: 503 });
       }
     }
-    if (body.paymentMethod === 'Daraja' && reference && darajaCallbackToken) {
+    if (body.paymentMethod === 'Daraja' && !body.splitPayment && reference && darajaCallbackToken) {
       const { error: attemptError } = await database.from('daraja_order_payment_attempts').insert({
         order_id: order.id,
         external_reference: reference,
@@ -1122,6 +1168,7 @@ export async function POST(request: Request) {
       total,
       currency: 'KES',
       provider: body.paymentMethod,
+      ...(splitShareToken ? { splitPaymentUrl: `/split-pay/${splitShareToken}` } : {}),
       paymentStarted,
     }, {
       status: ['PayHero', 'Daraja'].includes(body.paymentMethod) && !paymentStarted ? 202 : 201,

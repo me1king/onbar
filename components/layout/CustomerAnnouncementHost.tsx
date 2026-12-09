@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import Link from 'next/link';
 
 interface CustomerAnnouncement {
   id: string;
@@ -10,6 +11,11 @@ interface CustomerAnnouncement {
 }
 
 const DISMISSED_ANNOUNCEMENT_KEY = 'onlinebar_dismissed_announcement';
+const RELEASE_ANNOUNCEMENT: CustomerAnnouncement = {
+  id: 'onlinebar-updates-2026-12',
+  title: "What's new at Online Bar",
+  message: 'Supplier orders, merchant events, customer groups, expense and stock tools, plus shared M-Pesa bills are rolling out. See the latest features and setup notes.'
+};
 
 export default function CustomerAnnouncementHost() {
   const [announcement, setAnnouncement] = useState<CustomerAnnouncement | null>(null);
@@ -22,6 +28,15 @@ export default function CustomerAnnouncementHost() {
     let lastAttemptAt = 0;
     let retryTimer: number | undefined;
     let requestController: AbortController | undefined;
+    const showReleaseAnnouncement = () => {
+      let dismissedId: string | null = null;
+      try {
+        dismissedId = sessionStorage.getItem(DISMISSED_ANNOUNCEMENT_KEY);
+      } catch (storageError) {
+        console.warn('[CustomerAnnouncement] Session storage is unavailable; announcement dismissal will not persist.', storageError);
+      }
+      setAnnouncement(dismissedId === RELEASE_ANNOUNCEMENT.id ? null : RELEASE_ANNOUNCEMENT);
+    };
 
     const loadAnnouncement = async () => {
       if (!active || inFlight) return;
@@ -43,13 +58,13 @@ export default function CustomerAnnouncementHost() {
         if (!active) return;
 
         if (result.degraded) {
-          setAnnouncement(null);
+          showReleaseAnnouncement();
           failures = 0;
           didLogFailure = false;
           return;
         }
 
-        const latest = result.announcements?.[0] || null;
+        const latest = result.announcements?.[0] || RELEASE_ANNOUNCEMENT;
         let dismissedId: string | null = null;
         try {
           dismissedId = sessionStorage.getItem(DISMISSED_ANNOUNCEMENT_KEY);
@@ -60,6 +75,7 @@ export default function CustomerAnnouncementHost() {
         failures = 0;
         didLogFailure = false;
       } catch (error) {
+        if (active) showReleaseAnnouncement();
         if (active && !(error instanceof DOMException && error.name === 'AbortError')) {
           failures += 1;
           if (!didLogFailure) {
@@ -111,6 +127,9 @@ export default function CustomerAnnouncementHost() {
         <div className="min-w-0 flex-1 text-center sm:text-left">
           <p className="text-[10px] font-black uppercase tracking-[0.16em]">{announcement.title}</p>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium leading-relaxed">{announcement.message}</p>
+          <Link href="/updates" className="mt-2 inline-flex items-center text-xs font-black uppercase tracking-wide text-amber-900 underline decoration-amber-500 underline-offset-2 hover:text-amber-700">
+            Explore updates
+          </Link>
         </div>
         <button
           type="button"
