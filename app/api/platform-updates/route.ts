@@ -112,7 +112,7 @@ export async function GET(request: Request) {
       .eq('is_active', true)
       .lte('starts_at', now)
       .or(`ends_at.is.null,ends_at.gt.${now}`)
-      .in('target_audience', visibleUpdateAudiences(context.audience))
+      .in('target_audience', visibleUpdateAudiences(audience))
       .limit(100);
   }
   const updates: Array<{
