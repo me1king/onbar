@@ -103,6 +103,9 @@ export async function GET(request: Request) {
     .select('id,title,message,target_audience,content_type,action_url,is_active,starts_at,ends_at,created_by,created_at,updated_by,updated_at')
     .order('created_at', { ascending: false });
   if (!context.isAdmin) {
+    if (context.audience === null) {
+      return NextResponse.json({ error: 'Update audience could not be verified.' }, { status: 500 });
+    }
     const now = new Date().toISOString();
     query = query
       .eq('is_active', true)

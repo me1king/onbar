@@ -76,8 +76,20 @@ export async function GET() {
   }
   const orderById = new Map((ordersResult.data || []).map(order => [Number(order.id), order]));
   const paymentsBySession = new Map<string, NonNullable<typeof paymentsResult.data>>();
-  const refundsByPayment = new Map<string, NonNullable<typeof refundsResult.data>>();
-  for (const refund of refundsResult.data || []) {
+  type RefundRow = {
+    id: string;
+    payment_id: number;
+    amount_ksh: number;
+    reason: string;
+    status: 'requested' | 'issued' | 'declined';
+    provider_reference: string | null;
+    requested_by: string;
+    resolved_by: string | null;
+    created_at: string;
+  };
+  const refundRows: RefundRow[] = refundsResult.data || [];
+  const refundsByPayment = new Map<string, RefundRow[]>();
+  for (const refund of refundRows) {
     const refunds = refundsByPayment.get(String(refund.payment_id)) || [];
     refunds.push(refund);
     refundsByPayment.set(String(refund.payment_id), refunds);

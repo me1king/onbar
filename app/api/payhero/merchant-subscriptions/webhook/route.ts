@@ -13,13 +13,6 @@ function isCallbackSecretValid(suppliedSecret: string, storedHash: string) {
   return timingSafeEqual(Buffer.from(suppliedHash, 'hex'), Buffer.from(storedHash, 'hex'));
 }
 
-function markForReview(database: ReturnType<typeof createClient>, externalReference: string) {
-  return database.from('merchant_subscription_payment_attempts')
-    .update({ status: 'review', updated_at: new Date().toISOString() })
-    .eq('external_reference', externalReference)
-    .neq('status', 'paid');
-}
-
 export async function POST(request: Request) {
   const callbackSecret = new URL(request.url).searchParams.get('key') || '';
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -61,6 +54,12 @@ export async function POST(request: Request) {
   const database = createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
+  const markForReview = (externalReference: string) => database
+    .from('merchant_subscription_payment_attempts')
+    .update({ status: 'review', updated_at: new Date().toISOString() })
+    .eq('external_reference', externalReference)
+    .neq('status', 'paid');
+
   try {
     const { data: attempt, error: attemptError } = await database
       .from('merchant_subscription_payment_attempts')
@@ -147,6 +146,7 @@ export async function POST(request: Request) {
         externalReference: transaction.external_reference,
         expectedExternalReference: attempt.external_reference,
         amount: transaction.amount,
+        expectedAmountKsh,
         currency: transaction.currency
       }
     });
