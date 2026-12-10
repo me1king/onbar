@@ -188,6 +188,7 @@ export default function MerchantBusinessPage() {
           <div className="flex flex-wrap gap-2">
             <Link href="/merchant/dashboard" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Merchant Studio</Link>
             <Link href="/merchant/learning" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Learning guides</Link>
+            {token && <Link href="/merchant/insights" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Daily closeout</Link>}
             {token && <Link href="/merchant/expenses" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Expense ledger</Link>}
             {token && <Link href="/merchant/operations" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Shifts & crates</Link>}
             {token && <Link href="/merchant/procurement" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Supplier orders</Link>}

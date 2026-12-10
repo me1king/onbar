@@ -146,6 +146,7 @@ export default function MerchantExpensesPage() {
           </div>
           <nav className="flex flex-wrap gap-2">
             <Link href="/merchant/business" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Business locations</Link>
+            <Link href="/merchant/insights" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Daily closeout</Link>
             <Link href="/merchant/operations" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Shifts & crates</Link>
             <Link href="/merchant/learning" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Learning guides</Link>
           </nav>

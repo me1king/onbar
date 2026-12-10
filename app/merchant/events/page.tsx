@@ -24,6 +24,35 @@ type MerchantEvent = {
   recipient_count: number;
   audience_group_id: string | null;
 };
+type MerchantOffer = {
+  id: string;
+  title: string;
+  message: string;
+  offer_code: string | null;
+  terms: string | null;
+  expires_at: string;
+  status: string;
+  published_at: string | null;
+  recipient_count: number;
+  audience_group_id: string | null;
+};
+type PlanAccess = {
+  planId: string;
+  planName: string;
+  marketingToolsEnabled: boolean;
+  accessActive: boolean;
+};
+type CustomerBehavior = {
+  windowDays: number;
+  eligibleCustomers: number;
+  completedOrders: number;
+  repeatCustomers: number | null;
+  repeatCustomerRatePercent: number | null;
+  averageOrdersPerCustomer: number | null;
+  averageSpendPerCustomerKsh: number | null;
+  busiestOrderHour: string | null;
+  suppressedForPrivacy: boolean;
+};
 
 const localInputTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const money = (amount: number) => new Intl.NumberFormat('en-KE', {
@@ -38,13 +67,24 @@ export default function MerchantEventsPage() {
   const [applicationId, setApplicationId] = useState('');
   const [groups, setGroups] = useState<CustomerGroup[]>([]);
   const [events, setEvents] = useState<MerchantEvent[]>([]);
+  const [offers, setOffers] = useState<MerchantOffer[]>([]);
   const [optedInCustomerCount, setOptedInCustomerCount] = useState(0);
+  const [planAccess, setPlanAccess] = useState<PlanAccess | null>(null);
+  const [customerBehavior, setCustomerBehavior] = useState<CustomerBehavior | null>(null);
   const [groupForm, setGroupForm] = useState({ name: '', spendMinKsh: '0', ordersMin: '1', lastOrderDays: '' });
   const [eventForm, setEventForm] = useState({
     title: '',
     description: '',
     venueName: '',
     startsAt: localInputTime(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+    audienceGroupId: ''
+  });
+  const [offerForm, setOfferForm] = useState({
+    title: '',
+    message: '',
+    offerCode: '',
+    terms: '',
+    expiresAt: localInputTime(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
     audienceGroupId: ''
   });
   const [loading, setLoading] = useState(true);
@@ -64,7 +104,10 @@ export default function MerchantEventsPage() {
       selectedLocation?: Location;
       groups?: CustomerGroup[];
       events?: MerchantEvent[];
+      offers?: MerchantOffer[];
       optedInCustomerCount?: number;
+      planAccess?: PlanAccess;
+      customerBehavior?: CustomerBehavior;
       error?: string;
     };
     if (!response.ok) throw new Error(result.error || 'Could not load merchant events.');
@@ -74,7 +117,10 @@ export default function MerchantEventsPage() {
     setApplicationId(chosen);
     setGroups(result.groups || []);
     setEvents(result.events || []);
+    setOffers(result.offers || []);
     setOptedInCustomerCount(result.optedInCustomerCount || 0);
+    setPlanAccess(result.planAccess || null);
+    setCustomerBehavior(result.customerBehavior || null);
   }, [applicationId]);
 
   useEffect(() => {
@@ -111,8 +157,8 @@ export default function MerchantEventsPage() {
       const result = await response.json() as { recipientCount?: number; error?: string };
       if (!response.ok) throw new Error(result.error || 'Could not save this event action.');
       await load(token, applicationId);
-      setNotice(payload.action === 'publish-event'
-        ? `Event published to ${result.recipientCount || 0} consented customer${result.recipientCount === 1 ? '' : 's'} in this merchant audience.`
+      setNotice(payload.action === 'publish-event' || payload.action === 'publish-offer'
+        ? `${payload.action === 'publish-offer' ? 'Offer' : 'Event'} published to ${result.recipientCount || 0} consented customer${result.recipientCount === 1 ? '' : 's'} in this merchant audience.`
         : successMessage);
       return true;
     } catch (cause) {
@@ -156,6 +202,26 @@ export default function MerchantEventsPage() {
       });
   }
 
+  function submitOffer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void post({
+      action: 'create-offer',
+      ...offerForm,
+      expiresAt: new Date(offerForm.expiresAt).toISOString(),
+      audienceGroupId: offerForm.audienceGroupId || null
+    }, 'Offer draft created. Review the audience and details before publishing.')
+      .then(saved => {
+        if (saved) setOfferForm(current => ({
+          ...current,
+          title: '',
+          message: '',
+          offerCode: '',
+          terms: '',
+          audienceGroupId: ''
+        }));
+      });
+  }
+
   const groupName = (id: string | null) => groups.find(group => group.id === id)?.name || 'All opted-in customers';
 
   return (
@@ -165,7 +231,7 @@ export default function MerchantEventsPage() {
           <div>
             <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Merchant events & customer groups</p>
             <h1 className="mt-2 text-3xl font-black">Promote local events</h1>
-            <p className="mt-2 max-w-3xl text-sm text-slate-600">Create bar events and reach customers only through in-app notifications when they have granted marketing consent and completed an order at this location. This does not send SMS, email, or WhatsApp messages.</p>
+            <p className="mt-2 max-w-3xl text-sm text-slate-600">Create event and offer messages for opted-in customers who have completed an order at this location. Delivery is in-app only; this does not buy external ad placement or send SMS, email, or WhatsApp messages.</p>
           </div>
           <nav className="flex flex-wrap gap-2">
             <Link href="/merchant/business" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Business locations</Link>
@@ -188,6 +254,16 @@ export default function MerchantEventsPage() {
                   </select>
                 </label>
 
+                {!planAccess?.marketingToolsEnabled || !planAccess.accessActive ? (
+                  <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
+                    <h2 className="text-xl font-black text-amber-950">Customer groups and promotions are a Growth feature</h2>
+                    <p className="mt-2 max-w-3xl text-sm leading-6 text-amber-950/85">
+                      This shop is currently on {planAccess?.planName || 'Starter'} without an active Growth or Multi-location trial or paid subscription. Review the plan benefits and your written offer in billing to unlock aggregate customer insights, purchase-history groups, and in-app event/offer promotions.
+                    </p>
+                    <Link href="/merchant/billing" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-4 text-sm font-black text-white">View plans & billing</Link>
+                  </section>
+                ) : (
+                <>
                 <section className="grid gap-4 md:grid-cols-[1fr_auto]">
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
                     <p className="text-sm font-bold text-emerald-900">Consent-eligible customers at this location</p>
@@ -198,6 +274,36 @@ export default function MerchantEventsPage() {
                     Group rules use completed order count, spend, and recency.
                   </div>
                 </section>
+
+                {customerBehavior && (
+                  <section className="space-y-3">
+                    <div>
+                      <h2 className="text-xl font-black">Customer behavior · last {customerBehavior.windowDays} days</h2>
+                      <p className="mt-1 text-xs text-slate-500">Aggregate behavior from opted-in customers with paid or delivered orders at this location. Individual identities and contact details are never shown.</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <article className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <p className="text-2xl font-black">{customerBehavior.eligibleCustomers}</p>
+                        <p className="mt-1 text-xs font-bold uppercase text-slate-500">Consented customers</p>
+                      </article>
+                      <article className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <p className="text-2xl font-black">{customerBehavior.completedOrders}</p>
+                        <p className="mt-1 text-xs font-bold uppercase text-slate-500">Completed orders</p>
+                      </article>
+                      <article className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <p className="text-2xl font-black">{customerBehavior.repeatCustomerRatePercent === null ? '—' : `${customerBehavior.repeatCustomerRatePercent}%`}</p>
+                        <p className="mt-1 text-xs font-bold uppercase text-slate-500">Repeat customer rate</p>
+                      </article>
+                      <article className="rounded-2xl border border-slate-200 bg-white p-4">
+                        <p className="text-2xl font-black">{customerBehavior.busiestOrderHour || '—'}</p>
+                        <p className="mt-1 text-xs font-bold uppercase text-slate-500">Busiest order hour</p>
+                      </article>
+                    </div>
+                    {customerBehavior.suppressedForPrivacy
+                      ? <p className="rounded-lg bg-slate-100 p-3 text-xs leading-5 text-slate-600">Repeat rate and average-spend details are hidden until at least five opted-in customers appear in this reporting window.</p>
+                      : <p className="text-xs text-slate-500">Average {customerBehavior.averageOrdersPerCustomer ?? '—'} orders per opted-in customer · average customer spend {customerBehavior.averageSpendPerCustomerKsh == null ? '—' : money(customerBehavior.averageSpendPerCustomerKsh)}.</p>}
+                  </section>
+                )}
 
                 <section className="grid gap-6 lg:grid-cols-2">
                   <form onSubmit={submitGroup} className="grid content-start gap-4 rounded-2xl border border-slate-200 bg-white p-6">
@@ -275,6 +381,78 @@ export default function MerchantEventsPage() {
                   </form>
                 </section>
 
+                <section className="grid gap-6 lg:grid-cols-2">
+                  <form onSubmit={submitOffer} className="grid content-start gap-4 rounded-2xl border border-emerald-200 bg-white p-6">
+                    <div><h2 className="text-xl font-black">Create a curated offer</h2><p className="mt-1 text-sm text-slate-600">Write an offer, choose a consented customer group, then send it as an in-app notification.</p></div>
+                    <label className="grid gap-1 text-sm font-bold">Offer title
+                      <input required minLength={3} maxLength={120} value={offerForm.title}
+                        onChange={event => setOfferForm(current => ({ ...current, title: event.target.value }))}
+                        placeholder="10% off this weekend" className="h-11 rounded-lg border border-slate-300 px-3" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-bold">Offer message
+                      <textarea required minLength={10} maxLength={500} value={offerForm.message}
+                        onChange={event => setOfferForm(current => ({ ...current, message: event.target.value }))}
+                        placeholder="Tell customers what the offer includes and how to redeem it." className="min-h-24 rounded-lg border border-slate-300 p-3" />
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="grid gap-1 text-sm font-bold">Offer code (optional)
+                        <input maxLength={40} value={offerForm.offerCode}
+                          onChange={event => setOfferForm(current => ({ ...current, offerCode: event.target.value }))}
+                          className="h-11 rounded-lg border border-slate-300 px-3" />
+                      </label>
+                      <label className="grid gap-1 text-sm font-bold">Expires at
+                        <input required type="datetime-local" value={offerForm.expiresAt}
+                          onChange={event => setOfferForm(current => ({ ...current, expiresAt: event.target.value }))}
+                          className="h-11 rounded-lg border border-slate-300 px-3" />
+                      </label>
+                    </div>
+                    <label className="grid gap-1 text-sm font-bold">Terms (optional)
+                      <textarea maxLength={500} rows={2} value={offerForm.terms}
+                        onChange={event => setOfferForm(current => ({ ...current, terms: event.target.value }))}
+                        className="rounded-lg border border-slate-300 p-3" />
+                    </label>
+                    <label className="grid gap-1 text-sm font-bold">Send to
+                      <select value={offerForm.audienceGroupId}
+                        onChange={event => setOfferForm(current => ({ ...current, audienceGroupId: event.target.value }))}
+                        className="h-11 rounded-lg border border-slate-300 bg-white px-3">
+                        <option value="">All opted-in customers with completed orders</option>
+                        {groups.map(group => <option key={group.id} value={group.id}>{group.name} ({group.eligible_customers})</option>)}
+                      </select>
+                    </label>
+                    <button disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-3 font-black text-white disabled:opacity-50">
+                      {saving ? 'Saving…' : 'Save offer draft'}
+                    </button>
+                  </form>
+                  <section className="space-y-3">
+                    <h2 className="text-xl font-black">Offer messages</h2>
+                    {offers.length === 0 ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-600">No offer messages yet.</p>
+                      : offers.map(offer => (
+                        <article key={offer.id} className="rounded-2xl border border-slate-200 bg-white p-5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="font-black">{offer.title}</h3>
+                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{offer.status}</span>
+                          </div>
+                          <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{offer.message}</p>
+                          {offer.offer_code && <p className="mt-2 text-xs font-bold">Code: {offer.offer_code}</p>}
+                          {offer.terms && <p className="mt-1 text-xs text-slate-500">{offer.terms}</p>}
+                          <p className="mt-2 text-xs text-slate-500">Expires {new Date(offer.expires_at).toLocaleString()} · Audience: {groupName(offer.audience_group_id)} · {offer.recipient_count} notified</p>
+                          {offer.status === 'draft' && (
+                            <button disabled={saving} onClick={() => {
+                              const audience = offer.audience_group_id
+                                ? groups.find(group => group.id === offer.audience_group_id)?.eligible_customers || 0
+                                : optedInCustomerCount;
+                              if (window.confirm(`Publish "${offer.title}" to up to ${audience} opted-in customer(s) at this location via in-app notification?`)) {
+                                void post({ action: 'publish-offer', offerId: offer.id }, '');
+                              }
+                            }} className="mt-3 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-black text-white disabled:opacity-50">
+                              {saving ? 'Publishing…' : 'Publish to consented audience'}
+                            </button>
+                          )}
+                        </article>
+                      ))}
+                  </section>
+                </section>
+
                 <section className="space-y-4">
                   <h2 className="text-xl font-black">Events</h2>
                   {events.length === 0 ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-600">No events yet.</p>
@@ -304,6 +482,8 @@ export default function MerchantEventsPage() {
                       </article>
                     ))}
                 </section>
+                </>
+                )}
               </>
             )}
       </div>

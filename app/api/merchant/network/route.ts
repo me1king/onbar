@@ -31,7 +31,7 @@ const fulfillmentEvents = new Set([
   'exception'
 ]);
 const incidentCategories = new Set([
-  'product_quality', 'food_safety', 'delivery', 'conduct', 'other',
+  'product_quality', 'food_safety', 'missing_item', 'wrong_item', 'customer_dispute', 'delivery', 'conduct', 'other',
   'age_check_failed', 'suspected_counterfeit'
 ]);
 
@@ -1324,6 +1324,7 @@ export async function POST(request: Request) {
       || (batchId !== null && !isUuid(batchId))
       || (orderId !== null && (!Number.isSafeInteger(orderId) || orderId < 1))
       || (batchId === null && orderId === null)
+      || (['missing_item', 'wrong_item', 'customer_dispute'].includes(category) && orderId === null)
     ) {
       return NextResponse.json({ error: 'Choose a linked order or batch, an incident category and a description of at least 10 characters.' }, { status: 400 });
     }

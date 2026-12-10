@@ -393,6 +393,9 @@ export default function MerchantPilotsPage() {
             }} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900">
               {merchantBillingPlans.map(item => <option key={item.id} value={item.id}>{item.name} · {item.locationAllowance}</option>)}
             </select>
+            <span className="mt-2 block font-normal leading-5 text-slate-500">
+              {getMerchantBillingPlan(plan)?.benefits.join(' · ')}
+            </span>
           </label>
           <label className="text-xs font-bold text-slate-600">
             Monthly price (KES)
@@ -409,6 +412,9 @@ export default function MerchantPilotsPage() {
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-900">
             Free trial <span className="mt-1 block text-base font-black">{MERCHANT_TRIAL_DAYS} days</span>
           </div>
+          <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600 md:col-span-2 xl:col-span-4">
+            Set a custom monthly price and onboarding fee for this merchant. The accepted written offer is authoritative; Growth and Multi-location tools are available only during an active trial or a paid billing period.
+          </p>
           <label className="text-xs font-bold text-slate-600 md:col-span-2 xl:col-span-2">
             Internal offer note (optional)
             <input maxLength={1000} value={offerNote} onChange={event => setOfferNote(event.target.value)} placeholder="Pilot cohort, special terms, or follow-up date" className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm text-slate-900" />

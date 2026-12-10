@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const ts = require('typescript');
+const libDirectory = new URL('../lib/', import.meta.url);
+const moduleCache = new Map();
+function loadModule(fileName) {
+  if (moduleCache.has(fileName)) return moduleCache.get(fileName).exports;
+  const compiledModule = { exports: {} };
+  moduleCache.set(fileName, compiledModule);
+  const source = readFileSync(new URL(fileName, libDirectory), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+  }).outputText;
+  const localRequire = moduleName => moduleName.startsWith('@/lib/')
+    ? loadModule(`${moduleName.slice('@/lib/'.length)}.ts`)
+    : require(moduleName);
+  new Function('module', 'exports', 'require', compiled)(compiledModule, compiledModule.exports, localRequire);
+  return compiledModule.exports;
+}
+const { hasMerchantPlanFeatureAccess, isMerchantPlanCurrentlyActive } = loadModule('merchantPlanAccess.ts');
+
+const enrollment = overrides => ({
+  id: 'enrollment-1',
+  plan: 'growth',
+  status: 'active',
+  activated_at: '2025-01-01T10:00:00.000Z',
+  trial_days: 60,
+  ...overrides
+});
+
+test('Growth trial entitlements end after the agreed Kenya-local trial date', () => {
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment(), [], '2025-03-02'), true);
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment(), [], '2025-03-03'), false);
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment({ status: 'cancelled' }), [], '2025-01-02'), false);
+});
+
+test('paid invoices grant access only for their own active billing period', () => {
+  const period = [{ enrollment_id: 'enrollment-1', period_start: '2025-04-01', period_end: '2025-04-30' }];
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment({ status: 'completed' }), period, '2025-04-15'), true);
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment({ status: 'completed' }), period, '2025-05-01'), false);
+  assert.equal(isMerchantPlanCurrentlyActive(enrollment({ id: 'other' }), period, '2025-04-15'), false);
+});
+
+test('Starter cannot use Growth marketing features but higher plans can', () => {
+  assert.equal(hasMerchantPlanFeatureAccess('starter'), false);
+  assert.equal(hasMerchantPlanFeatureAccess('growth'), true);
+  assert.equal(hasMerchantPlanFeatureAccess('multi_location'), true);
+  assert.equal(hasMerchantPlanFeatureAccess('unknown'), false);
+});

@@ -15,7 +15,8 @@ export const merchantBillingPlans = [
       'Digital menu and product listings',
       'Order management tools',
       'Low-stock reminders',
-      'Basic sales and order reports'
+      'Basic sales and order reports',
+      'Daily closeout and weekly operations scorecard'
     ]
   },
   {
@@ -27,8 +28,10 @@ export const merchantBillingPlans = [
       'Everything in Starter',
       'Staff roles and access controls',
       'Supplier purchase requests and quote tracking',
-      'Events and consent-based customer groups',
-      'Expense tracking, shifts, and stock movement tools'
+      'Aggregate customer activity and repeat-order insights',
+      'Purchase-history and recency customer groups',
+      'In-app event and offer messages to opted-in customers',
+      'Expense tracking, shifts, stock counts, and movement tools'
     ]
   },
   {

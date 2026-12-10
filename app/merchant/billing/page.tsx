@@ -373,6 +373,7 @@ export default function MerchantBillingPage() {
           <div className="mb-4">
             <h2 className="text-2xl font-black">Choose the right size for your bar</h2>
             <p className="mt-1 text-sm text-slate-600">All prices are Kenyan shillings per month after the {MERCHANT_TRIAL_DAYS}-day free trial and weekly feedback pilot. Your accepted written offer is the price we use for your account.</p>
+            <p className="mt-2 text-xs leading-5 text-slate-500">The admin may set a different monthly price or onboarding fee in your written offer. Growth customer insights and in-app promotions unlock only while your Growth or Multi-location trial or paid subscription is active. Promotions are in-app only; external ad-network placements, SMS, and email campaigns are not included.</p>
           </div>
           <div className="grid gap-4 lg:grid-cols-3">
             {merchantBillingPlans.map((plan, index) => (

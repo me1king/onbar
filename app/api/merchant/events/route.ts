@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,16 +36,22 @@ async function getAccount(request: Request) {
   };
 }
 
-function missingMigration(error: { message?: string }) {
-  return /merchant_customer_groups|merchant_promoted_events|count_merchant_event_audience|publish_merchant_promoted_event|schema cache|does not exist/i
-    .test(error.message || '');
+function errorMessage(error: unknown) {
+  return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+    ? error.message
+    : '';
 }
 
-function unavailable(error?: { code?: string; message?: string }) {
+function missingMigration(error: unknown) {
+  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
+    .test(errorMessage(error));
+}
+
+function unavailable(error?: unknown) {
   if (error) console.error('[MerchantEvents] Merchant event request failed:', error);
   return NextResponse.json({
     error: !error || missingMigration(error)
-      ? 'Merchant events are not installed. Apply supabase/MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql after the merchant and CRM consent migrations.'
+      ? 'Merchant event and offer tools are not installed. Apply supabase/MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, and MERCHANT_PROMOTED_OFFERS_MIGRATION.sql after the merchant and CRM consent migrations.'
       : 'Merchant events could not be loaded or saved.'
   }, { status: 503 });
 }
@@ -88,7 +95,25 @@ export async function GET(request: Request) {
     });
   }
 
-  const [groupsResult, eventsResult] = await Promise.all([
+  let planAccess: Awaited<ReturnType<typeof getMerchantPlanAccess>>;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, selectedLocation.id);
+  } catch (error) {
+    return unavailable(error);
+  }
+  if (!planAccess.marketingToolsEnabled || !planAccess.accessActive) {
+    return NextResponse.json({
+      locations: locations || [],
+      selectedLocation,
+      groups: [],
+      events: [],
+      offers: [],
+      optedInCustomerCount: 0,
+      planAccess
+    }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+  }
+
+  const [groupsResult, eventsResult, offersResult] = await Promise.all([
     account.database.from('merchant_customer_groups')
       .select('id,application_id,name,spend_min_ksh,orders_min,last_order_days,created_at')
       .eq('application_id', selectedLocation.id)
@@ -97,9 +122,14 @@ export async function GET(request: Request) {
       .select('id,application_id,audience_group_id,title,description,venue_name,starts_at,status,published_at,recipient_count,created_at')
       .eq('application_id', selectedLocation.id)
       .order('starts_at', { ascending: true })
+      .limit(100),
+    account.database.from('merchant_promoted_offers')
+      .select('id,application_id,audience_group_id,title,message,offer_code,terms,expires_at,status,published_at,recipient_count,created_at')
+      .eq('application_id', selectedLocation.id)
+      .order('expires_at', { ascending: true })
       .limit(100)
   ]);
-  if (groupsResult.error || eventsResult.error) return unavailable(groupsResult.error || eventsResult.error!);
+  if (groupsResult.error || eventsResult.error || offersResult.error) return unavailable(groupsResult.error || eventsResult.error || offersResult.error!);
   const audienceResults = await Promise.all((groupsResult.data || []).map(async group => {
     const { data, error } = await account.database.rpc('count_merchant_event_audience', {
       p_application_id: selectedLocation.id,
@@ -118,12 +148,19 @@ export async function GET(request: Request) {
     p_group_id: null
   });
   if (countError) return unavailable(countError);
+  const { data: customerBehavior, error: behaviorError } = await account.database.rpc('merchant_customer_behavior_snapshot', {
+    p_application_id: selectedLocation.id
+  });
+  if (behaviorError) return unavailable(behaviorError);
   return NextResponse.json({
     locations: locations || [],
     selectedLocation,
     groups,
     events: eventsResult.data || [],
-    optedInCustomerCount: Number(everyoneCount || 0)
+    offers: offersResult.data || [],
+    optedInCustomerCount: Number(everyoneCount || 0),
+    customerBehavior,
+    planAccess
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
 
@@ -143,6 +180,17 @@ export async function POST(request: Request) {
   const { data: location, error: locationError } = await getVerifiedLocation(account.database, body.applicationId, account.email);
   if (locationError) return unavailable(locationError);
   if (!location) return NextResponse.json({ error: 'That approved business location is not linked to your account.' }, { status: 403 });
+  let planAccess: Awaited<ReturnType<typeof getMerchantPlanAccess>>;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, location.id);
+  } catch (error) {
+    return unavailable(error);
+  }
+  if (!planAccess.marketingToolsEnabled || !planAccess.accessActive) {
+    return NextResponse.json({
+      error: `Customer groups and in-app promotions require an active Growth or Multi-location plan. Your current plan is ${planAccess.planName}.`
+    }, { status: 403 });
+  }
 
   if (body.action === 'create-group') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -212,6 +260,45 @@ export async function POST(request: Request) {
     return NextResponse.json({ eventId: data.id }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
 
+  if (body.action === 'create-offer') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    const offerCode = typeof body.offerCode === 'string' ? body.offerCode.trim() : '';
+    const terms = typeof body.terms === 'string' ? body.terms.trim() : '';
+    const expiresAt = typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : null;
+    const audienceGroupId = body.audienceGroupId ? body.audienceGroupId : null;
+    if (title.length < 3 || title.length > 120 || message.length < 10 || message.length > 500
+      || offerCode.length > 40 || terms.length > 500
+      || !expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()
+      || (audienceGroupId !== null && !isUuid(audienceGroupId))) {
+      return NextResponse.json({ error: 'Add an offer title, message of at least 10 characters, future expiry, and valid customer group.' }, { status: 400 });
+    }
+    if (audienceGroupId) {
+      const { data: group, error } = await account.database.from('merchant_customer_groups')
+        .select('id')
+        .eq('id', audienceGroupId)
+        .eq('application_id', location.id)
+        .maybeSingle();
+      if (error) return unavailable(error);
+      if (!group) return NextResponse.json({ error: 'Choose a customer group belonging to this location.' }, { status: 400 });
+    }
+    const { data, error } = await account.database.from('merchant_promoted_offers')
+      .insert({
+        application_id: location.id,
+        audience_group_id: audienceGroupId,
+        title,
+        message,
+        offer_code: offerCode || null,
+        terms: terms || null,
+        expires_at: expiresAt.toISOString(),
+        created_by: account.user.id
+      })
+      .select('id')
+      .single();
+    if (error) return unavailable(error);
+    return NextResponse.json({ offerId: data.id }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  }
+
   if (body.action === 'publish-event' && isUuid(body.eventId)) {
     const { data, error } = await account.database.rpc('publish_merchant_promoted_event', {
       p_application_id: location.id,
@@ -219,6 +306,20 @@ export async function POST(request: Request) {
     });
     if (error) {
       if (/draft event|start time|customer group/i.test(error.message)) {
+        return NextResponse.json({ error: error.message }, { status: 409 });
+      }
+      return unavailable(error);
+    }
+    return NextResponse.json({ recipientCount: Number(data || 0) }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (body.action === 'publish-offer' && isUuid(body.offerId)) {
+    const { data, error } = await account.database.rpc('publish_merchant_promoted_offer', {
+      p_application_id: location.id,
+      p_offer_id: body.offerId
+    });
+    if (error) {
+      if (/draft offer|expiry|customer group/i.test(error.message)) {
         return NextResponse.json({ error: error.message }, { status: 409 });
       }
       return unavailable(error);

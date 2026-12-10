@@ -362,6 +362,9 @@ const fulfillmentLabels: Record<string, string> = {
 const incidentLabels: Record<string, string> = {
   product_quality: 'Product quality',
   food_safety: 'Food safety',
+  missing_item: 'Missing item',
+  wrong_item: 'Wrong item',
+  customer_dispute: 'Customer dispute',
   age_check_failed: 'Failed age / ID check',
   suspected_counterfeit: 'Suspected counterfeit',
   delivery: 'Delivery',
@@ -2778,6 +2781,7 @@ export default function OnBarPartnerNetworkPage() {
           <div className="flex items-center gap-3">
             <span className={`hidden text-sm sm:inline ${isFoodMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>{email}</span>
             {selected && <span className="rounded-full border border-amber-400/30 px-3 py-1 text-[10px] font-black uppercase text-amber-700">{staffRole}</span>}
+            {staffRole === 'owner' && <Link href="/merchant/insights" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Daily closeout</Link>}
             {staffRole === 'owner' && <Link href="/merchant/team" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Team</Link>}
             <Button type="button" variant="outline" onClick={() => void signOut()} className="rounded-xl"><LogOut size={16} className="mr-2" /> Sign out</Button>
           </div>
@@ -3790,12 +3794,12 @@ export default function OnBarPartnerNetworkPage() {
 
         {!loading && overview && section === 'incidents' && (
           <section className="space-y-5">
-            <div><h2 className="text-xl font-black text-slate-900">{isLiquorMerchant ? 'Incidents and compliance reports' : 'Operational reports'}</h2><p className="mt-1 text-sm text-slate-500">{isLiquorMerchant ? 'Age-check incidents link to an order. Suspected counterfeit reports must name the affected batch and will place it on hold.' : 'Report a linked product, food safety, delivery, or conduct issue for OnBar review.'}</p></div>
+            <div><h2 className="text-xl font-black text-slate-900">{isLiquorMerchant ? 'Incidents and compliance reports' : 'Operational reports'}</h2><p className="mt-1 text-sm text-slate-500">{isLiquorMerchant ? 'Age-check incidents link to an order. Suspected counterfeit reports must name the affected batch and will place it on hold.' : 'Report missing or wrong items, customer disputes, delivery delays, and other linked issues for owner and OnBar follow-up.'}</p></div>
             {canOperate && <form onSubmit={submitIncident} className="grid gap-3 rounded-2xl bg-white p-5 shadow-sm sm:grid-cols-2">
               <select required value={incidentForm.link} onChange={event => setIncidentForm(current => ({ ...current, link: event.target.value }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-2">
-                <option value="">{incidentForm.category === 'suspected_counterfeit' ? 'Choose affected batch' : 'Link to an order or inventory batch'}</option>
+                <option value="">{incidentForm.category === 'suspected_counterfeit' ? 'Choose affected batch' : ['missing_item', 'wrong_item', 'customer_dispute'].includes(incidentForm.category) ? 'Choose affected order' : 'Link to an order or inventory batch'}</option>
                 {incidentForm.category !== 'suspected_counterfeit' && overview.orders.map(order => <option key={`order-${order.id}`} value={`order:${order.id}`}>Order #{order.id}</option>)}
-                {overview.batches.map(batch => <option key={`batch-${batch.id}`} value={`batch:${batch.id}`}>Batch {batch.lot_code} · {batch.product?.name || 'Product'}</option>)}
+                {!['missing_item', 'wrong_item', 'customer_dispute'].includes(incidentForm.category) && overview.batches.map(batch => <option key={`batch-${batch.id}`} value={`batch:${batch.id}`}>Batch {batch.lot_code} · {batch.product?.name || 'Product'}</option>)}
               </select>
               <select value={incidentForm.category} onChange={event => setIncidentForm(current => ({ ...current, category: event.target.value, link: '' }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 {Object.entries(incidentLabels).filter(([value]) => isLiquorMerchant || !['age_check_failed', 'suspected_counterfeit'].includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

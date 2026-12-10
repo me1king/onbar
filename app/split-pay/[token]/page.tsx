@@ -53,7 +53,9 @@ export default function SplitPaymentPage() {
     const result = await response.json() as SplitSummary;
     if (!response.ok) throw new Error(result.error || 'Could not load this payment link.');
     setSummary(result);
-    setAmount(current => current || String(result.remainingKsh));
+    setAmount(current => !current || Number(current) > result.remainingKsh
+      ? String(result.remainingKsh)
+      : current);
     if (result.sessionStatus === 'paid') setNotice('The full bill is paid. The order can now be prepared.');
     if (result.sessionStatus === 'refund_required') setNotice('This payment window expired after partial payment. New payments are stopped; contact support to arrange a refund to each payer.');
     if (result.sessionStatus === 'expired') setNotice('This payment window expired before the bill was paid. No additional payments can be made.');
@@ -143,6 +145,21 @@ export default function SplitPaymentPage() {
 
   const canPay = summary?.sessionStatus === 'active' && summary.remainingKsh > 0;
   const statusLabel = (value: string) => value.replaceAll('_', ' ');
+  const paidProgress = summary ? Math.min(100, summary.paidKsh / summary.totalKsh * 100) : 0;
+  const reservedProgress = summary ? Math.min(
+    100 - paidProgress,
+    summary.reservedKsh / summary.totalKsh * 100
+  ) : 0;
+  const confirmedPercent = Math.floor(paidProgress);
+  const contributorStatus = (value: string) => {
+    if (value === 'paid') return 'Payment confirmed';
+    if (value === 'pending') return 'Waiting for M-Pesa confirmation';
+    if (value === 'initializing') return 'Starting payment prompt';
+    if (value === 'unknown') return 'Confirmation pending — do not retry';
+    if (value === 'failed') return 'Payment failed';
+    if (value === 'review') return 'Needs payment review';
+    return statusLabel(value);
+  };
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950 sm:px-8">
@@ -150,7 +167,7 @@ export default function SplitPaymentPage() {
         <header className="text-center">
           <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Online Bar · split bill</p>
           <h1 className="mt-2 text-3xl font-black">One order, shared payments</h1>
-          <p className="mt-2 text-sm text-slate-600">Pay a part of the order with your own {summary?.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt. The order is released only after the full balance is verified.</p>
+          <p className="mt-2 text-sm text-slate-600">Each person enters their own name, phone, and share to receive a separate {summary?.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt. The order is released only after every share is verified.</p>
         </header>
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</p>}
@@ -166,6 +183,29 @@ export default function SplitPaymentPage() {
                   <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Order total</p><p className="mt-1 text-xl font-black">{money(summary.totalKsh)}</p></div>
                   <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-800">Verified paid</p><p className="mt-1 text-xl font-black text-emerald-950">{money(summary.paidKsh)}</p></div>
                   <div className="rounded-2xl bg-amber-50 p-4"><p className="text-xs font-bold uppercase text-amber-800">Still to pay</p><p className="mt-1 text-xl font-black text-amber-950">{money(summary.remainingKsh)}</p></div>
+                </div>
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-black text-slate-800">Group payment progress</span>
+                    <span className="font-bold text-emerald-800">{confirmedPercent}% verified</span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Verified group payment progress"
+                    aria-valuemin={0}
+                    aria-valuemax={summary.totalKsh}
+                    aria-valuenow={summary.paidKsh}
+                    aria-valuetext={`${money(summary.paidKsh)} verified; ${money(summary.reservedKsh)} pending; ${money(summary.remainingKsh)} still to pay`}
+                    className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200"
+                  >
+                    <div className="h-full bg-emerald-600 transition-all duration-500" style={{ width: `${paidProgress}%` }} />
+                    <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${reservedProgress}%` }} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-600" /> Verified {money(summary.paidKsh)}</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-500" /> Prompt pending {money(summary.reservedKsh)}</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-300" /> Balance {money(summary.remainingKsh)}</span>
+                  </div>
                 </div>
                 {summary.reservedKsh > 0 && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">{money(summary.reservedKsh)} is in a pending M-Pesa prompt and reserved against the balance. Do not send another payment while it is pending.</p>}
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
@@ -209,7 +249,7 @@ export default function SplitPaymentPage() {
                   : summary.contributors.map((contributor, index) => (
                     <div key={`${contributor.name}-${contributor.createdAt}-${index}`} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3">
                       <div><p className="font-bold">{contributor.name}</p><p className="text-xs text-slate-500">{new Date(contributor.createdAt).toLocaleString()}{contributor.receipt ? ` · M-Pesa ${contributor.receipt}` : ''}</p></div>
-                      <div className="text-right"><p className="font-black">{money(contributor.amountKsh)}</p><p className="text-xs capitalize text-slate-500">{statusLabel(contributor.status)}</p></div>
+                      <div className="text-right"><p className="font-black">{money(contributor.amountKsh)}</p><p className={`text-xs font-bold ${contributor.status === 'paid' ? 'text-emerald-700' : ['pending', 'initializing', 'unknown'].includes(contributor.status) ? 'text-blue-700' : contributor.status === 'failed' ? 'text-rose-700' : 'text-slate-500'}`}>{contributorStatus(contributor.status)}</p></div>
                     </div>
                   ))}
               </section>

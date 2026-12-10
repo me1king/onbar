@@ -27,7 +27,8 @@ STK prompts, automatically collect recurring payments, send payment or weekly
 feedback reminders, or enforce subscription entitlements. Verify a receipt
 against the provider or bank record before marking an invoice paid. Configure
 and test a platform
-payment-provider integration separately before claiming automatic collection.
+payment-provider integration separately before claiming automatic collection. This is
+an administrative invoice ledger, not a fully automated subscription platform.
 
 Merchants can review standard plan prices, included features, their accepted
 offer terms, trial end date, post-trial monthly amount, invoices, and submit
@@ -145,14 +146,26 @@ send supplier email or store invoice files.
 
 ## Merchant events and consented customer groups
 
-Apply the core/operations schema, `CRM_CONSENT_MESSAGING_MIGRATION.sql`, and
-then `MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql`. In `/merchant/events`, owners
-can create event drafts and groups based on completed order count, spend, and
-recency for a single location. Audience counts and in-app event notifications
-require both marketing consent and in-app marketing consent, and customers are
-eligible only if they have completed an order at that location. The feature
-does not send SMS, email, or WhatsApp messages and does not expose customer
-contact details to merchants.
+Apply these migrations in order: `FINAL_ESTABLISHMENT_SQL.sql`,
+`MERCHANT_OPERATIONS_MIGRATION.sql`, `OPERATIONAL_FEATURES_MIGRATION.sql`,
+`CRM_CONSENT_MESSAGING_MIGRATION.sql`,
+`MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql`,
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`,
+`MERCHANT_PILOT_BILLING_MIGRATION.sql`, then
+`MERCHANT_PROMOTED_OFFERS_MIGRATION.sql`. If the offers migration previously
+failed because `public.merchant_customer_groups` was missing, rerun the updated
+offers migration; it now creates that table idempotently. Still apply the events
+migration first so its audience-count and event-publishing functions are present.
+In `/merchant/events`, Growth and
+Multi-location owners with an active trial or a paid subscription period can
+create groups based on completed order count, spend, and recency, then draft
+events and offer messages for one location. Audience counts and in-app
+notifications require both marketing consent and in-app marketing consent;
+customers must also have completed an order at that location. Merchant users
+see aggregate behavior only, never customer names or contact details. Repeat
+customer and average-spend statistics are suppressed below five consenting
+customers. Offer/event delivery is in-app only; external ad-network placements,
+SMS, email, and WhatsApp campaigns are not provided.
 
 ## KRA/eTIMS readiness
 
@@ -408,6 +421,23 @@ application, then opens `/merchant/business` to create the owner account.
 Owners can generate single-use branch onboarding links; every branch completes
 the normal goods, hours, location, and compliance flow and remains pending
 review until approved. Owners can pause or resume orders for approved branches.
+
+## Merchant daily closeout and weekly insights
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql`, apply
+`MERCHANT_DAILY_CLOSEOUT_MIGRATION.sql`. It adds an owner-entered daily closeout
+with an append-only change history and enables the existing operational issue
+report to classify missing and wrong items. The merchant insights page reuses
+the current stock-count, stock-movement, incident, and vendor-performance
+records; it does not create duplicate inventory or issue ledgers.
+
+Delivered item values are calculated from fulfillment events and the merchant's
+existing order-item stock trace. The owner-entered cash, M-Pesa, refund, and fee
+amounts are not independently verified against a payment provider, bank, or
+OnBar payout. The collection gap is an operational review signal, not a
+settlement or earnings claim. Stock adjustments are presented as counts and
+units, not as an independently verified stock-accuracy percentage. Only the
+verified owner account linked to an approved location can save closeouts.
 The branch overview counts distinct orders with fulfillment events in the last
 seven days; it does not calculate branch revenue or payout allocation.
 
