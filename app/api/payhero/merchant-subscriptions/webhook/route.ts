@@ -98,12 +98,12 @@ export async function POST(request: Request) {
         if (error) throw error;
         return NextResponse.json({ received: true, message: 'Merchant invoice payment was already confirmed.' });
       }
-      const { error } = await markForReview(database, externalReference);
+      const { error } = await markForReview(externalReference);
       if (error) throw error;
       return NextResponse.json({ received: true, message: 'Invoice payment requires manual reconciliation.' });
     }
     if (invoice.status !== 'pending') {
-      const { error } = await markForReview(database, externalReference);
+      const { error } = await markForReview(externalReference);
       if (error) throw error;
       return NextResponse.json({ received: true, message: 'Invoice is not payable; payment requires manual reconciliation.' });
     }
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
     if (transaction.reference !== attempt.payhero_reference
         || (transaction.CheckoutRequestID && transaction.CheckoutRequestID !== attempt.checkout_request_id)
         || (transaction.external_reference && transaction.external_reference !== attempt.external_reference)) {
-      const { error } = await markForReview(database, externalReference);
+      const { error } = await markForReview(externalReference);
       if (error) throw error;
       return NextResponse.json({ received: true, message: 'Payment references require manual reconciliation.' });
     }
@@ -151,7 +151,7 @@ export async function POST(request: Request) {
       }
     });
     if (!verified || expectedAmountKsh !== Number(attempt.amount_kes)) {
-      const { error } = await markForReview(database, externalReference);
+      const { error } = await markForReview(externalReference);
       if (error) throw error;
       console.error('[MerchantSubscriptionWebhook] Payment details require reconciliation:', externalReference);
       return NextResponse.json({ received: true, message: 'Payment details require manual reconciliation.' });
