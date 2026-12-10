@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,26 @@ export async function GET(request: Request) {
     .eq('status', 'approved')
     .order('business_name');
   if (locationError) return unavailable(locationError);
-  const ids = (locations || []).map(location => location.id);
+  const planResults = await Promise.all((locations || []).map(async location => {
+    try {
+      return { location, access: await getMerchantPlanAccess(account.database, location.id), error: null };
+    } catch (error) {
+      return { location, access: null, error };
+    }
+  }));
+  const planFailure = planResults.find(result => result.error);
+  if (planFailure?.error) {
+    return unavailable(planFailure.error instanceof Error
+      ? { message: planFailure.error.message }
+      : { message: 'Plan access could not be verified.' });
+  }
+  const entitledLocations = planResults
+    .filter(result => result.access?.features.expenseLedger)
+    .map(result => result.location);
+  const ids = entitledLocations.map(location => location.id);
+  if (!ids.length && locations?.length) {
+    return NextResponse.json({ error: 'Expense tracking requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
   if (!ids.length) return NextResponse.json({ locations: [], expenses: [] }, {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
@@ -69,7 +89,7 @@ export async function GET(request: Request) {
     .order('incurred_on', { ascending: false })
     .limit(1000);
   if (error) return unavailable(error);
-  return NextResponse.json({ locations, expenses: expenses || [] }, {
+  return NextResponse.json({ locations: entitledLocations, expenses: expenses || [] }, {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
 }
@@ -120,6 +140,15 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (locationError) return unavailable(locationError);
   if (!location) return NextResponse.json({ error: 'That approved business location is not linked to your account.' }, { status: 403 });
+  let planAccess;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, applicationId);
+  } catch (error) {
+    return unavailable(error instanceof Error ? { message: error.message } : { message: 'Plan access could not be verified.' });
+  }
+  if (!planAccess.features.expenseLedger) {
+    return NextResponse.json({ error: 'Expense tracking requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
 
   const { data, error } = await account.database.from('merchant_expense_entries')
     .insert({

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAdminSession } from '@/lib/adminAccess.server';
+import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +12,11 @@ function maskPhone(value: string) {
 export async function GET() {
   const session = await getAdminSession();
   if (!session) return NextResponse.json({ error: 'Admin access is required.' }, { status: 401 });
+  if (!hasAdminPermission(session, 'can_view_revenue')) {
+    return NextResponse.json({ error: 'Revenue permission is required to view split payments.' }, { status: 403 });
+  }
+  const canIssueRefund = ['owner', 'admin'].includes(session.role.toLowerCase())
+    || hasAdminPermission(session, 'can_execute_payouts');
   const database = createServerSupabaseClient();
   if (!database) return NextResponse.json({ error: 'Split payment reporting is not configured.' }, { status: 503 });
 
@@ -31,7 +36,7 @@ export async function GET() {
   }
   const sessionRows = sessions || [];
   const orderIds = sessionRows.map(row => Number(row.order_id));
-  if (!orderIds.length) return NextResponse.json({ sessions: [], truncated: false }, {
+  if (!orderIds.length) return NextResponse.json({ sessions: [], truncated: false, canIssueRefund }, {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
 
@@ -54,9 +59,30 @@ export async function GET() {
         : 'Split payment usage could not be loaded.'
     }, { status: 503 });
   }
+  const paymentRows = paymentsResult.data || [];
+  const refundsResult = paymentRows.length
+    ? await database.from('split_payment_refunds')
+      .select('id,payment_id,amount_ksh,reason,status,provider_reference,requested_by,resolved_by,created_at')
+      .in('payment_id', paymentRows.map(payment => payment.id))
+      .order('created_at', { ascending: false })
+    : { data: [], error: null };
+  if (refundsResult.error) {
+    console.error('[AdminSplitPayments] Could not load refund cases:', refundsResult.error);
+    return NextResponse.json({
+      error: /split_payment_refunds|schema cache|does not exist/i.test(refundsResult.error.message)
+        ? 'Split refund tracking is not installed. Apply supabase/SPLIT_PAYMENT_REFUNDS_MIGRATION.sql.'
+        : 'Split payment refund history could not be loaded.'
+    }, { status: 503 });
+  }
   const orderById = new Map((ordersResult.data || []).map(order => [Number(order.id), order]));
   const paymentsBySession = new Map<string, NonNullable<typeof paymentsResult.data>>();
-  for (const payment of paymentsResult.data || []) {
+  const refundsByPayment = new Map<string, NonNullable<typeof refundsResult.data>>();
+  for (const refund of refundsResult.data || []) {
+    const refunds = refundsByPayment.get(String(refund.payment_id)) || [];
+    refunds.push(refund);
+    refundsByPayment.set(String(refund.payment_id), refunds);
+  }
+  for (const payment of paymentRows) {
     const contributions = paymentsBySession.get(payment.session_id) || [];
     contributions.push(payment);
     paymentsBySession.set(payment.session_id, contributions);
@@ -76,15 +102,27 @@ export async function GET() {
           : splitSession.status,
         createdAt: splitSession.created_at,
         contributors: payments.map(payment => ({
+          id: Number(payment.id),
           name: payment.payer_name,
           phone: maskPhone(payment.payer_phone_e164),
           amountKsh: Number(payment.amount_ksh),
           status: payment.status,
           receipt: payment.status === 'paid' ? payment.provider_reference || payment.mpesa_receipt : null,
-          createdAt: payment.created_at
+          createdAt: payment.created_at,
+          refunds: (refundsByPayment.get(String(payment.id)) || []).map(refund => ({
+            id: refund.id,
+            amountKsh: Number(refund.amount_ksh),
+            reason: refund.reason,
+            status: refund.status,
+            providerReference: refund.provider_reference,
+            requestedBy: refund.requested_by,
+            resolvedBy: refund.resolved_by,
+            createdAt: refund.created_at
+          }))
         }))
       };
     }),
-    truncated: sessionRows.length === 200 || (paymentsResult.data || []).length === 2000
+    truncated: sessionRows.length === 200 || (paymentsResult.data || []).length === 2000,
+    canIssueRefund
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }

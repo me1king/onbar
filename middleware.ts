@@ -23,6 +23,7 @@ const ticketingPublicPaths = [
   '/api/health',
   '/api/ready',
   '/api/public-launch-gate',
+  '/api/cron/payment-reconciliation',
   '/api/admin'
 ];
 

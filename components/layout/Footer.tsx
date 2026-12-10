@@ -88,6 +88,7 @@ export default function Footer({ initialSettings }: { initialSettings?: StoreSet
       title: "Company",
       links: [
         { href: "/about", label: "About Us" },
+        { href: "/updates", label: "What's New & Offers" },
         { href: "/blog", label: "Mixology" },
         { href: "/delivery", label: "Delivery Areas" },
         { href: "/build-the-night", label: "Build the Night" },

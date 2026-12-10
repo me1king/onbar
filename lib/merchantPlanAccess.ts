@@ -1,4 +1,4 @@
-import { getMerchantBillingPlan } from '@/lib/merchantBilling';
+import { getMerchantBillingPlan, merchantPlanHasFeature, type MerchantPlanFeature } from '@/lib/merchantBilling';
 import { addKenyaCalendarDays, kenyaDateFromTimestamp } from '@/lib/merchantCloseout';
 
 export type MerchantAccessEnrollment = {
@@ -27,7 +27,7 @@ export function isMerchantPlanCurrentlyActive(
     && Boolean(enrollment.activated_at)
     && Number.isSafeInteger(enrollment.trial_days)
     && enrollment.trial_days >= 0
-    && today <= addKenyaCalendarDays(kenyaDateFromTimestamp(enrollment.activated_at!), enrollment.trial_days);
+    && today < addKenyaCalendarDays(kenyaDateFromTimestamp(enrollment.activated_at!), enrollment.trial_days);
   const paidSubscription = paidPeriods.some(invoice =>
     invoice.enrollment_id === enrollment.id
     && invoice.period_start !== null
@@ -41,4 +41,8 @@ export function isMerchantPlanCurrentlyActive(
 export function hasMerchantPlanFeatureAccess(planId: string, minimumPlan: 'growth' | 'multi_location' = 'growth') {
   const availablePlans = ['starter', 'growth', 'multi_location'];
   return availablePlans.indexOf(planId) >= availablePlans.indexOf(minimumPlan);
+}
+
+export function hasMerchantPlanFeature(planId: string, feature: MerchantPlanFeature) {
+  return merchantPlanHasFeature(planId, feature);
 }

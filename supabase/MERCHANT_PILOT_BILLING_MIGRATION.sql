@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_pilot_enrollments (
     monthly_fee_kes INTEGER NOT NULL CHECK (monthly_fee_kes BETWEEN 0 AND 10000000),
     onboarding_fee_kes INTEGER NOT NULL CHECK (onboarding_fee_kes BETWEEN 0 AND 10000000),
     monthly_discount_percent INTEGER NOT NULL DEFAULT 0 CHECK (monthly_discount_percent BETWEEN 0 AND 100),
-    trial_days INTEGER NOT NULL DEFAULT 60 CHECK (trial_days BETWEEN 0 AND 60),
+    trial_days INTEGER NOT NULL DEFAULT 35 CHECK (trial_days BETWEEN 0 AND 60),
     offer_note TEXT,
     status TEXT NOT NULL DEFAULT 'offered'
         CHECK (status IN ('offered', 'approved', 'rejected', 'active', 'completed', 'cancelled')),
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_pilot_enrollments (
 );
 
 ALTER TABLE public.merchant_pilot_enrollments
-    ALTER COLUMN trial_days SET DEFAULT 60;
+    ALTER COLUMN trial_days SET DEFAULT 35;
 ALTER TABLE public.merchant_pilot_enrollments
     DROP CONSTRAINT IF EXISTS merchant_pilot_enrollments_trial_days_check;
 ALTER TABLE public.merchant_pilot_enrollments
@@ -149,7 +149,7 @@ BEGIN
        OR p_monthly_fee_kes NOT BETWEEN 0 AND 10000000
        OR p_onboarding_fee_kes NOT BETWEEN 0 AND 10000000
        OR p_monthly_discount_percent NOT BETWEEN 0 AND 100
-       OR p_trial_days IS DISTINCT FROM 60
+       OR p_trial_days IS DISTINCT FROM 35
        OR char_length(trim(coalesce(p_actor, ''))) = 0 THEN
         RAISE EXCEPTION 'Invalid pilot offer terms.';
     END IF;

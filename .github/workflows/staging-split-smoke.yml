@@ -1,0 +1,27 @@
+name: Staging split-payment smoke check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-smoke:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check staging split-payment API
+        run: node scripts/check-staging-split-payment.mjs
+        env:
+          STAGING_BASE_URL: ${{ secrets.STAGING_BASE_URL }}
+          STAGING_SPLIT_PAYMENT_TOKEN: ${{ secrets.STAGING_SPLIT_PAYMENT_TOKEN }}

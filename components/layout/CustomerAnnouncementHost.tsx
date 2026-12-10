@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import Link from 'next/link';
+import { supabase } from '@/lib/supabaseClient';
 
 interface CustomerAnnouncement {
   id: string;
@@ -26,6 +27,7 @@ export default function CustomerAnnouncementHost() {
     let failures = 0;
     let didLogFailure = false;
     let lastAttemptAt = 0;
+    let hasRoleAuthorization = false;
     let retryTimer: number | undefined;
     let requestController: AbortController | undefined;
     const showReleaseAnnouncement = () => {
@@ -46,25 +48,32 @@ export default function CustomerAnnouncementHost() {
       const timeout = window.setTimeout(() => requestController?.abort(), 10_000);
 
       try {
-        const response = await fetch('/api/customer-announcements', {
+        const headers = new Headers();
+        const riderToken = localStorage.getItem('ob_rider_token');
+        if (riderToken) {
+          headers.set('Authorization', `Bearer ${riderToken}`);
+          hasRoleAuthorization = true;
+        } else if (supabase) {
+          hasRoleAuthorization = true;
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.access_token) {
+            headers.set('Authorization', `Bearer ${session.access_token}`);
+          }
+        }
+        const response = await fetch('/api/platform-updates', {
+          headers,
           cache: 'no-store',
           signal: requestController.signal
         });
         if (!response.ok) throw new Error(`Announcement request failed (${response.status}).`);
         const result = await response.json() as {
-          announcements?: CustomerAnnouncement[];
-          degraded?: boolean;
+          updates?: Array<CustomerAnnouncement & { action_url?: string | null }>;
+          audience?: string;
         };
         if (!active) return;
 
-        if (result.degraded) {
-          showReleaseAnnouncement();
-          failures = 0;
-          didLogFailure = false;
-          return;
-        }
-
-        const latest = result.announcements?.[0] || RELEASE_ANNOUNCEMENT;
+        const latest = result.updates?.[0]
+          || (result.audience === 'customer' ? RELEASE_ANNOUNCEMENT : null);
         let dismissedId: string | null = null;
         try {
           dismissedId = sessionStorage.getItem(DISMISSED_ANNOUNCEMENT_KEY);
@@ -75,7 +84,8 @@ export default function CustomerAnnouncementHost() {
         failures = 0;
         didLogFailure = false;
       } catch (error) {
-        if (active) showReleaseAnnouncement();
+        if (active && hasRoleAuthorization) setAnnouncement(null);
+        else if (active) showReleaseAnnouncement();
         if (active && !(error instanceof DOMException && error.name === 'AbortError')) {
           failures += 1;
           if (!didLogFailure) {

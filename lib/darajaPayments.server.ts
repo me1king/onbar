@@ -274,5 +274,9 @@ export async function verifyDarajaStkPayment(database: SupabaseClient, checkoutR
       || result.ResultCode === undefined) {
     throw new Error('Safaricom could not verify the M-Pesa transaction.');
   }
-  return { paid: String(result.ResultCode) === '0', description: result.ResultDesc || '' };
+  return {
+    paid: String(result.ResultCode) === '0',
+    resultCode: String(result.ResultCode),
+    description: result.ResultDesc || ''
+  };
 }

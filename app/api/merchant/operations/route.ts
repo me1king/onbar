@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,26 @@ export async function GET(request: Request) {
     .order('business_name');
   if (locationsError) return migrationResponse(locationsError);
 
-  const ids = (locations || []).map(location => location.id);
+  const planResults = await Promise.all((locations || []).map(async location => {
+    try {
+      return { location, access: await getMerchantPlanAccess(account.database, location.id), error: null };
+    } catch (error) {
+      return { location, access: null, error };
+    }
+  }));
+  const planFailure = planResults.find(result => result.error);
+  if (planFailure?.error) {
+    return migrationResponse(planFailure.error instanceof Error
+      ? { message: planFailure.error.message }
+      : { message: 'Plan access could not be verified.' });
+  }
+  const entitledLocations = planResults
+    .filter(result => result.access?.features.operationsToolkit)
+    .map(result => result.location);
+  const ids = entitledLocations.map(location => location.id);
+  if (!ids.length && locations?.length) {
+    return NextResponse.json({ error: 'Merchant operations tools require an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
   if (!ids.length) return NextResponse.json({ locations: [], shifts: [], containers: [] }, {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
@@ -81,7 +101,7 @@ export async function GET(request: Request) {
   ]);
   if (shiftsResult.error || containersResult.error) return migrationResponse(shiftsResult.error || containersResult.error!);
   return NextResponse.json({
-    locations,
+    locations: entitledLocations,
     shifts: shiftsResult.data || [],
     containers: containersResult.data || []
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -109,6 +129,15 @@ export async function POST(request: Request) {
   const { data: location, error: locationError } = await getLocation(account, applicationId);
   if (locationError) return migrationResponse(locationError);
   if (!location) return NextResponse.json({ error: 'That approved business location is not linked to your account.' }, { status: 403 });
+  let planAccess;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, applicationId);
+  } catch (error) {
+    return migrationResponse(error instanceof Error ? { message: error.message } : { message: 'Plan access could not be verified.' });
+  }
+  if (!planAccess.features.operationsToolkit) {
+    return NextResponse.json({ error: 'Merchant operations tools require an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
 
   if (body.action === 'create-shift') {
     const staffName = typeof body.staffName === 'string' ? body.staffName.trim() : '';

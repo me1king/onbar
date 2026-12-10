@@ -22,6 +22,7 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
 interface SplitPaymentReport {
+    canIssueRefund: boolean;
     sessions: {
         orderId: number;
         customerName: string;
@@ -31,12 +32,23 @@ interface SplitPaymentReport {
         sessionStatus: string;
         createdAt: string;
         contributors: {
+            id: number;
             name: string;
             phone: string;
             amountKsh: number;
             status: string;
             receipt: string | null;
             createdAt: string;
+            refunds: {
+                id: string;
+                amountKsh: number;
+                reason: string;
+                status: 'requested' | 'issued' | 'declined';
+                providerReference: string | null;
+                requestedBy: string;
+                resolvedBy: string | null;
+                createdAt: string;
+            }[];
         }[];
     }[];
     truncated: boolean;
@@ -52,6 +64,9 @@ export default function AdminReportsPage() {
     const [splitPayments, setSplitPayments] = useState<SplitPaymentReport | null>(null);
     const [splitPaymentsError, setSplitPaymentsError] = useState('');
     const [splitPaymentsLoading, setSplitPaymentsLoading] = useState(true);
+    const [refundDrafts, setRefundDrafts] = useState<Record<number, { amount: string; reason: string }>>({});
+    const [refundReferences, setRefundReferences] = useState<Record<string, string>>({});
+    const [refundWorkingId, setRefundWorkingId] = useState<string | number | null>(null);
 
     const fetchSplitPayments = async () => {
         setSplitPaymentsLoading(true);
@@ -65,6 +80,32 @@ export default function AdminReportsPage() {
             setSplitPaymentsError(error instanceof Error ? error.message : 'Split payment usage could not be loaded.');
         } finally {
             setSplitPaymentsLoading(false);
+        }
+    };
+
+    const submitRefundAction = async (
+        action: 'request' | 'resolve',
+        identifier: string | number,
+        extra: Record<string, string | number>
+    ) => {
+        setRefundWorkingId(identifier);
+        setSplitPaymentsError('');
+        try {
+            const response = await fetch('/api/admin/split-payment-refunds', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, ...extra })
+            });
+            const result = await response.json() as { error?: string };
+            if (!response.ok) throw new Error(result.error || 'Refund case could not be saved.');
+            if (action === 'request') {
+                setRefundDrafts(current => ({ ...current, [Number(identifier)]: { amount: '', reason: '' } }));
+            }
+            await fetchSplitPayments();
+        } catch (error) {
+            setSplitPaymentsError(error instanceof Error ? error.message : 'Refund case could not be saved.');
+        } finally {
+            setRefundWorkingId(null);
         }
     };
 
@@ -188,7 +229,7 @@ export default function AdminReportsPage() {
                     <div>
                         <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Payment adoption · last 30 days</p>
                         <h2 className="mt-2 text-2xl font-black text-slate-950">Split payment usage</h2>
-                        <p className="mt-1 text-sm text-slate-500">See which orders used shared M-Pesa payments and who contributed. Phone numbers are masked.</p>
+                        <p className="mt-1 text-sm text-slate-500">See shared M-Pesa contributions and track partial refunds. Phone numbers are masked; refunds are issued outside OnBar and require a provider reference.</p>
                     </div>
                     <Button onClick={() => void fetchSplitPayments()} variant="outline" className="rounded-xl">
                         <RefreshCcw className={cn("mr-2 h-4 w-4", splitPaymentsLoading && "animate-spin")} /> Refresh
@@ -218,9 +259,108 @@ export default function AdminReportsPage() {
                                                 ? <p className="text-sm text-slate-500">No contributions started.</p>
                                                 : <div className="divide-y divide-slate-100">
                                                     {order.contributors.map((payer, index) => (
-                                                        <div key={`${payer.name}-${payer.createdAt}-${index}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                                                            <span><strong>{payer.name}</strong><span className="ml-2 text-slate-500">{payer.phone}</span>{payer.receipt && <span className="ml-2 text-xs text-slate-500">Receipt {payer.receipt}</span>}</span>
-                                                            <span className="flex items-center gap-3"><strong>{formatPrice(payer.amountKsh)}</strong><span className="text-xs capitalize text-slate-500">{payer.status}</span></span>
+                                                        <div key={`${payer.name}-${payer.createdAt}-${index}`} className="py-3 text-sm">
+                                                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                                                <span><strong>{payer.name}</strong><span className="ml-2 text-slate-500">{payer.phone}</span>{payer.receipt && <span className="ml-2 text-xs text-slate-500">Receipt {payer.receipt}</span>}</span>
+                                                                <span className="flex items-center gap-3"><strong>{formatPrice(payer.amountKsh)}</strong><span className="text-xs capitalize text-slate-500">{payer.status}</span></span>
+                                                            </div>
+                                                            {payer.refunds.length > 0 && (
+                                                                <div className="mt-3 space-y-2">
+                                                                    {payer.refunds.map(refund => (
+                                                                        <div key={refund.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+                                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                <strong>{formatPrice(refund.amountKsh)} refund · {refund.status}</strong>
+                                                                                <span className="text-slate-500">Opened by {refund.requestedBy}</span>
+                                                                            </div>
+                                                                            <p className="mt-1 text-slate-600">{refund.reason}</p>
+                                                                            {refund.providerReference && <p className="mt-1 text-slate-600">Provider reference: {refund.providerReference}</p>}
+                                                                            {refund.resolvedBy && <p className="mt-1 text-slate-500">Resolved by {refund.resolvedBy}</p>}
+                                                                            {refund.status === 'requested' && (
+                                                                                <div className="mt-3 flex flex-wrap items-center gap-2">
+                                                                                    {splitPayments.canIssueRefund && (
+                                                                                        <>
+                                                                                            <input
+                                                                                                value={refundReferences[refund.id] || ''}
+                                                                                                onChange={event => setRefundReferences(current => ({ ...current, [refund.id]: event.target.value }))}
+                                                                                                placeholder="Provider-issued refund reference"
+                                                                                                aria-label={`Refund reference for ${refund.id}`}
+                                                                                                className="min-w-56 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2"
+                                                                                            />
+                                                                                            <Button
+                                                                                                size="sm"
+                                                                                                disabled={refundWorkingId === refund.id || !(refundReferences[refund.id] || '').trim()}
+                                                                                                onClick={() => void submitRefundAction('resolve', refund.id, {
+                                                                                                    refundId: refund.id,
+                                                                                                    status: 'issued',
+                                                                                                    providerReference: refundReferences[refund.id] || ''
+                                                                                                })}
+                                                                                            >Record issued</Button>
+                                                                                        </>
+                                                                                    )}
+                                                                                    <Button
+                                                                                        size="sm"
+                                                                                        variant="outline"
+                                                                                        disabled={refundWorkingId === refund.id}
+                                                                                        onClick={() => void submitRefundAction('resolve', refund.id, {
+                                                                                            refundId: refund.id,
+                                                                                            status: 'declined',
+                                                                                            providerReference: ''
+                                                                                        })}
+                                                                                    >Decline</Button>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+                                                            {payer.status === 'paid' && (
+                                                                <form
+                                                                    className="mt-3 grid gap-2 rounded-xl border border-dashed border-slate-300 p-3 sm:grid-cols-[120px_1fr_auto]"
+                                                                    onSubmit={event => {
+                                                                        event.preventDefault();
+                                                                        const draft = refundDrafts[payer.id] || { amount: '', reason: '' };
+                                                                        void submitRefundAction('request', payer.id, {
+                                                                            paymentId: payer.id,
+                                                                            amountKsh: Number(draft.amount),
+                                                                            reason: draft.reason
+                                                                        });
+                                                                    }}
+                                                                >
+                                                                    <input
+                                                                        type="number"
+                                                                        min="1"
+                                                                        max={payer.amountKsh}
+                                                                        step="1"
+                                                                        required
+                                                                        value={refundDrafts[payer.id]?.amount || ''}
+                                                                        onChange={event => setRefundDrafts(current => ({
+                                                                            ...current,
+                                                                            [payer.id]: { ...(current[payer.id] || { amount: '', reason: '' }), amount: event.target.value }
+                                                                        }))}
+                                                                        aria-label={`Refund amount for ${payer.name}`}
+                                                                        placeholder="KES amount"
+                                                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                                                    />
+                                                                    <input
+                                                                        required
+                                                                        minLength={5}
+                                                                        maxLength={500}
+                                                                        value={refundDrafts[payer.id]?.reason || ''}
+                                                                        onChange={event => setRefundDrafts(current => ({
+                                                                            ...current,
+                                                                            [payer.id]: { ...(current[payer.id] || { amount: '', reason: '' }), reason: event.target.value }
+                                                                        }))}
+                                                                        aria-label={`Refund reason for ${payer.name}`}
+                                                                        placeholder="Reason for the refund request"
+                                                                        className="rounded-lg border border-slate-300 px-3 py-2"
+                                                                    />
+                                                                    <Button
+                                                                        type="submit"
+                                                                        size="sm"
+                                                                        disabled={refundWorkingId === payer.id}
+                                                                    >{refundWorkingId === payer.id ? 'Saving…' : 'Open refund case'}</Button>
+                                                                </form>
+                                                            )}
                                                         </div>
                                                     ))}
                                                 </div>}

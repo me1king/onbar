@@ -20,8 +20,9 @@ export async function GET() {
   const now = new Date().toISOString();
   const { data, error } = await client
     .from('customer_announcements')
-    .select('id, title, message, created_at')
+    .select('id, title, message, action_url, created_at')
     .eq('is_active', true)
+    .in('target_audience', ['all', 'customer'])
     .lte('starts_at', now)
     .or(`ends_at.is.null,ends_at.gt.${now}`)
     .order('created_at', { ascending: false })

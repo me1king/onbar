@@ -1,4 +1,4 @@
-export const MERCHANT_TRIAL_DAYS = 60;
+export const MERCHANT_TRIAL_DAYS = 35;
 export const MERCHANT_REVIEW_INTERVAL_DAYS = 7;
 
 export function getExpectedMerchantPilotReviews(trialDays: number) {
@@ -39,20 +39,35 @@ export const merchantBillingPlans = [
     name: 'Multi-location',
     monthlyPriceKes: 12000,
     locationAllowance: 'Up to 3 locations',
-    extraLocationMonthlyPriceKes: 2000,
     benefits: [
       'Everything in Growth',
       'Manage up to 3 approved locations',
-      'Shared owner oversight across branches',
-      'KES 2,000/month for each additional location'
+      'Shared owner oversight across branches'
     ]
   }
 ] as const;
 
 export type MerchantBillingPlanId = (typeof merchantBillingPlans)[number]['id'];
+export const merchantPlanFeatures = {
+  staffManagement: 'growth',
+  supplierProcurement: 'growth',
+  customerInsights: 'growth',
+  customerMarketing: 'growth',
+  expenseLedger: 'growth',
+  operationsToolkit: 'growth',
+  multiLocation: 'multi_location'
+} as const;
+
+export type MerchantPlanFeature = keyof typeof merchantPlanFeatures;
 
 export function getMerchantBillingPlan(planId: string) {
   return merchantBillingPlans.find(plan => plan.id === planId);
+}
+
+export function merchantPlanHasFeature(planId: string, feature: MerchantPlanFeature) {
+  const requiredPlan = merchantPlanFeatures[feature];
+  const planOrder = merchantBillingPlans.map(plan => plan.id);
+  return planOrder.indexOf(planId as MerchantBillingPlanId) >= planOrder.indexOf(requiredPlan);
 }
 
 export function calculateMerchantMonthlyPrice(

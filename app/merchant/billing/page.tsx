@@ -22,6 +22,14 @@ interface MerchantLocation {
   status: string;
 }
 
+interface MerchantPlanAccess {
+  planId: MerchantBillingPlanId;
+  planName: string;
+  accessActive: boolean;
+  accessSource: 'starter' | 'trial' | 'paid';
+  features: Record<string, boolean>;
+}
+
 interface MerchantEnrollment {
   id: string;
   application_id: string;
@@ -53,6 +61,14 @@ interface MerchantInvoice {
   note: string | null;
 }
 
+interface MerchantPaymentAttempt {
+  id: number;
+  invoice_id: string;
+  status: 'initializing' | 'queued' | 'unknown' | 'paid' | 'failed' | 'review';
+  created_at: string;
+  updated_at: string;
+}
+
 interface MerchantWeeklyReview {
   id: string;
   enrollment_id: string;
@@ -71,10 +87,21 @@ interface BillingData {
   enrollments: MerchantEnrollment[];
   invoices: MerchantInvoice[];
   reviews: MerchantWeeklyReview[];
+  paymentAttempts: MerchantPaymentAttempt[];
+  planAccessByLocation: Record<string, MerchantPlanAccess>;
 }
 
-const emptyData: BillingData = { locations: [], enrollments: [], invoices: [], reviews: [] };
+const emptyData: BillingData = { locations: [], enrollments: [], invoices: [], reviews: [], paymentAttempts: [], planAccessByLocation: {} };
 const currency = new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 });
+const merchantFeatureLabels: Record<string, string> = {
+  staffManagement: 'Staff roles and access controls',
+  supplierProcurement: 'Supplier procurement',
+  customerInsights: 'Customer behavior insights',
+  customerMarketing: 'Customer groups and in-app offers',
+  expenseLedger: 'Expense ledger',
+  operationsToolkit: 'Staff shifts and returnable stock',
+  multiLocation: 'Multi-location management'
+};
 
 function money(amount: number) {
   return `KES ${currency.format(amount)}`;
@@ -210,6 +237,7 @@ export default function MerchantBillingPage() {
   const [accessToken, setAccessToken] = useState('');
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [paymentPhone, setPaymentPhone] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -243,7 +271,9 @@ export default function MerchantBillingPage() {
               locations: result.locations || [],
               enrollments: result.enrollments || [],
               invoices: result.invoices || [],
-              reviews: result.reviews || []
+              reviews: result.reviews || [],
+              paymentAttempts: result.paymentAttempts || [],
+              planAccessByLocation: result.planAccessByLocation || {}
             };
             if (nextData.locations.length || nextData.enrollments.length || token === tokens[tokens.length - 1]) {
               if (active) {
@@ -315,7 +345,9 @@ export default function MerchantBillingPage() {
         locations: billing.locations || [],
         enrollments: billing.enrollments || [],
         invoices: billing.invoices || [],
-        reviews: billing.reviews || []
+        reviews: billing.reviews || [],
+        paymentAttempts: billing.paymentAttempts || [],
+        planAccessByLocation: billing.planAccessByLocation || {}
       });
       setMessage(action === 'accept_offer'
         ? 'Offer accepted. Your free trial starts when OnlineBar activates it; your start and end dates will appear here.'
@@ -333,6 +365,53 @@ export default function MerchantBillingPage() {
       reviews: [review, ...current.reviews.filter(existing => existing.id !== review.id)]
     }));
     setMessage(`Week ${review.review_week} feedback submitted. Thanks for helping improve OnlineBar.`);
+  }
+
+  async function payInvoice(invoice: MerchantInvoice) {
+    if (!accessToken || !paymentPhone.trim()) {
+      setError('Enter the M-Pesa number that should receive the payment prompt.');
+      return;
+    }
+    setWorkingId(invoice.id);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/merchant/billing', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'pay_invoice', invoiceId: invoice.id, phone: paymentPhone })
+      });
+      const result = await response.json() as { error?: string; message?: string };
+      if (!response.ok) throw new Error(result.error || 'The payment prompt could not be started.');
+      setMessage(result.message || 'M-Pesa prompt sent. Complete it on your phone; waiting for provider verification.');
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 5000));
+        const billingResponse = await fetch('/api/merchant/billing', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store'
+        });
+        const billing = await billingResponse.json() as Partial<BillingData> & { error?: string };
+        if (!billingResponse.ok) throw new Error(billing.error || 'Payment was sent, but its status could not be refreshed.');
+        const nextData = {
+          locations: billing.locations || [],
+          enrollments: billing.enrollments || [],
+          invoices: billing.invoices || [],
+          reviews: billing.reviews || [],
+          paymentAttempts: billing.paymentAttempts || [],
+          planAccessByLocation: billing.planAccessByLocation || {}
+        };
+        setData(nextData);
+        if (nextData.invoices.some(current => current.id === invoice.id && current.status === 'paid')) {
+          setMessage('Payment verified. Your invoice is marked paid, and plan access follows its listed coverage dates.');
+          return;
+        }
+      }
+      setMessage('No payment confirmation yet. Complete the M-Pesa prompt and refresh this page later. Do not start another prompt while this payment is pending.');
+    } catch (paymentError) {
+      setError(paymentError instanceof Error ? paymentError.message : 'The payment prompt could not be started.');
+    } finally {
+      setWorkingId(null);
+    }
   }
 
   return (
@@ -389,9 +468,6 @@ export default function MerchantBillingPage() {
                   <span className="text-3xl font-black">{money(plan.monthlyPriceKes)}</span>
                   <span className="text-sm font-semibold text-slate-500"> / month</span>
                 </p>
-                {'extraLocationMonthlyPriceKes' in plan && (
-                  <p className="mt-1 text-xs text-slate-500">{money(plan.extraLocationMonthlyPriceKes)} per additional location/month</p>
-                )}
                 <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">{MERCHANT_TRIAL_DAYS}-day pilot · weekly feedback · billed monthly after trial</p>
                 <ul className="mt-4 space-y-3">
                   {plan.benefits.map(benefit => (
@@ -410,6 +486,38 @@ export default function MerchantBillingPage() {
             These are standard prices. Discounts or special pilot terms are displayed in your account below. Your written, accepted offer and issued invoices take precedence if they differ.
           </p>
         </section>
+
+        {signedIn && data.locations.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="text-xl font-black">Features currently enabled</h2>
+            <p className="mt-1 text-sm text-slate-600">Premium tools unlock only during an active pilot or a verified paid subscription period.</p>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {data.locations.map(location => {
+                const access = data.planAccessByLocation[location.id];
+                return (
+                  <article key={location.id} className="rounded-xl bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-black">{location.trading_name || location.business_name}</h3>
+                      <span className={`rounded-full px-3 py-1 text-xs font-black ${access?.accessActive ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-700'}`}>
+                        {access?.accessActive ? `${access.planName} · ${access.accessSource}` : 'No active subscription'}
+                      </span>
+                    </div>
+                    <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                      {Object.entries(merchantFeatureLabels).map(([feature, label]) => (
+                        <li key={feature} className={access?.features[feature] ? 'font-semibold text-emerald-800' : 'text-slate-500'}>
+                          {access?.features[feature] ? '✓' : '–'} {label}
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs leading-5 text-slate-500">
+              Live rider location is not available in the merchant portal yet. Rider tracking requires a separate rider opt-in and privacy safeguards.
+            </p>
+          </section>
+        )}
 
         {error && (
           <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
@@ -577,7 +685,11 @@ export default function MerchantBillingPage() {
                       {invoices.length === 0
                         ? <p className="mt-2 text-sm text-slate-500">{enrollment.status === 'active' && !trialIsActive ? 'No subscription invoice has been issued yet.' : 'No invoices have been issued.'}</p>
                         : <div className="mt-3 space-y-2">
-                          {invoices.map(invoice => (
+                          {invoices.map(invoice => {
+                            const paymentAttempt = data.paymentAttempts.find(attempt => attempt.invoice_id === invoice.id);
+                            const paymentPending = paymentAttempt && ['initializing', 'queued'].includes(paymentAttempt.status);
+                            const paymentNeedsReview = paymentAttempt && ['unknown', 'review'].includes(paymentAttempt.status);
+                            return (
                             <div key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3">
                               <div>
                                 <p className="text-sm font-bold">{invoice.invoice_number} · {invoice.invoice_type === 'onboarding_fee' ? 'One-time onboarding' : 'Monthly subscription'} · {money(invoice.amount_kes)}</p>
@@ -587,12 +699,36 @@ export default function MerchantBillingPage() {
                                   {invoice.payment_reference ? ` · ${invoice.payment_method?.toUpperCase()} reference ${invoice.payment_reference}` : ''}
                                 </p>
                                 {invoice.note && <p className="mt-1 text-xs text-slate-500">{invoice.note}</p>}
+                                {paymentPending && <p className="mt-1 text-xs font-semibold text-amber-800">M-Pesa prompt pending. Check the phone before attempting another payment.</p>}
+                                {paymentNeedsReview && <p className="mt-1 text-xs font-semibold text-rose-800">Payment needs OnlineBar review. Do not retry until it is reconciled.</p>}
+                                {paymentAttempt?.status === 'failed' && <p className="mt-1 text-xs font-semibold text-rose-700">The last M-Pesa attempt failed. You can try again.</p>}
                               </div>
                               <span className={`rounded-full px-3 py-1 text-xs font-black ${invoice.status === 'paid' ? 'bg-emerald-100 text-emerald-900' : invoice.status === 'pending' && invoice.due_date < dateOnly(new Date()) ? 'bg-rose-100 text-rose-900' : invoice.status === 'pending' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>
                                 {invoiceLabel(invoice)}
                               </span>
+                              {invoice.status === 'pending' && !paymentPending && !paymentNeedsReview && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="tel"
+                                    value={paymentPhone}
+                                    onChange={event => setPaymentPhone(event.target.value)}
+                                    placeholder="M-Pesa number"
+                                    aria-label="M-Pesa phone number for invoice payment"
+                                    className="h-10 w-44 rounded-lg border border-slate-300 px-3 text-sm"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={workingId !== null}
+                                    onClick={() => void payInvoice(invoice)}
+                                    className="inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-3 text-xs font-black text-white disabled:opacity-50"
+                                  >
+                                    {workingId === invoice.id && <Loader2 size={14} className="mr-2 animate-spin" />}
+                                    Pay with M-Pesa
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                          ))}
+                          );})}
                         </div>}
                     </div>
                   </article>

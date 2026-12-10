@@ -1147,6 +1147,7 @@ function RiderDashboardContent() {
                         </div>
                     </div>
                     <div className="flex items-center gap-2">
+                        {!supportPreview && <Link href="/updates" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Updates</Link>}
                         <span className="hidden items-center gap-2 rounded-full border border-slate-200 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-700 sm:flex">
                             <span className={`h-2 w-2 rounded-full ${isOnline ? 'animate-pulse bg-emerald-500' : 'bg-slate-300'}`} />
                             {isOnline ? 'Online' : 'Offline'}

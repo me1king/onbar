@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { findMerchantStaffMembership, verifyMerchantStaffPin } from '@/lib/merchantStaff.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -117,8 +118,18 @@ export async function GET(request: Request) {
         assignedRows = data || [];
       }
       const applications = [...byId.values(), ...assignedRows];
+      const planResults = await Promise.all(applications.map(async application => ({
+        application,
+        access: await getMerchantPlanAccess(context.database, application.id)
+      })));
+      const entitledApplications = planResults
+        .filter(result => result.access.features.staffManagement)
+        .map(result => result.application);
+      if (!entitledApplications.length && applications.length) {
+        return NextResponse.json({ error: 'Staff management requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+      }
       return NextResponse.json({
-        locations: applications.map(application => ({
+        locations: entitledApplications.map(application => ({
           id: application.id,
           businessName: application.business_name,
           role: byId.has(application.id) ? 'owner' : roleByApplication.get(application.id) || 'cashier'
@@ -129,6 +140,10 @@ export async function GET(request: Request) {
     const { application, role, error } = await getApplicationAccess(context, applicationId);
     if (error) throw error;
     if (!application || !role) return NextResponse.json({ error: 'This location is not linked to your verified account.' }, { status: 404 });
+    const planAccess = await getMerchantPlanAccess(context.database, application.id);
+    if (!planAccess.features.staffManagement) {
+      return NextResponse.json({ error: 'Staff management requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+    }
 
     const ownMembership = role === 'owner'
       ? null
@@ -191,6 +206,10 @@ export async function POST(request: Request) {
   if (application.status !== 'approved') return NextResponse.json({ error: 'Staff management is available after business approval.' }, { status: 403 });
 
   try {
+    const planAccess = await getMerchantPlanAccess(context.database, application.id);
+    if (!planAccess.features.staffManagement) {
+      return NextResponse.json({ error: 'Staff management requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+    }
     if (body.action === 'reset-pin') {
       if (role !== 'owner') return NextResponse.json({ error: 'Only the business owner can reset a staff PIN.' }, { status: 403 });
       const membershipId = typeof body.membershipId === 'string' ? body.membershipId : '';

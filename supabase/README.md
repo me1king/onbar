@@ -4,40 +4,71 @@
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
 `MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
-`MERCHANT_PILOT_BILLING_MIGRATION.sql`. Admins can open
+`MERCHANT_PILOT_BILLING_MIGRATION.sql`, then
+`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`. New pilot offers have a fixed
+35-day free trial and five weekly feedback reviews; existing accepted offers
+retain their originally agreed trial length when this updated migration is
+reapplied. Admins can open
 **Operations → Merchant Pilots & Billing** after a merchant application has
 been approved. The console records offer terms (plan, monthly price, setup fee,
-discount, and the fixed 60-day free trial). Merchants review, accept, or decline
+discount, and the fixed 35-day free trial). Merchants review, accept, or decline
 offers at `/merchant/billing`; an accepted offer still requires admin activation
-before the 60-day trial starts. The pilot requires one merchant review every
-seven days (eight reviews total). Merchants rate the experience and report what
+before the 35-day trial starts. The pilot requires one merchant review every
+seven days (five reviews total). Merchants rate the experience and report what
 worked well, what needs fixing, what to add, and what to remove. Submissions are
 available to admins in the pilot console and are append-only. Activation,
 completion, and cancellation are admin-managed. Decisions and
 invoice/payment references are retained in an append-only audit log.
 If an earlier version of this pilot migration was already applied, run the
-updated SQL again: new offers use 60 days while existing offers keep their
+updated SQL again: new offers use 35 days while existing offers keep their
 original agreed trial length.
 
 An accepted offer with a non-zero setup fee creates an onboarding invoice.
-Admins can also create subscription invoices after the agreed trial ends, then
-record a verified payment reference, waive, or void an unpaid invoice. This is
-an administrative invoice ledger only: it does not send offers, issue M-Pesa
-STK prompts, automatically collect recurring payments, send payment or weekly
-feedback reminders, or enforce subscription entitlements. Verify a receipt
-against the provider or bank record before marking an invoice paid. Configure
-and test a platform
-payment-provider integration separately before claiming automatic collection. This is
-an administrative invoice ledger, not a fully automated subscription platform.
+Admins create subscription invoices after the agreed trial ends, then can
+record a verified external payment, waive, or void an unpaid invoice. With
+`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql` and PayHero configured, merchants
+can also initiate a one-time M-Pesa prompt for an issued pending invoice;
+the callback verifies the provider reference, checkout, amount, and currency
+before marking it paid. This is not a recurring debit, plan auto-renewal, or
+merchant-selected plan checkout: administrators still set plans/prices and
+issue invoices. Paid feature access begins only after a verified paid invoice
+covers the current billing period. Test PayHero callbacks in staging before
+enabling this flow in production.
 
-Merchants can review standard plan prices, included features, their accepted
-offer terms, trial end date, post-trial monthly amount, invoices, and submit
-weekly pilot feedback at
+Growth and Multi-location access is enforced by the merchant APIs for staff
+management, supplier procurement, customer insights and in-app marketing,
+expense tracking, and the operations toolkit. Multi-location also has a
+separate location entitlement. These features require an active trial or a
+paid subscription period; a plan label alone does not grant access. Rider live
+location is not currently a merchant subscription feature. Multi-location
+subscriptions permit branch invitations only while active and cap the business
+at three approved locations; larger rollouts need an administrator-approved
+commercial arrangement. Merchants can review
+standard plan prices, included features, their accepted offer terms, trial end
+date, post-trial monthly amount, invoices, and submit weekly pilot feedback at
 `/merchant/billing`. The standard options are Starter at KES 2,500/month,
 Growth at KES 5,500/month, and Multi-location at KES 12,000/month for up to
-three locations, with KES 2,000/month per additional location. An admin's
+three locations. An admin's
 accepted offer and issued invoices are authoritative if they differ from the
 standard price card.
+
+## Audience-targeted platform updates
+
+After applying `CUSTOMER_MESSAGING_MIGRATION.sql`, apply
+`PLATFORM_UPDATES_MIGRATION.sql`. Admins with marketing permission can publish
+role-specific updates and in-app offers at `/lord/updates`; the admin view
+shows every audience and active/inactive item. The shared `/updates` page only
+shows customers' public/customer items to customers, approved merchants' items
+to verified merchant accounts and active merchant staff, and rider items to
+active verified sessions authenticated with the rider token. Customer offers
+are shown only to signed-in customers who have both marketing and in-app
+marketing consent; non-promotional customer updates can be read without those
+consents. Admins can view all platform updates and offers. Deactivated and
+expired items remain visible in the admin audit list, not in audience feeds.
+This feature displays in-app information only; it does not send SMS, WhatsApp,
+email, or push campaigns. Existing merchant billing offers, marketplace
+offers, coupons, and customer campaigns remain managed in their respective
+workspaces, linked from the admin updates page.
 
 ## Checkout retry protection and operations metrics
 
@@ -55,13 +86,17 @@ stale-payment signal only; it does not query a payment provider or reconcile the
 order. Notification metrics show as unavailable until
 `CUSTOMER_NOTIFICATION_AUTOMATION_MIGRATION.sql` is installed.
 
-This dashboard is not an alerting or reconciliation service. No Sentry DSN,
-phone/WhatsApp alert destination, uptime monitor, or scheduled pending-payment
-checker is configured by these migrations. Daraja callbacks remain the
-authoritative payment confirmation path: do not automatically mark an order
-paid from a status-only query without matching amount and receipt data. Configure
-provider-backed pending checks and reconciliation only after validating those
-fields against the provider's source of truth.
+The scheduled GitHub Actions **Payment reconciliation** workflow checks stale
+PayHero and Daraja attempts every ten minutes. Configure the GitHub `production`
+environment secrets `PRODUCTION_BASE_URL` and `PAYMENT_RECONCILIATION_SECRET`,
+and set the same random secret (at least 32 characters) as
+`PAYMENT_RECONCILIATION_SECRET` in the deployed app. The job checks PayHero
+references, checkout IDs, status, exact whole-KSh amount, and currency before
+settling. Daraja status queries can confirm failure, but a successful query
+omits the receipt and payer metadata required for safe settlement; those
+attempts remain unresolved for the callback or manual review. This workflow
+does not issue payment prompts or settle Daraja successes from status alone.
+Review GitHub Actions failures and the admin payment dashboard routinely.
 
 For rollout, apply the migration in staging first, run
 `npm run test:reliability` and the project's type/lint checks, then verify
@@ -87,8 +122,24 @@ Authorized admin users can review the last 30 days of adoption and contributor
 names with masked phone numbers under **Finance → Split Payment Usage**. The
 expiry is enforced when reserving each payment and when the share page is
 accessed; there is no scheduled expiry worker. Partial-payment refunds are
-flagged for manual support and are not automated. Test both Daraja and PayHero
-sandbox callbacks and fulfillment in staging before enabling this for customers.
+never sent by OnBar. Apply `SPLIT_PAYMENT_REFUNDS_MIGRATION.sql` after the two
+split-payment migrations to enable auditable refund cases in **Finance → Split
+Payment Usage**. The app reserves requested amounts against each verified
+contribution, prevents requests above the remaining contribution amount, and
+records the provider reference and admin who confirmed an externally issued
+refund. Configure an authorized finance/payout admin to issue the refund in the
+provider or bank first; then record the actual provider reference. Test both
+Daraja and PayHero sandbox callbacks and fulfillment in staging before enabling
+this for customers.
+
+The GitHub Actions **Staging split-payment smoke check** is a read-only check
+for an already-created split-payment link. Add `STAGING_BASE_URL` and
+`STAGING_SPLIT_PAYMENT_TOKEN` as secrets in the GitHub `staging` environment,
+then run the workflow manually. The link token grants access to the order's
+payment summary, so keep it private and update it before each run. This smoke
+check verifies the deployed API, database-backed split-payment summary, and
+balance totals; it does not send an M-Pesa prompt or replace Daraja/PayHero
+sandbox transactions, callback verification, or fulfillment testing.
 
 ## Merchant staff roles and PINs
 

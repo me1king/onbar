@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -113,6 +114,15 @@ export async function GET(request: Request) {
   const { data: location, error: locationError } = await verifyMerchantLocation(account.database, applicationId, account.email);
   if (locationError) return unavailable(locationError);
   if (!location) return NextResponse.json({ error: 'That approved business location is not linked to your account.' }, { status: 403 });
+  let planAccess;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, applicationId);
+  } catch (error) {
+    return unavailable(error instanceof Error ? { message: error.message } : { message: 'Plan access could not be verified.' });
+  }
+  if (!planAccess.features.supplierProcurement) {
+    return NextResponse.json({ error: 'Supplier procurement requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
 
   const { data: requests, error } = await account.database.from('merchant_procurement_requests')
     .select('id,application_id,title,requested_items,status,awarded_quote_id,created_at,updated_at')
@@ -152,6 +162,15 @@ export async function POST(request: Request) {
   const { data: location, error: locationError } = await verifyMerchantLocation(account.database, applicationId, account.email);
   if (locationError) return unavailable(locationError);
   if (!location) return NextResponse.json({ error: 'That approved business location is not linked to your account.' }, { status: 403 });
+  let planAccess;
+  try {
+    planAccess = await getMerchantPlanAccess(account.database, applicationId);
+  } catch (error) {
+    return unavailable(error instanceof Error ? { message: error.message } : { message: 'Plan access could not be verified.' });
+  }
+  if (!planAccess.features.supplierProcurement) {
+    return NextResponse.json({ error: 'Supplier procurement requires an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
 
   if (body.action === 'create-request') {
     const title = typeof body.title === 'string' ? body.title.trim() : '';

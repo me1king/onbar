@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -163,6 +164,40 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (businessError) return unavailable(businessError);
     if (!business) return NextResponse.json({ error: 'Register your approved business location before adding branches.' }, { status: 409 });
+
+    const { data: linkedLocations, error: linkedLocationsError } = await owner.database
+      .from('merchant_applications')
+      .select('id,status')
+      .eq('business_id', business.id)
+      .neq('status', 'rejected');
+    if (linkedLocationsError) return unavailable(linkedLocationsError);
+    const planResults = await Promise.all((linkedLocations || [])
+      .filter(location => location.status === 'approved')
+      .map(async location => {
+      try {
+        return await getMerchantPlanAccess(owner.database, location.id);
+      } catch (error) {
+        return { error };
+      }
+    }));
+    const planFailure = planResults.find(result => 'error' in result);
+    if (planFailure && 'error' in planFailure) return unavailable(planFailure.error);
+    if (!planResults.some(result => 'features' in result && result.features.multiLocation)) {
+      return NextResponse.json({ error: 'Adding branches requires an active Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+    }
+
+    const now = new Date().toISOString();
+    const [{ count: openInvites, error: inviteCountError }] = await Promise.all([
+      owner.database.from('merchant_business_branch_invites')
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', business.id)
+        .is('used_application_id', null)
+        .gt('expires_at', now)
+    ]);
+    if (inviteCountError) return unavailable(inviteCountError);
+    if ((linkedLocations?.length || 0) + (openInvites || 0) >= 3) {
+      return NextResponse.json({ error: 'The Multi-location plan includes up to three approved locations. Contact OnlineBar for a larger deployment.' }, { status: 409 });
+    }
 
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');

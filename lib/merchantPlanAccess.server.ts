@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getMerchantBillingPlan, type MerchantBillingPlanId } from '@/lib/merchantBilling';
-import { hasMerchantPlanFeatureAccess, isMerchantPlanCurrentlyActive, type MerchantAccessEnrollment, type MerchantPaidSubscriptionPeriod } from '@/lib/merchantPlanAccess';
+import { hasMerchantPlanFeature, isMerchantPlanCurrentlyActive, type MerchantAccessEnrollment, type MerchantPaidSubscriptionPeriod } from '@/lib/merchantPlanAccess';
 import { todayInKenya } from '@/lib/merchantCloseout';
 
 export async function getMerchantPlanAccess(database: SupabaseClient, applicationId: string) {
@@ -26,11 +26,22 @@ export async function getMerchantPlanAccess(database: SupabaseClient, applicatio
   const paidPeriods = (invoicesResult.data || []) as MerchantPaidSubscriptionPeriod[];
   const enrollment = rows.find(row => isMerchantPlanCurrentlyActive(row, paidPeriods, today));
   const plan = enrollment ? getMerchantBillingPlan(enrollment.plan) : undefined;
+  const accessActive = Boolean(enrollment);
+  const features = {
+    staffManagement: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'staffManagement'),
+    supplierProcurement: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'supplierProcurement'),
+    customerInsights: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'customerInsights'),
+    customerMarketing: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'customerMarketing'),
+    expenseLedger: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'expenseLedger'),
+    operationsToolkit: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'operationsToolkit'),
+    multiLocation: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'multiLocation')
+  };
   return {
     planId: (plan?.id || 'starter') as MerchantBillingPlanId,
     planName: plan?.name || 'Starter',
-    marketingToolsEnabled: Boolean(plan && hasMerchantPlanFeatureAccess(plan.id)),
-    accessActive: Boolean(enrollment),
-    accessSource: !enrollment ? 'starter' : enrollment.status === 'active' ? 'trial' : 'paid'
+    marketingToolsEnabled: features.customerMarketing,
+    accessActive,
+    accessSource: !enrollment ? 'starter' : enrollment.status === 'active' ? 'trial' : 'paid',
+    features
   };
 }
