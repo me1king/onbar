@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { featureHistory } from '@/lib/featureHistory';
+import { platformUpdateDate } from '@/lib/platformUpdates.mjs';
 
 type Update = {
   id: string;
@@ -70,7 +71,7 @@ export default function UpdatesPage() {
           is_history: true
         }));
       setUpdates([...(result.updates || []), ...historicalReleases]
-        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
+          .sort((left, right) => new Date(platformUpdateDate(right)).getTime() - new Date(platformUpdateDate(left)).getTime()));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Updates could not be loaded.');
     } finally {
@@ -151,7 +152,7 @@ export default function UpdatesPage() {
               <h2 className="mt-3 text-xl font-black">{update.title}</h2>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{update.message}</p>
               <p className="mt-4 text-xs text-slate-400">
-                {update.is_history ? 'Released' : 'Published'} {new Date(update.created_at).toLocaleDateString()}
+                {update.is_history || update.content_type === 'feature' ? 'Released' : 'Published'} {new Date(platformUpdateDate(update)).toLocaleDateString()}
               </p>
               {update.action_url && (
                 <Link href={update.action_url} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-bold text-white">

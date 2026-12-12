@@ -6,6 +6,7 @@ import { Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { featureHistory } from '@/lib/featureHistory';
+import { platformUpdateDate } from '@/lib/platformUpdates.mjs';
 
 type PlatformUpdate = {
   id: string;
@@ -69,7 +70,7 @@ export default function AdminUpdatesPage() {
         is_history: true
       }));
       setUpdates([...(result.updates || []), ...historicalReleases]
-        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
+        .sort((left, right) => new Date(platformUpdateDate(right)).getTime() - new Date(platformUpdateDate(left)).getTime()));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Updates could not be loaded.');
     } finally {
@@ -220,7 +221,7 @@ export default function AdminUpdatesPage() {
                 {update.is_history
                   ? <span>Historical archive · audiences: {featureHistory.find(release => release.id === update.id)?.audiences.join(', ')}</span>
                   : <span>{update.is_active ? 'Active' : 'Inactive'}</span>}
-                <span>{update.is_history ? 'Released' : 'Starts'} {new Date(update.is_history ? update.created_at : update.starts_at).toLocaleString()}</span>
+                <span>{update.is_history || update.content_type === 'feature' ? 'Released' : 'Starts'} {new Date(platformUpdateDate(update)).toLocaleString()}</span>
                 {update.ends_at && <span>Ends {new Date(update.ends_at).toLocaleString()}</span>}
                 {update.created_by && <span>Created by {update.created_by}</span>}
                 {update.updated_by && <span>Last changed by {update.updated_by}</span>}

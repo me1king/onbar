@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Bell, ExternalLink, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { featureHistory } from '@/lib/featureHistory';
+import { platformUpdateDate } from '@/lib/platformUpdates.mjs';
 
 type MerchantUpdate = {
   id: string;
@@ -63,7 +64,7 @@ export default function MerchantUpdatesPage() {
           is_history: true
         }));
       setUpdates([...liveUpdates, ...historicalReleases]
-        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
+          .sort((left, right) => new Date(platformUpdateDate(right)).getTime() - new Date(platformUpdateDate(left)).getTime()));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Merchant updates could not be loaded.');
     } finally {
@@ -134,7 +135,7 @@ export default function MerchantUpdatesPage() {
               <h2 className="mt-3 text-xl font-black">{update.title}</h2>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{update.message}</p>
               <p className="mt-4 text-xs text-slate-400">
-                {update.is_history ? 'Released' : 'Published'} {new Date(update.created_at).toLocaleDateString()}
+                {update.is_history || update.content_type === 'feature' ? 'Released' : 'Published'} {new Date(platformUpdateDate(update)).toLocaleDateString()}
               </p>
               {update.action_url && (
                 <Link
