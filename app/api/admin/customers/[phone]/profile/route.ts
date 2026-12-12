@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
+import { analyticsConsentGranted, latestSessionConsent } from '@/lib/customerConsent.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -206,21 +207,19 @@ export async function GET(
     const sessionQueries = [];
     if (profile?.id) {
       sessionQueries.push(database.from('customer_sessions')
-        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,created_at')
+        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,analytics_consent_updated_at,created_at')
         .eq('user_id', profile.id)
-        .eq('analytics_consent', true)
         .order('created_at', { ascending: false })
         .limit(100));
     }
     for (let index = 0; index < linkedSessionIds.length; index += 100) {
       sessionQueries.push(database.from('customer_sessions')
-        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,created_at')
+        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,analytics_consent_updated_at,created_at')
         .in('id', linkedSessionIds.slice(index, index + 100))
-        .eq('analytics_consent', true)
         .order('created_at', { ascending: false }));
     }
     const sessionResults = await Promise.all(sessionQueries);
-    const sessionRows = sessionResults.flatMap(result => {
+    const candidateSessions = sessionResults.flatMap(result => {
       if (result.error) {
         console.error('[CustomerProfile] Could not load linked customer sessions:', result.error);
         warnings.push('Some visit analytics could not be loaded.');
@@ -228,27 +227,10 @@ export async function GET(
       }
       return result.data || [];
     });
-    const sessionsById = new Map(sessionRows.map(row => [row.id, row] as const));
-    for (const order of orders) {
-      if (!order.session_id || sessionsById.has(order.session_id)) continue;
-      sessionsById.set(order.session_id, {
-        id: order.session_id,
-        user_id: order.user_id,
-        anonymous_id: null,
-        source_channel: null,
-        entry_page: null,
-        current_page: null,
-        last_seen_at: order.created_at,
-        total_active_time_sec: 0,
-        device_info: null,
-        analytics_consent: false,
-        created_at: order.created_at
-      });
-    }
-    const candidateSessions = [...sessionsById.values()]
-      .filter(row => row.analytics_consent === true)
+    const orderedSessions = [...candidateSessions]
       .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
-    const anonymousIds = [...new Set(candidateSessions
+    const latestConsentSession = latestSessionConsent(candidateSessions);
+    const anonymousIds = [...new Set(orderedSessions
       .map(row => row.anonymous_id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0))];
     const consentResult = profile?.id
@@ -266,8 +248,10 @@ export async function GET(
       warnings.push('Consent preferences could not be loaded.');
     }
     const consent = Array.isArray(consentResult.data) ? consentResult.data[0] || null : consentResult.data;
-    const analyticsAllowed = !consentResult.error && consent?.analytics === true;
-    const uniqueSessions = analyticsAllowed ? candidateSessions : [];
+    const analyticsAllowed = analyticsConsentGranted(consentResult.error ? null : consent, orderedSessions);
+    const uniqueSessions = analyticsAllowed
+      ? orderedSessions.filter(row => row.analytics_consent === true)
+      : [];
     const sessionIds = uniqueSessions.map(row => row.id);
     const eventSessionBatches = Array.from({ length: Math.ceil(sessionIds.length / 100) }, (_, index) =>
       sessionIds.slice(index * 100, index * 100 + 100)
@@ -489,7 +473,7 @@ export async function GET(
       : latestIncompleteCheckout ? 'Checkout started without a completed order'
         : null;
 
-    const sessionStartTimes = new Map(sessionRows.map(session => [
+    const sessionStartTimes = new Map(uniqueSessions.map(session => [
       session.id,
       new Date(session.created_at).getTime()
     ] as const));
@@ -761,7 +745,17 @@ export async function GET(
             marketing: consent.marketing === true,
             in_app_marketing: consent.in_app_marketing === true,
             personalization: consent.personalization === true,
-            updated_at: typeof consent.updated_at === 'string' ? consent.updated_at : null
+            updated_at: typeof consent.updated_at === 'string' ? consent.updated_at : null,
+            source: 'account' as const
+          } : latestConsentSession ? {
+            analytics: latestConsentSession.analytics_consent === true,
+            marketing: false,
+            in_app_marketing: false,
+            personalization: false,
+            updated_at: typeof latestConsentSession.analytics_consent_updated_at === 'string'
+              ? latestConsentSession.analytics_consent_updated_at
+              : null,
+            source: 'session' as const
           } : null,
           age_verification_status: idCheckError ? 'Unavailable'
             : idChecks.length ? 'Verified at delivery'

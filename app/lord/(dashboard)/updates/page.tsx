@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { featureHistory } from '@/lib/featureHistory';
 
 type PlatformUpdate = {
   id: string;
@@ -20,6 +21,7 @@ type PlatformUpdate = {
   created_at: string;
   updated_by: string | null;
   updated_at: string;
+  is_history?: boolean;
 };
 
 const audiences = [
@@ -50,7 +52,24 @@ export default function AdminUpdatesPage() {
       const response = await fetch('/api/platform-updates', { cache: 'no-store' });
       const result = await response.json() as { updates?: PlatformUpdate[]; error?: string };
       if (!response.ok) throw new Error(result.error || 'Updates could not be loaded.');
-      setUpdates(result.updates || []);
+      const historicalReleases: PlatformUpdate[] = featureHistory.map(release => ({
+        id: release.id,
+        title: release.title,
+        message: release.message,
+        target_audience: release.audiences.includes('all') ? 'all' : release.audiences[0],
+        content_type: 'feature',
+        action_url: null,
+        is_active: true,
+        starts_at: `${release.date}T00:00:00Z`,
+        ends_at: null,
+        created_by: 'Repository history archive',
+        created_at: `${release.date}T12:00:00Z`,
+        updated_by: null,
+        updated_at: `${release.date}T12:00:00Z`,
+        is_history: true
+      }));
+      setUpdates([...(result.updates || []), ...historicalReleases]
+        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Updates could not be loaded.');
     } finally {
@@ -174,8 +193,9 @@ export default function AdminUpdatesPage() {
 
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-black">All updates and offers ({updates.length})</h2>
+            <h2 className="text-xl font-black">All releases, updates and offers ({updates.length})</h2>
             <Link href="/updates" className="text-sm font-bold text-emerald-800 underline">View public Updates page</Link>
+            <Link href="/merchant/updates" className="text-sm font-bold text-indigo-800 underline">Preview merchant board</Link>
           </div>
           {loading && <p className="text-sm text-slate-500">Loading all audiences…</p>}
           {!loading && updates.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">No feature releases, updates, or offers have been published yet.</p>}
@@ -190,13 +210,17 @@ export default function AdminUpdatesPage() {
                       : <Megaphone size={16} className="text-emerald-700" />}
                   <span className="text-xs font-black uppercase tracking-wide">{update.content_type === 'feature' ? 'Feature release' : update.content_type} · {update.target_audience}</span>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => void setActive(update)}>{update.is_active ? 'Deactivate' : 'Activate'}</Button>
+                {!update.is_history && (
+                  <Button size="sm" variant="outline" onClick={() => void setActive(update)}>{update.is_active ? 'Deactivate' : 'Activate'}</Button>
+                )}
               </div>
               <h3 className="mt-3 font-black">{update.title}</h3>
               <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{update.message}</p>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                <span>{update.is_active ? 'Active' : 'Inactive'}</span>
-                <span>Starts {new Date(update.starts_at).toLocaleString()}</span>
+                {update.is_history
+                  ? <span>Historical archive · audiences: {featureHistory.find(release => release.id === update.id)?.audiences.join(', ')}</span>
+                  : <span>{update.is_active ? 'Active' : 'Inactive'}</span>}
+                <span>{update.is_history ? 'Released' : 'Starts'} {new Date(update.is_history ? update.created_at : update.starts_at).toLocaleString()}</span>
                 {update.ends_at && <span>Ends {new Date(update.ends_at).toLocaleString()}</span>}
                 {update.created_by && <span>Created by {update.created_by}</span>}
                 {update.updated_by && <span>Last changed by {update.updated_by}</span>}

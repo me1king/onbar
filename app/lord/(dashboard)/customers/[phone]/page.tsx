@@ -119,7 +119,7 @@ interface Customer360 {
         checkout_drop_off_step: string | null;
         preferred_payment_method: string | null;
         payment_failure_count: number;
-        consent: { analytics: boolean; marketing: boolean; personalization: boolean; updated_at: string | null } | null;
+        consent: { analytics: boolean; marketing: boolean; personalization: boolean; updated_at: string | null; source?: 'account' | 'session' } | null;
         age_verification_status: string;
         last_id_check_at: string | null;
         rider_rating_given: number | null;
@@ -507,9 +507,12 @@ export default function CustomerProfilePage() {
                             <Metric label="Checkout drop-off" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.checkout_drop_off_step || 'No abandoned checkout detected'} />
                             <Metric label="Preferred payment" value={data.experience.preferred_payment_method || 'Not recorded'} detail={`${data.experience.payment_failure_count} payment failures`} />
                             <Metric label="Zero-result searches" value={!analyticsAvailable ? 'Hidden · no consent' : `${data.experience.zero_result_search_count}`} detail={analyticsAvailable ? data.experience.zero_result_search_terms.map(item => `${item.term} (${item.count})`).join(', ') || 'No zero-result queries' : undefined} />
-                            <Metric label="Consent" value={data.experience.consent ? `Analytics ${data.experience.consent.analytics ? 'on' : 'off'} · Marketing ${data.experience.consent.marketing ? 'on' : 'off'} · Personalization ${data.experience.consent.personalization ? 'on' : 'off'}` : 'No consent record'} detail={data.experience.consent?.updated_at ? `Updated ${new Date(data.experience.consent.updated_at).toLocaleString()}` : undefined} />
+                            <Metric label="Consent" value={data.experience.consent ? data.experience.consent.source === 'session'
+                                ? `Session analytics ${data.experience.consent.analytics ? 'on' : 'off'} · Other preferences not recorded`
+                                : `Analytics ${data.experience.consent.analytics ? 'on' : 'off'} · Marketing ${data.experience.consent.marketing ? 'on' : 'off'} · Personalization ${data.experience.consent.personalization ? 'on' : 'off'}`
+                                : 'No consent record'} detail={data.experience.consent?.updated_at ? `Updated ${new Date(data.experience.consent.updated_at).toLocaleString()}` : data.experience.consent?.source === 'session' ? 'Latest recorded session choice; account preferences are not linked.' : undefined} />
                             <Metric label="Age verification" value={data.experience.age_verification_status} detail={data.experience.last_id_check_at ? `Last ID check ${new Date(data.experience.last_id_check_at).toLocaleString()}` : 'No ID-check timestamp'} />
-                            <Metric label="Rider rating given" value={data.experience.rider_rating_given === null ? 'Not recorded' : `${data.experience.rider_rating_given}/5`} />
+                            <Metric label="Rider rating given" value={data.experience.rider_rating_given === null ? 'Not collected' : `${data.experience.rider_rating_given}/5`} detail={data.experience.rider_rating_given === null ? 'Rider ratings are not currently collected in the app.' : undefined} />
                             <Metric label="Order complaints" value={data.experience.complaint_count === null ? 'Unavailable' : `${data.experience.complaint_count}`} />
                             <Metric label="Average product rating" value={data.experience.average_product_rating === null ? 'Not recorded' : `${data.experience.average_product_rating.toFixed(1)}/5`} detail="Verified product reviews; not an NPS or rider score." />
                             <Metric label="Promo dependency" value={data.experience.promo_dependency_percent === null ? 'Not recorded' : `${data.experience.promo_dependency_percent}%`} detail={`${data.experience.discounted_order_count} completed orders used a coupon`} />

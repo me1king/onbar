@@ -47,13 +47,20 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
 
     if (!supabase) return;
 
-    // Persist to Master OS Datastore
-    await supabase.from('user_consent').upsert({
-        user_id: userId,
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    const resolvedUserId = userId || authData.user?.id;
+
+    // Guest analytics consent is recorded on each opted-in session.
+    if (!resolvedUserId) return;
+
+    const { error } = await supabase.from('user_consent').upsert({
+        user_id: resolvedUserId,
         anonymous_id: anonymousId,
         ...updated,
         updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' });
+    if (error) throw error;
 };
 
 /**

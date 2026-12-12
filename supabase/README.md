@@ -62,11 +62,15 @@ and publication date. The admin view shows every audience and active/inactive
 item, including who created it and who last changed it. The shared `/updates` page only
 shows customers' public/customer items to customers, approved merchants' items
 to verified merchant accounts and active merchant staff, and rider items to
-active verified sessions authenticated with the rider token. Customer offers
+active verified sessions authenticated with the rider token. Merchants have a
+dedicated notification board at `/merchant/updates`; the workspace banner
+shows the latest published merchant feature or announcement and links to the
+full board. Customer offers
 are shown only to signed-in customers who have both marketing and in-app
 marketing consent; feature releases and non-promotional customer updates can be
 read without those consents. Merchants can open Updates from their workspace
-banner, and customers and riders have links in their app surfaces. Admins can
+banner or visit the notification board directly, and customers and riders have
+links in their app surfaces. Admins can
 view all platform updates, feature releases, and offers. Deactivated and
 expired items remain visible in the admin audit list, not in audience feeds.
 If `PLATFORM_UPDATES_MIGRATION.sql` was already applied, rerun the updated
@@ -75,6 +79,11 @@ This feature displays in-app information only; it does not send SMS, WhatsApp,
 email, or push campaigns. Existing merchant billing offers, marketplace
 offers, coupons, and customer campaigns remain managed in their respective
 workspaces, linked from the admin updates page.
+The merchant and public updates boards also include a role-filtered historical
+feature archive reconstructed from the available repository history, which
+starts on 26 August 2026. June–July release details are not present in that
+history and are intentionally not invented; admins can publish verified older
+release notes from `/lord/updates`.
 
 ## Checkout retry protection and operations metrics
 

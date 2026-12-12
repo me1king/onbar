@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ExternalLink, Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
+import { featureHistory } from '@/lib/featureHistory';
 
 type Update = {
   id: string;
@@ -16,6 +17,7 @@ type Update = {
   starts_at: string;
   ends_at: string | null;
   created_at: string;
+  is_history?: boolean;
 };
 
 const audienceLabel: Record<Update['target_audience'], string> = {
@@ -47,9 +49,28 @@ export default function UpdatesPage() {
       const response = await fetch('/api/platform-updates', { headers, cache: 'no-store' });
       const result = await response.json() as { updates?: Update[]; audience?: string; error?: string };
       if (!response.ok) throw new Error(result.error || 'Updates could not be loaded.');
-      setUpdates(result.updates || []);
       setAudience(result.audience || 'customer');
       setIsAdmin(result.audience === 'admin');
+      const currentAudience = result.audience || 'customer';
+      const historicalReleases: Update[] = featureHistory
+        .filter(release => currentAudience === 'admin'
+          || release.audiences.includes('all')
+          || release.audiences.includes(currentAudience as 'customer' | 'merchant' | 'rider'))
+        .map(release => ({
+          id: release.id,
+          title: release.title,
+          message: release.message,
+          target_audience: 'all',
+          content_type: 'feature',
+          action_url: null,
+          is_active: true,
+          starts_at: `${release.date}T00:00:00Z`,
+          ends_at: null,
+          created_at: `${release.date}T12:00:00Z`,
+          is_history: true
+        }));
+      setUpdates([...(result.updates || []), ...historicalReleases]
+        .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime()));
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Updates could not be loaded.');
     } finally {
@@ -70,7 +91,7 @@ export default function UpdatesPage() {
             <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Product updates</p>
             <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">Features, updates and offers</h1>
             <p className="mt-4 text-base leading-7 text-slate-600">
-              Showing {isAdmin ? 'all audience updates and offers' : `the latest updates for ${audienceLabel[audience as Update['target_audience']] || 'you'}`}.
+              Showing {isAdmin ? 'all audience updates, offers, and the feature archive' : `updates and archived releases for ${audienceLabel[audience as Update['target_audience']] || 'you'}`}.
             </p>
           </div>
           <button type="button" onClick={() => void loadUpdates()} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold">
@@ -99,6 +120,10 @@ export default function UpdatesPage() {
           </p>
         )}
 
+        <p className="mt-6 text-xs leading-5 text-slate-500">
+          The historical archive is reconstructed from available project records beginning August 2026. June and July release history is not present in the repository, so those dates are not guessed.
+        </p>
+
         <section className="mt-8 grid gap-4 sm:grid-cols-2">
           {updates.map(update => (
             <article key={update.id} className={`rounded-3xl border bg-white p-6 shadow-sm ${
@@ -119,11 +144,15 @@ export default function UpdatesPage() {
                       : <Megaphone size={13} />}
                   {update.content_type === 'feature' ? 'Feature release' : update.content_type === 'offer' ? 'Offer' : 'Update'}
                 </p>
-                {isAdmin && <span className="text-[10px] font-bold uppercase text-slate-500">{audienceLabel[update.target_audience]} · {update.is_active ? 'Active' : 'Inactive'}</span>}
+                {update.is_history
+                  ? <span className="text-[10px] font-bold uppercase text-slate-500">Historical archive</span>
+                  : isAdmin && <span className="text-[10px] font-bold uppercase text-slate-500">{audienceLabel[update.target_audience]} · {update.is_active ? 'Active' : 'Inactive'}</span>}
               </div>
               <h2 className="mt-3 text-xl font-black">{update.title}</h2>
               <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{update.message}</p>
-              <p className="mt-4 text-xs text-slate-400">{new Date(update.created_at).toLocaleDateString()}</p>
+              <p className="mt-4 text-xs text-slate-400">
+                {update.is_history ? 'Released' : 'Published'} {new Date(update.created_at).toLocaleDateString()}
+              </p>
               {update.action_url && (
                 <Link href={update.action_url} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-3 py-2 text-sm font-bold text-white">
                   View details <ExternalLink size={14} />

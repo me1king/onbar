@@ -12,6 +12,7 @@ export default function CookieConsentBanner() {
     const [showSettings, setShowSettings] = useState(false);
     const [prefs, setPrefs] = useState<ConsentPreferences>(getLocalConsent());
     const [sessionReplayAllowed, setSessionReplayAllowed] = useState(false);
+    const [saveError, setSaveError] = useState('');
 
     useEffect(() => {
         const hasConsent = localStorage.getItem('ob_user_consent');
@@ -22,27 +23,34 @@ export default function CookieConsentBanner() {
         }
     }, []);
 
+    const saveConsent = async (nextPrefs: ConsentPreferences) => {
+        setSaveError('');
+        try {
+            await updateConsent(nextPrefs);
+            setPrefs(nextPrefs);
+            setIsVisible(false);
+        } catch (error) {
+            console.error('[Consent] Could not sync privacy preferences:', error);
+            setSaveError('Your choice is saved on this device, but could not be synced to your account. Please try again.');
+        }
+    };
+
     const handleAcceptAll = () => {
         const all = { necessary: true, analytics: true, personalization: true, marketing: true };
-        setPrefs(all);
-        updateConsent(all);
-        setIsVisible(false);
+        void saveConsent(all);
     };
 
     const handleAllowReplay = () => {
         localStorage.setItem('ob_session_replay_consent', 'true');
         setSessionReplayAllowed(true);
-        setPrefs({ ...getLocalConsent(), analytics: true });
-        updateConsent({ analytics: true });
-        setIsVisible(false);
+        void saveConsent({ ...getLocalConsent(), analytics: true });
     };
 
     const handleSaveSelection = () => {
         const allowReplay = sessionReplayAllowed && prefs.analytics;
         localStorage.setItem('ob_session_replay_consent', String(allowReplay));
         setSessionReplayAllowed(allowReplay);
-        updateConsent(prefs);
-        setIsVisible(false);
+        void saveConsent(prefs);
     };
 
     if (!isVisible) {
@@ -150,6 +158,8 @@ export default function CookieConsentBanner() {
                         </div>
                     </div>
                 )}
+
+                {saveError && <p role="alert" className="relative z-10 rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-800">{saveError}</p>}
 
                 <Info className="absolute -bottom-10 -right-10 h-48 w-48 text-slate-50 rotate-12 -z-0" />
             </Card>
