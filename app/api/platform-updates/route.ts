@@ -120,7 +120,7 @@ export async function GET(request: Request) {
     title: string;
     message: string;
     target_audience: Audience;
-    content_type: 'update' | 'offer';
+    content_type: 'update' | 'offer' | 'feature';
     action_url: string | null;
     is_active: boolean;
     starts_at: string;
@@ -209,7 +209,7 @@ export async function POST(request: Request) {
   if (title.length < 3 || title.length > 160
       || message.length < 5 || message.length > 5000
       || !['all', 'customer', 'merchant', 'rider'].includes(String(audience))
-      || !['update', 'offer'].includes(String(contentType))
+      || !['update', 'offer', 'feature'].includes(String(contentType))
       || (actionUrl && (actionUrl.length > 300 || !/^\/(?!\/)/.test(actionUrl)))) {
     return NextResponse.json({ error: 'Check the title, message, audience, type, and optional in-app link.' }, { status: 400 });
   }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Gift, Megaphone, RefreshCw } from 'lucide-react';
+import { Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
@@ -11,7 +11,7 @@ type PlatformUpdate = {
   title: string;
   message: string;
   target_audience: 'all' | 'customer' | 'merchant' | 'rider';
-  content_type: 'update' | 'offer';
+  content_type: 'update' | 'offer' | 'feature';
   action_url: string | null;
   is_active: boolean;
   starts_at: string;
@@ -34,7 +34,7 @@ export default function AdminUpdatesPage() {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [targetAudience, setTargetAudience] = useState<(typeof audiences)[number]['value']>('all');
-  const [contentType, setContentType] = useState<'update' | 'offer'>('update');
+  const [contentType, setContentType] = useState<'update' | 'offer' | 'feature'>('update');
   const [actionUrl, setActionUrl] = useState('');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
@@ -118,15 +118,15 @@ export default function AdminUpdatesPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Communications</p>
-          <h1 className="mt-2 text-3xl font-black">Platform updates and offers</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-600">Publish role-specific updates and offers. Customers, merchants, and riders only see content addressed to them; admins can audit every audience.</p>
+          <h1 className="mt-2 text-3xl font-black">Feature releases, updates and offers</h1>
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">Keep a dated feature-release record and publish it to the people it affects. Customers, merchants, and riders only see content addressed to them; admins can audit every audience.</p>
         </div>
         <Button variant="outline" onClick={() => void loadUpdates()}><RefreshCw className="mr-2 h-4 w-4" /> Refresh all</Button>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <Card className="p-6 sm:p-8">
-          <h2 className="text-xl font-black">Create update or offer</h2>
+          <h2 className="text-xl font-black">Record feature release or publish update</h2>
           <form onSubmit={event => void publishUpdate(event)} className="mt-5 space-y-4">
             <label className="block text-sm font-bold">
               Title
@@ -147,6 +147,7 @@ export default function AdminUpdatesPage() {
                 Content type
                 <select value={contentType} onChange={event => setContentType(event.target.value as typeof contentType)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-normal">
                   <option value="update">Product/service update</option>
+                  <option value="feature">Feature release · changelog</option>
                   <option value="offer">Offer</option>
                 </select>
               </label>
@@ -177,13 +178,17 @@ export default function AdminUpdatesPage() {
             <Link href="/updates" className="text-sm font-bold text-emerald-800 underline">View public Updates page</Link>
           </div>
           {loading && <p className="text-sm text-slate-500">Loading all audiences…</p>}
-          {!loading && updates.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">No platform updates have been published yet.</p>}
+          {!loading && updates.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">No feature releases, updates, or offers have been published yet.</p>}
           {updates.map(update => (
             <Card key={update.id} className="p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  {update.content_type === 'offer' ? <Gift size={16} className="text-amber-700" /> : <Megaphone size={16} className="text-emerald-700" />}
-                  <span className="text-xs font-black uppercase tracking-wide">{update.content_type} · {update.target_audience}</span>
+                  {update.content_type === 'offer'
+                    ? <Gift size={16} className="text-amber-700" />
+                    : update.content_type === 'feature'
+                      ? <Sparkles size={16} className="text-indigo-700" />
+                      : <Megaphone size={16} className="text-emerald-700" />}
+                  <span className="text-xs font-black uppercase tracking-wide">{update.content_type === 'feature' ? 'Feature release' : update.content_type} · {update.target_audience}</span>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => void setActive(update)}>{update.is_active ? 'Deactivate' : 'Activate'}</Button>
               </div>

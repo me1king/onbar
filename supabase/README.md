@@ -56,15 +56,21 @@ standard price card.
 
 After applying `CUSTOMER_MESSAGING_MIGRATION.sql`, apply
 `PLATFORM_UPDATES_MIGRATION.sql`. Admins with marketing permission can publish
-role-specific updates and in-app offers at `/lord/updates`; the admin view
-shows every audience and active/inactive item. The shared `/updates` page only
+role-specific updates, feature releases, and in-app offers at `/lord/updates`;
+use **Feature release · changelog** to record a shipped feature, its audience,
+and publication date. The admin view shows every audience and active/inactive
+item, including who created it and who last changed it. The shared `/updates` page only
 shows customers' public/customer items to customers, approved merchants' items
 to verified merchant accounts and active merchant staff, and rider items to
 active verified sessions authenticated with the rider token. Customer offers
 are shown only to signed-in customers who have both marketing and in-app
-marketing consent; non-promotional customer updates can be read without those
-consents. Admins can view all platform updates and offers. Deactivated and
+marketing consent; feature releases and non-promotional customer updates can be
+read without those consents. Merchants can open Updates from their workspace
+banner, and customers and riders have links in their app surfaces. Admins can
+view all platform updates, feature releases, and offers. Deactivated and
 expired items remain visible in the admin audit list, not in audience feeds.
+If `PLATFORM_UPDATES_MIGRATION.sql` was already applied, rerun the updated
+migration so the database also accepts the new `feature` content type.
 This feature displays in-app information only; it does not send SMS, WhatsApp,
 email, or push campaigns. Existing merchant billing offers, marketplace
 offers, coupons, and customer campaigns remain managed in their respective

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ExternalLink, Gift, Megaphone, RefreshCw } from 'lucide-react';
+import { ExternalLink, Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 
 type Update = {
@@ -10,7 +10,7 @@ type Update = {
   title: string;
   message: string;
   target_audience: 'all' | 'customer' | 'merchant' | 'rider';
-  content_type: 'update' | 'offer';
+  content_type: 'update' | 'offer' | 'feature';
   action_url: string | null;
   is_active: boolean;
   starts_at: string;
@@ -68,7 +68,7 @@ export default function UpdatesPage() {
         <header className="mt-8 flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl">
             <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Product updates</p>
-            <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">Updates and offers</h1>
+            <h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">Features, updates and offers</h1>
             <p className="mt-4 text-base leading-7 text-slate-600">
               Showing {isAdmin ? 'all audience updates and offers' : `the latest updates for ${audienceLabel[audience as Update['target_audience']] || 'you'}`}.
             </p>
@@ -101,11 +101,23 @@ export default function UpdatesPage() {
 
         <section className="mt-8 grid gap-4 sm:grid-cols-2">
           {updates.map(update => (
-            <article key={update.id} className={`rounded-3xl border bg-white p-6 shadow-sm ${update.content_type === 'offer' ? 'border-amber-200' : 'border-slate-200'}`}>
+            <article key={update.id} className={`rounded-3xl border bg-white p-6 shadow-sm ${
+              update.content_type === 'offer' ? 'border-amber-200'
+                : update.content_type === 'feature' ? 'border-indigo-200'
+                  : 'border-slate-200'
+            }`}>
               <div className="flex items-center justify-between gap-3">
-                <p className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] ${update.content_type === 'offer' ? 'text-amber-800' : 'text-emerald-700'}`}>
-                  {update.content_type === 'offer' ? <Gift size={13} /> : <Megaphone size={13} />}
-                  {update.content_type === 'offer' ? 'Offer' : 'Update'}
+                <p className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] ${
+                  update.content_type === 'offer' ? 'text-amber-800'
+                    : update.content_type === 'feature' ? 'text-indigo-800'
+                      : 'text-emerald-700'
+                }`}>
+                  {update.content_type === 'offer'
+                    ? <Gift size={13} />
+                    : update.content_type === 'feature'
+                      ? <Sparkles size={13} />
+                      : <Megaphone size={13} />}
+                  {update.content_type === 'feature' ? 'Feature release' : update.content_type === 'offer' ? 'Offer' : 'Update'}
                 </p>
                 {isAdmin && <span className="text-[10px] font-bold uppercase text-slate-500">{audienceLabel[update.target_audience]} · {update.is_active ? 'Active' : 'Inactive'}</span>}
               </div>

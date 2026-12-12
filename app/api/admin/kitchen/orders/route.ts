@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAdminSession, isSameOriginRequest } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 import { isKitchenFoodProduct } from '@/lib/productDepartment';
+import { planKitchenStageAdvance } from '@/lib/kitchenQueue.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,19 +125,17 @@ export async function PATCH(request: Request) {
   }
 
   const nextStatus = body.status as 'PREPARING' | 'PACKED';
-  const allowedPreviousStatuses = nextStatus === 'PREPARING'
-    ? ['pending', 'Pending', 'paid', 'Paid', 'created', 'Created']
-    : ['preparing', 'Preparing'];
-  if (foodItems.some(item => !item.status || !allowedPreviousStatuses.includes(item.status))) {
-    return NextResponse.json({ error: 'Food items have already moved to another kitchen stage.' }, { status: 409 });
+  const transition = planKitchenStageAdvance(foodItems, nextStatus);
+  if (!transition.ok) {
+    return NextResponse.json({ error: transition.reason }, { status: 409 });
   }
 
   const { data, error } = await database
     .from('order_items')
     .update({ status: nextStatus })
     .eq('order_id', id)
-    .in('id', foodItems.map(item => item.id))
-    .in('status', allowedPreviousStatuses)
+    .in('id', transition.itemIds)
+    .in('status', transition.allowedPreviousStatuses)
     .select('id');
 
   if (error) {
@@ -179,7 +178,7 @@ export async function PATCH(request: Request) {
       }, { status: 503 });
     }
   }
-  if (!data || data.length !== foodItems.length) {
+  if (!data || data.length !== transition.itemIds.length) {
     return NextResponse.json({ error: 'Some food items were not updated because they already moved to another kitchen stage. Refresh the kitchen tickets.' }, { status: 409 });
   }
   return NextResponse.json({ order: { id, status: nextStatus, updated_food_items: data.length } });

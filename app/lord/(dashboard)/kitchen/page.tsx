@@ -42,6 +42,8 @@ export default function KitchenCommandHUD() {
     const [tickets, setTickets] = React.useState<KdsTicket[]>([]);
     const [loading, setLoading] = React.useState(true);
     const [loadError, setLoadError] = React.useState<string | null>(null);
+    const [actionError, setActionError] = React.useState<string | null>(null);
+    const [updatingTicketId, setUpdatingTicketId] = React.useState<string | null>(null);
 
     // Admin order access goes through the server so database RLS stays enabled.
     const fetchKitchenTickets = React.useCallback(async () => {
@@ -145,9 +147,11 @@ export default function KitchenCommandHUD() {
     }, []);
 
     const handleAdvanceStage = async (ticketId: string, currentStage: KdsTicket['stage']) => {
-        if (currentStage === 'PACKED') return;
+        if (currentStage === 'PACKED' || updatingTicketId) return;
         const nextStage: KdsTicket['stage'] = currentStage === 'QUEUED' ? 'PREPARING' : 'PACKED';
 
+        setUpdatingTicketId(ticketId);
+        setActionError(null);
         try {
             const response = await fetch('/api/admin/kitchen/orders', {
                 method: 'PATCH',
@@ -155,13 +159,21 @@ export default function KitchenCommandHUD() {
                 body: JSON.stringify({ id: ticketId, status: nextStage })
             });
             const result = await response.json() as { error?: string };
-            if (!response.ok) throw new Error(result.error || 'Order status could not be updated.');
-            setLoadError(null);
+            if (!response.ok) {
+                if (response.status === 409) {
+                    setActionError(result.error || 'This ticket changed in another kitchen terminal. The queue will show its current stage.');
+                    await fetchKitchenTickets();
+                    return;
+                }
+                throw new Error(result.error || 'Order status could not be updated.');
+            }
+            setActionError(null);
             setTickets(prev => prev.map(t => t.id === ticketId ? { ...t, stage: nextStage } : t));
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Order status could not be updated.';
-            setLoadError(message);
-            return;
+            setActionError(message);
+        } finally {
+            setUpdatingTicketId(null);
         }
     };
 
@@ -207,6 +219,7 @@ export default function KitchenCommandHUD() {
             </header>
 
             {loadError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">{loadError}</p>}
+            {actionError && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-bold text-amber-900">{actionError}</p>}
 
             {/* LIVE KITCHEN COUNTS */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
@@ -304,7 +317,7 @@ export default function KitchenCommandHUD() {
                             <div className="p-8 pt-0">
                                 <Button
                                     onClick={() => handleAdvanceStage(t.id, t.stage)}
-                                    disabled={t.stage === 'PACKED'}
+                                    disabled={t.stage === 'PACKED' || updatingTicketId !== null}
                                     className={cn(
                                         "w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-md transition-all",
                                         t.stage === 'QUEUED' ? "bg-amber-500 text-white hover:bg-amber-600" :
@@ -312,7 +325,8 @@ export default function KitchenCommandHUD() {
                                         "bg-emerald-500 text-white"
                                     )}
                                 >
-                                    {t.stage === 'PACKED' ? 'Ready for Dispatch' :
+                                    {updatingTicketId === t.id ? 'Updating kitchen ticket…' :
+                                     t.stage === 'PACKED' ? 'Ready for Dispatch' :
                                      t.stage === 'QUEUED' ? <><Play size={16} className="mr-2 fill-current" /> Start Preparation</> :
                                      <><PackageCheck size={16} className="mr-2" /> Mark Packed & Ready</>}
                                 </Button>

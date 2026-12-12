@@ -29,7 +29,7 @@ ALTER TABLE public.customer_announcements
     DROP CONSTRAINT IF EXISTS customer_announcements_content_type_check;
 ALTER TABLE public.customer_announcements
     ADD CONSTRAINT customer_announcements_content_type_check
-    CHECK (content_type IN ('update', 'offer'));
+    CHECK (content_type IN ('update', 'offer', 'feature'));
 
 ALTER TABLE public.customer_announcements
     DROP CONSTRAINT IF EXISTS customer_announcements_action_url_check;
