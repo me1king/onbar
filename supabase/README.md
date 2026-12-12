@@ -179,6 +179,35 @@ and exports them as CSV for accounting workflows. The export is not a tax
 submission or eTIMS-certified report; KRA/eTIMS integration requires a verified
 provider connection and merchant tax configuration.
 
+## Admin accounting and product profitability
+
+Apply `FINAL_ESTABLISHMENT_SQL.sql` and `ORDER_FINANCIAL_LEDGER_MIGRATION.sql`
+first, then apply `FINANCE_ACCOUNTING_V1_MIGRATION.sql`. The finance migration
+adds optional per-product cost/tax assumptions, checkout-time unit-cost
+snapshots, an append-only double-entry journal, expense and externally confirmed
+refund records, and manual settlement imports. The Admin and Lord **Finance**
+pages use this data for per-product profitability scenarios, recorded P&L, and
+an audit trail.
+
+Enter and verify every product cost assumption before relying on its estimate.
+The historical sales range uses up to six complete months of observed quantities
+and is not a probability forecast. Order totals are not split into tax liability,
+so these reports are not statutory/tax filings. A refund entry records a refund
+already issued elsewhere; it does not initiate a payment. Settlement imports
+must be matched manually to one completed order for the exact amount; provider
+and bank feeds, split/net settlement allocation, and automatic reconciliation
+are not connected. Apply and verify this migration in staging before deploying
+the updated checkout or enabling finance data in production.
+
+The pricing planner lets admins test another selling price or promotion discount
+before changing a live product price. Its optional marketing-budget toggle
+allocates the discount value to a scenario budget (discount per unit × planned
+monthly units); it does not create an accounting transaction or double-deduct
+the discount from modeled profit. Record actual advertising/promotion spending
+as a `marketing` expense in Finance. A discounted order is currently journaled
+at the amount charged to the customer, not reclassified automatically as a
+marketing expense.
+
 Apply `MERCHANT_OPERATIONS_TOOLKIT_MIGRATION.sql` for owner-only staff shift
 scheduling and returnable crate/bottle/keg movement records at
 `/merchant/operations`. Shift overlaps for the same staff email are rejected.

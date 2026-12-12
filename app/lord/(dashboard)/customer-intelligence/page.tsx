@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatPrice } from '@/lib/utils';
+import CustomerBehaviorInsights, { type CustomerBehaviorData } from '@/components/admin/CustomerBehaviorInsights';
 
 interface PeriodMetrics {
   revenue: number;
@@ -51,6 +52,7 @@ interface CustomerIntelligenceResponse {
     truncated: boolean;
     reason?: string;
   };
+  customerBehavior: CustomerBehaviorData;
   dataReadiness: {
     cac: 'unavailable';
     cacReason: string;
@@ -173,6 +175,8 @@ export default function CustomerIntelligencePage() {
                 <MetricCard label="Revenue per customer" value={data.current.revenuePerCustomer === null ? 'Unavailable' : formatPrice(data.current.revenuePerCustomer)} detail="Historical 90-day average; not predicted lifetime value" icon={BarChart3} />
               </div>
             </div>
+
+            <CustomerBehaviorInsights data={data.customerBehavior} />
 
             <div className="grid gap-5 lg:grid-cols-2">
               <Card className="rounded-3xl border-slate-100 bg-white p-6 shadow-sm lg:col-span-2 sm:p-8">

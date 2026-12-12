@@ -91,7 +91,7 @@ interface Customer360 {
         most_searched_term?: string;
     };
     intelligence: {
-        intent_score: number;
+        intent_score: number | null;
         churn_risk_score: number | null;
         predicted_next_action: string;
     };
@@ -129,6 +129,8 @@ interface Customer360 {
         top_items: { name: string; quantity: number }[];
     };
     experience: {
+        analytics_available: boolean;
+        personalization_available: boolean;
         frustration_score: number | null;
         frustration_counts: { rage_clicks: number; dead_clicks: number; errors: number };
         last_session_issue: string | null;
@@ -261,6 +263,7 @@ export default function CustomerProfilePage() {
     if (!data) return null;
 
     const { profile, aggregate, intelligence, sessions, orders, preferences } = data;
+    const analyticsAvailable = data.experience.analytics_available;
     const whatsappPhone = profile.phone_number.replace(/\D/g, '');
     const internationalPhone = whatsappPhone.startsWith('0') ? `254${whatsappPhone.slice(1)}` : whatsappPhone;
     const whatsappHref = `https://wa.me/${internationalPhone}?text=${encodeURIComponent('Hello, this is OnBar. We would like to follow up with you about your recent order.')}`;
@@ -532,19 +535,19 @@ export default function CustomerProfilePage() {
                             <div className="grid grid-cols-2 gap-y-6 gap-x-6 sm:gap-x-10">
                                 <div className="space-y-1">
                                     <p className="text-[10px] font-black uppercase text-slate-500">Sessions</p>
-                                    <p className="text-xl sm:text-2xl font-black">{aggregate.total_sessions}</p>
+                                    <p className="text-xl sm:text-2xl font-black">{analyticsAvailable ? aggregate.total_sessions : 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
                                     <p className="text-[10px] font-black uppercase text-slate-500">Active Time</p>
-                                    <p className="text-xl sm:text-2xl font-black">{formatDuration(aggregate.total_active_time_sec)}</p>
+                                    <p className="text-xl sm:text-2xl font-black">{analyticsAvailable ? formatDuration(aggregate.total_active_time_sec) : 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
                                     <p className="text-[10px] font-black uppercase text-slate-500">Pages viewed</p>
-                                    <p className="text-xl sm:text-2xl font-black">{aggregate.total_pages_viewed}</p>
+                                    <p className="text-xl sm:text-2xl font-black">{analyticsAvailable ? aggregate.total_pages_viewed : 'N/A'}</p>
                                 </div>
                                 <div className="space-y-1">
                                     <p className="text-[10px] font-black uppercase text-slate-500">Total Clicks</p>
-                                    <p className="text-xl sm:text-2xl font-black">{aggregate.total_clicks.toLocaleString()}</p>
+                                    <p className="text-xl sm:text-2xl font-black">{analyticsAvailable ? aggregate.total_clicks.toLocaleString() : 'N/A'}</p>
                                 </div>
                             </div>
                         </div>
@@ -556,10 +559,10 @@ export default function CustomerProfilePage() {
                         <h3 className="text-sm font-black uppercase tracking-[0.4em] text-slate-400">Engagement Profile</h3>
                         <div className="space-y-6">
                             {[
-                                { label: 'Top Page', val: aggregate.most_visited_category || 'N/A' },
-                                { label: 'Top Search', val: aggregate.most_searched_term || 'N/A' },
-                                { label: 'Preferred Device', val: aggregate.preferred_device || 'N/A' },
-                                { label: 'Traffic Source', val: aggregate.top_traffic_source || 'N/A' },
+                                { label: 'Top Page', val: analyticsAvailable ? aggregate.most_visited_category || 'N/A' : 'Hidden · no consent' },
+                                { label: 'Top Search', val: analyticsAvailable ? aggregate.most_searched_term || 'N/A' : 'Hidden · no consent' },
+                                { label: 'Preferred Device', val: analyticsAvailable ? aggregate.preferred_device || 'N/A' : 'Hidden · no consent' },
+                                { label: 'Traffic Source', val: analyticsAvailable ? aggregate.top_traffic_source || 'N/A' : 'Hidden · no consent' },
                             ].map(item => (
                                 <div key={item.label} className="flex justify-between items-center border-b border-slate-50 pb-4 last:border-0">
                                     <span className="text-[10px] font-black uppercase text-slate-400">{item.label}</span>
@@ -660,10 +663,10 @@ export default function CustomerProfilePage() {
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
                                         <span>Purchase Intent</span>
-                                        <span className="text-primary">{intelligence.intent_score}%</span>
+                                        <span className="text-primary">{intelligence.intent_score === null ? 'N/A' : `${intelligence.intent_score}%`}</span>
                                     </div>
                                     <div className="h-1.5 w-full bg-slate-50 rounded-full overflow-hidden">
-                                        <div className="h-full bg-primary transition-all duration-1000" style={{ width: `${intelligence.intent_score}%` }} />
+                                        <div className="h-full bg-primary transition-all duration-1000" style={{ width: `${intelligence.intent_score ?? 0}%` }} />
                                     </div>
                                 </div>
 
@@ -743,15 +746,20 @@ export default function CustomerProfilePage() {
                         <div>
                             <h2 className="text-sm font-black uppercase tracking-widest text-slate-900">Experience, risk & compliance</h2>
                             <p className="mt-1 text-xs text-slate-500">Frustration uses the five most recent sessions (10 per rage click, 5 per dead click, 15 per form/payment error, capped at 100). Search and scroll use captured consented events.</p>
+                            {!analyticsAvailable && (
+                                <p role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">
+                                    Browsing behavior is hidden because current analytics consent is off or unavailable. Transactional order history remains visible.
+                                </p>
+                            )}
                         </div>
                         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                            <Metric label="Frustration score · /100" value={data.experience.frustration_score === null ? 'Not recorded' : `${data.experience.frustration_score}`} detail={`${data.experience.frustration_counts.rage_clicks} rage · ${data.experience.frustration_counts.dead_clicks} dead · ${data.experience.frustration_counts.errors} errors`} />
-                            <Metric label="Last session issue" value={data.experience.last_session_issue || 'None detected'} />
-                            <Metric label="Average time to order" value={data.experience.average_time_to_order_seconds === null ? 'Not recorded' : formatDuration(data.experience.average_time_to_order_seconds)} detail="Session start to completed order." />
-                            <Metric label="Average scroll depth" value={data.experience.average_scroll_depth === null ? 'Not recorded' : `${data.experience.average_scroll_depth}%`} />
-                            <Metric label="Checkout drop-off" value={data.experience.checkout_drop_off_step || 'No abandoned checkout detected'} />
+                            <Metric label="Frustration score · /100" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.frustration_score === null ? 'Not recorded' : `${data.experience.frustration_score}`} detail={analyticsAvailable ? `${data.experience.frustration_counts.rage_clicks} rage · ${data.experience.frustration_counts.dead_clicks} dead · ${data.experience.frustration_counts.errors} errors` : undefined} />
+                            <Metric label="Last session issue" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.last_session_issue || 'None detected'} />
+                            <Metric label="Average time to order" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.average_time_to_order_seconds === null ? 'Not recorded' : formatDuration(data.experience.average_time_to_order_seconds)} detail={analyticsAvailable ? 'Session start to completed order.' : undefined} />
+                            <Metric label="Average scroll depth" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.average_scroll_depth === null ? 'Not recorded' : `${data.experience.average_scroll_depth}%`} />
+                            <Metric label="Checkout drop-off" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.checkout_drop_off_step || 'No abandoned checkout detected'} />
                             <Metric label="Preferred payment" value={data.experience.preferred_payment_method || 'Not recorded'} detail={`${data.experience.payment_failure_count} payment failures`} />
-                            <Metric label="Zero-result searches" value={`${data.experience.zero_result_search_count}`} detail={data.experience.zero_result_search_terms.map(item => `${item.term} (${item.count})`).join(', ') || 'No zero-result queries'} />
+                            <Metric label="Zero-result searches" value={!analyticsAvailable ? 'Hidden · no consent' : `${data.experience.zero_result_search_count}`} detail={analyticsAvailable ? data.experience.zero_result_search_terms.map(item => `${item.term} (${item.count})`).join(', ') || 'No zero-result queries' : undefined} />
                             <Metric label="Consent" value={data.experience.consent ? `Analytics ${data.experience.consent.analytics ? 'on' : 'off'} · Marketing ${data.experience.consent.marketing ? 'on' : 'off'} · Personalization ${data.experience.consent.personalization ? 'on' : 'off'}` : 'No consent record'} detail={data.experience.consent?.updated_at ? `Updated ${new Date(data.experience.consent.updated_at).toLocaleString()}` : undefined} />
                             <Metric label="Age verification" value={data.experience.age_verification_status} detail={data.experience.last_id_check_at ? `Last ID check ${new Date(data.experience.last_id_check_at).toLocaleString()}` : 'No ID-check timestamp'} />
                             <Metric label="Rider rating given" value={data.experience.rider_rating_given === null ? 'Not recorded' : `${data.experience.rider_rating_given}/5`} />
@@ -759,7 +767,7 @@ export default function CustomerProfilePage() {
                             <Metric label="Average product rating" value={data.experience.average_product_rating === null ? 'Not recorded' : `${data.experience.average_product_rating.toFixed(1)}/5`} detail="Verified product reviews; not an NPS or rider score." />
                             <Metric label="Promo dependency" value={data.experience.promo_dependency_percent === null ? 'Not recorded' : `${data.experience.promo_dependency_percent}%`} detail={`${data.experience.discounted_order_count} completed orders used a coupon`} />
                             <Metric label="Direct referrals" value={data.experience.referral_count === null ? 'Not recorded' : `${data.experience.referral_count}`} />
-                            <Metric label="Top searches" value={data.experience.top_search_terms.map(item => `${item.term} (${item.count})`).join(', ') || 'Not recorded'} />
+                            <Metric label="Top searches" value={!analyticsAvailable ? 'Hidden · no consent' : data.experience.top_search_terms.map(item => `${item.term} (${item.count})`).join(', ') || 'Not recorded'} />
                         </div>
                     </Card>
                     <Card className="grid gap-6 rounded-[2rem] border border-slate-100 bg-white p-6 shadow-sm md:grid-cols-2">
@@ -842,7 +850,9 @@ export default function CustomerProfilePage() {
                         <div className="md:col-span-4 space-y-6">
                             <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Recent Visits</h3>
                             <div className="space-y-3">
-                                {sessions.map(sess => (
+                                {!analyticsAvailable ? (
+                                    <p className="rounded-2xl bg-amber-50 p-4 text-xs text-amber-900">Visit timeline hidden because analytics consent is off or unavailable.</p>
+                                ) : sessions.length ? sessions.map(sess => (
                                     <button
                                         key={sess.id}
                                         onClick={() => setSelectedSessionId(sess.id)}
@@ -862,7 +872,9 @@ export default function CustomerProfilePage() {
                                         </div>
                                         <History className={cn("absolute -bottom-2 -right-2 h-12 w-12 opacity-5", selectedSessionId === sess.id ? "text-white" : "text-primary")} />
                                     </button>
-                                ))}
+                                )) : (
+                                    <p className="rounded-2xl bg-slate-50 p-4 text-xs text-slate-500">No consented visits recorded.</p>
+                                )}
                             </div>
                         </div>
 

@@ -10,12 +10,15 @@ import {
     CheckCircle2,
     Loader2
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatPrice, cn } from '@/lib/utils';
 import TaxControlCenter from '@/components/admin/finance/TaxControlCenter';
 import InventoryValuation from '@/components/admin/finance/InventoryValuation';
 import ReconciliationEngine from '@/components/admin/finance/ReconciliationEngine';
+import ProductProfitabilityPlanner from '@/components/admin/finance/ProductProfitabilityPlanner';
+import FinanceTransactions from '@/components/admin/finance/FinanceTransactions';
+import FinanceReports from '@/components/admin/finance/FinanceReports';
+import FinanceReconciliation from '@/components/admin/finance/FinanceReconciliation';
 import { AdminFinanceData, FinancialLedgerEntry } from '@/lib/adminFinanceTypes';
 
 export default function AdminFinancePage() {
@@ -88,7 +91,7 @@ export default function AdminFinancePage() {
                         <span className="text-[10px] font-black uppercase tracking-[0.3em] text-emerald-600">Treasury OS Active</span>
                     </div>
                     <h1 className="text-3xl sm:text-4xl font-black text-foreground uppercase tracking-tighter leading-none">Financial Fortress</h1>
-                    <p className="text-muted-foreground text-sm font-medium mt-1">Ledger-based financial summaries. Reconciliation requires a verified external match.</p>
+                    <p className="text-muted-foreground text-sm font-medium mt-1">Completed orders and saved costs are journaled. Provider fees and tax require verified records and configuration.</p>
                 </div>
                 <div className="flex gap-2">
                     <div className="bg-white p-1 rounded-2xl border border-slate-100 shadow-sm flex mr-2">
@@ -106,11 +109,9 @@ export default function AdminFinancePage() {
                         ))}
                     </div>
                     {currency === 'USD' && <span className="self-center text-[9px] font-bold text-slate-500">Approx. rate: KSh 129.50/USD</span>}
-                    <span title="Gateway matching is not configured. Records cannot be marked reconciled automatically.">
-                        <Button disabled className="h-12 cursor-not-allowed rounded-xl px-4 text-[10px] font-black uppercase tracking-widest opacity-60 sm:px-6">
-                            <Scale className="mr-2 h-4 w-4" /> Verified reconciliation unavailable
-                        </Button>
-                    </span>
+                    <a href="#finance-reconciliation" className="flex h-12 items-center rounded-xl bg-primary px-4 text-[10px] font-black uppercase tracking-widest text-white sm:px-6">
+                        <Scale className="mr-2 h-4 w-4" /> Review settlements
+                    </a>
                 </div>
             </header>
 
@@ -119,10 +120,10 @@ export default function AdminFinancePage() {
             {/* Financial KPIs 2.0 */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 items-stretch">
                 {[
-                    { label: 'Total Revenue', val: ledgerUnavailable ? 'Unavailable' : stats.revenue, icon: DollarSign, color: 'primary' },
-                    { label: 'Unreconciled', val: ledgerUnavailable ? 'Unavailable' : stats.totalVariances, icon: Target, color: 'amber' },
-                    { label: 'Gross Profit', val: ledgerUnavailable ? 'Unavailable' : stats.contributionProfit, icon: TrendingUp, color: 'emerald' },
-                    { label: 'Margin efficiency', val: ledgerUnavailable ? 'Unavailable' : `${stats.margin.toFixed(1)}%`, icon: Scale, color: 'indigo' },
+                    { label: 'Legacy ledger revenue', val: ledgerUnavailable ? 'Unavailable' : stats.revenue, icon: DollarSign, color: 'primary' },
+                    { label: 'Unreconciled value', val: ledgerUnavailable ? 'Unavailable' : stats.totalVariances, icon: Target, color: 'amber' },
+                    { label: 'Legacy contribution profit', val: ledgerUnavailable ? 'Unavailable' : stats.contributionProfit, icon: TrendingUp, color: 'emerald' },
+                    { label: 'Legacy contribution margin', val: ledgerUnavailable ? 'Unavailable' : `${stats.margin.toFixed(1)}%`, icon: Scale, color: 'indigo' },
                 ].map((item) => (
                     <Card key={item.label} className="min-w-0 p-6 sm:p-8 rounded-[2rem] sm:rounded-[3rem] bg-white border border-slate-100 shadow-sm group hover:shadow-xl transition-all relative overflow-hidden h-full flex flex-col justify-between">
                         <div className="relative z-10 space-y-8">
@@ -153,6 +154,37 @@ export default function AdminFinancePage() {
                 <div className="lg:col-span-2">
                     <ReconciliationEngine records={financeData?.reconciliation || []} error={financeData?.errors.reconciliation || null} onRefresh={fetchLedger} loading={loading} />
                 </div>
+            </div>
+
+            <ProductProfitabilityPlanner
+                products={financeData?.inventory || []}
+                salesHistory={financeData?.productSalesHistory || []}
+                salesHistoryTruncated={financeData?.salesHistoryTruncated || false}
+                canManageCosts={financeData?.canManageCostAssumptions || false}
+                onRefresh={fetchLedger}
+            />
+            <FinanceReports
+                journal={financeData?.journal || []}
+                expenses={financeData?.expenses || []}
+                refunds={financeData?.refunds || []}
+                reconciliationImports={financeData?.reconciliationImports || []}
+                journalError={financeData?.errors.journal || null}
+                journalTruncated={financeData?.journalTruncated || false}
+            />
+            <FinanceTransactions
+                expenses={financeData?.expenses || []}
+                refunds={financeData?.refunds || []}
+                canRecord={financeData?.canRecordFinance || false}
+                onRefresh={fetchLedger}
+            />
+            <div id="finance-reconciliation">
+                <FinanceReconciliation
+                    imports={financeData?.reconciliationImports || []}
+                    journal={financeData?.journal || []}
+                    canRecord={financeData?.canRecordFinance || false}
+                    error={financeData?.errors.reconciliationImports || null}
+                    onRefresh={fetchLedger}
+                />
             </div>
 
             <div className="grid lg:grid-cols-12 gap-10">
@@ -236,11 +268,11 @@ export default function AdminFinancePage() {
                             <h3 className="text-lg font-black uppercase text-foreground leading-none tracking-tighter">Risk Guard</h3>
                         </div>
                         <p className="text-[10px] text-muted-foreground font-medium leading-relaxed italic">
-                            &quot;Scanning for payment anomalies and reconciliation drift across all linked gateways.&quot;
+                            &quot;Provider feeds are not connected. Only manually imported, exact-amount matches can be marked reconciled.&quot;
                         </p>
                         <div className="pt-4 border-t border-slate-50 flex items-center justify-between">
-                            <span className="text-[8px] font-black text-emerald-500 uppercase tracking-widest">Protocol Integrity: 100%</span>
-                            <CheckCircle2 size={16} className="text-emerald-500" />
+                            <span className="text-[8px] font-black text-amber-600 uppercase tracking-widest">Manual settlement review required</span>
+                            <Target size={16} className="text-amber-500" />
                         </div>
                     </div>
                 </div>

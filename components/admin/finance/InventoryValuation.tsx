@@ -11,7 +11,8 @@ export default function InventoryValuation({ products, error }: { products: Inve
         total_value: 0,
         sku_count: 0,
         shrinkage_variance: null as number | null,
-        low_stock_skus: 0
+        low_stock_skus: 0,
+        missing_cost_skus: 0
     });
     const [averageMargin, setAverageMargin] = React.useState<number | null>(null);
     React.useEffect(() => {
@@ -19,14 +20,20 @@ export default function InventoryValuation({ products, error }: { products: Inve
             let retailValue = 0;
             let weightedMarginValue = 0;
             let lowStockCount = 0;
+            let missingCostCount = 0;
 
             products.forEach(p => {
                 const stock = Number(p.stock) || 0;
-                const cost = Number(p.cost_price) || 0;
+                const savedCost = p.landed_cost ?? p.cost_price;
+                const cost = Number(savedCost) || 0;
                 const price = Number(p.price) || 0;
-                totalValue += stock * cost;
-                retailValue += stock * price;
-                weightedMarginValue += stock * (price - cost);
+                if (savedCost === null || cost <= 0) {
+                    missingCostCount += 1;
+                } else {
+                    totalValue += stock * cost;
+                    retailValue += stock * price;
+                    weightedMarginValue += stock * (price - cost);
+                }
                 if (stock <= 5) lowStockCount++;
             });
 
@@ -34,9 +41,10 @@ export default function InventoryValuation({ products, error }: { products: Inve
                 total_value: totalValue,
                 sku_count: products.length,
                 shrinkage_variance: null,
-                low_stock_skus: lowStockCount
+                low_stock_skus: lowStockCount,
+                missing_cost_skus: missingCostCount
             });
-            setAverageMargin(retailValue > 0 ? (weightedMarginValue / retailValue) * 100 : null);
+            setAverageMargin(retailValue > 0 && missingCostCount === 0 ? (weightedMarginValue / retailValue) * 100 : null);
     }, [products]);
 
     return (
@@ -48,7 +56,7 @@ export default function InventoryValuation({ products, error }: { products: Inve
                     </div>
                     <div>
                         <h3 className="text-xl font-black uppercase tracking-tighter text-foreground">Shelve Wealth</h3>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Inventory value at saved unit cost</p>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Inventory value at recorded landed unit cost</p>
                     </div>
                 </div>
             </header>
@@ -57,7 +65,8 @@ export default function InventoryValuation({ products, error }: { products: Inve
                 <div className="space-y-8">
                     <div className="min-w-0">
                         <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1">Total Stock Value</p>
-                        <h3 className="break-words text-2xl font-black tabular-nums text-foreground tracking-tighter sm:text-3xl xl:text-4xl">{error ? 'Unavailable' : formatPrice(stats.total_value)}</h3>
+                        <h3 className="break-words text-2xl font-black tabular-nums text-foreground tracking-tighter sm:text-3xl xl:text-4xl">{error || stats.missing_cost_skus > 0 ? 'Incomplete' : formatPrice(stats.total_value)}</h3>
+                        {stats.missing_cost_skus > 0 && !error && <p className="mt-2 text-[10px] text-amber-700">{stats.missing_cost_skus} SKU(s) lack a verified positive unit cost.</p>}
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">

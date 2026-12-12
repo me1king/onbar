@@ -73,6 +73,7 @@ type ProductRow = {
   variant_prices: Record<string, number> | null;
   beverage_specs: { variant_prices?: Record<string, number> | null } | null;
   cost_price: number | null;
+  landed_cost: number | null;
   is_bite: boolean | null;
   is_snack: boolean | null;
   sizes: string[] | null;
@@ -389,7 +390,7 @@ export async function POST(request: Request) {
     const [settingsResult, customizedProductsResult] = await Promise.all([
       database.from('settings').select('key, value').eq('is_published', true).in('key', settingKeys),
       database.from('products')
-        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status, engraving_enabled, engraving_fee, gift_packaging_fee')
+        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, landed_cost, is_bite, is_snack, sizes, hide_product, is_available_now, status, engraving_enabled, engraving_fee, gift_packaging_fee')
         .in('id', [...new Set(body.items.map((item) => item.productId))])
     ]);
     const { data: settings, error: settingsError } = settingsResult;
@@ -406,7 +407,7 @@ export async function POST(request: Request) {
       }
       console.error('[CheckoutOrder] Engraving migration is missing; continuing checkout without engraving products.');
       const standardProductsResult = await database.from('products')
-        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, is_bite, is_snack, sizes, hide_product, is_available_now, status')
+        .select('id, name, category, sub_category, stock, variant_stock, price, old_price, variant_prices, beverage_specs, cost_price, landed_cost, is_bite, is_snack, sizes, hide_product, is_available_now, status')
         .in('id', [...new Set(body.items.map((item) => item.productId))]);
       productsData = standardProductsResult.data as unknown[] | null;
       productsError = standardProductsResult.error;
@@ -646,7 +647,7 @@ export async function POST(request: Request) {
         quantity: item.quantity,
         unit_price: unitPrice,
         unit_list_price: Math.max(Number(product.old_price) || 0, unitPrice),
-        unit_cost: Number(product.cost_price) || 0,
+        unit_cost: Number(product.landed_cost ?? product.cost_price) || 0,
         size: item.size,
         addons: selectedAddons,
         status: 'Pending'

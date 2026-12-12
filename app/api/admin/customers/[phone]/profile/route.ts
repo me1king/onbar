@@ -59,6 +59,17 @@ function countBy(values: string[]) {
   return [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] || 'N/A';
 }
 
+function safeSearchTerm(value: unknown) {
+  if (typeof value !== 'string') return '';
+  const term = value.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (
+    term.length < 2
+    || /[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(term)
+    || /(?:\+?254|0)(?:[\s()-]*\d){9}/.test(term)
+  ) return '';
+  return term;
+}
+
 function boundedScore(value: unknown) {
   const score = Number(value);
   return Number.isFinite(score) ? Math.min(100, Math.max(0, Math.round(score))) : null;
@@ -195,15 +206,17 @@ export async function GET(
     const sessionQueries = [];
     if (profile?.id) {
       sessionQueries.push(database.from('customer_sessions')
-        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,created_at')
+        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,created_at')
         .eq('user_id', profile.id)
+        .eq('analytics_consent', true)
         .order('created_at', { ascending: false })
         .limit(100));
     }
     for (let index = 0; index < linkedSessionIds.length; index += 100) {
       sessionQueries.push(database.from('customer_sessions')
-        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,created_at')
+        .select('id,user_id,anonymous_id,source_channel,entry_page,current_page,last_seen_at,total_active_time_sec,device_info,analytics_consent,created_at')
         .in('id', linkedSessionIds.slice(index, index + 100))
+        .eq('analytics_consent', true)
         .order('created_at', { ascending: false }));
     }
     const sessionResults = await Promise.all(sessionQueries);
@@ -228,12 +241,34 @@ export async function GET(
         last_seen_at: order.created_at,
         total_active_time_sec: 0,
         device_info: null,
+        analytics_consent: false,
         created_at: order.created_at
       });
     }
-    const uniqueSessions = [...sessionsById.values()]
+    const candidateSessions = [...sessionsById.values()]
+      .filter(row => row.analytics_consent === true)
       .sort((left, right) => new Date(right.created_at).getTime() - new Date(left.created_at).getTime());
-    const sessionIds = [...new Set([...uniqueSessions.map(row => row.id), ...linkedSessionIds])];
+    const anonymousIds = [...new Set(candidateSessions
+      .map(row => row.anonymous_id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0))];
+    const consentResult = profile?.id
+      ? await database.from('user_consent')
+        .select('analytics,marketing,in_app_marketing,personalization,updated_at')
+        .eq('user_id', profile.id).maybeSingle()
+      : anonymousIds.length
+        ? await database.from('user_consent')
+          .select('analytics,marketing,in_app_marketing,personalization,updated_at')
+          .in('anonymous_id', anonymousIds)
+          .order('updated_at', { ascending: false }).limit(1)
+        : { data: [], error: null };
+    if (consentResult.error) {
+      console.error('[CustomerProfile] Could not load customer consent:', consentResult.error);
+      warnings.push('Consent preferences could not be loaded.');
+    }
+    const consent = Array.isArray(consentResult.data) ? consentResult.data[0] || null : consentResult.data;
+    const analyticsAllowed = !consentResult.error && consent?.analytics === true;
+    const uniqueSessions = analyticsAllowed ? candidateSessions : [];
+    const sessionIds = uniqueSessions.map(row => row.id);
     const eventSessionBatches = Array.from({ length: Math.ceil(sessionIds.length / 100) }, (_, index) =>
       sessionIds.slice(index * 100, index * 100 + 100)
     );
@@ -248,7 +283,9 @@ export async function GET(
       warnings.push('Some visit analytics could not be loaded.');
     }
 
-    const eventRows = eventResults.flatMap(result => result.error ? [] : result.data || []);
+    const eventRows = analyticsAllowed
+      ? eventResults.flatMap(result => result.error ? [] : result.data || [])
+      : [];
     const eventPayload = (event: (typeof eventRows)[number]) =>
       isRecord(event.payload) ? event.payload : {};
     const eventCount = (name: string) => eventRows.filter(event =>
@@ -265,7 +302,7 @@ export async function GET(
     const searchTerms = searchEvents.map(event => {
       const payload = eventPayload(event);
       const term = payload.searchTerm || payload.search_term || payload.query;
-      return typeof term === 'string' ? term.trim() : '';
+      return safeSearchTerm(term);
     });
     const zeroResultEvents = eventRows.filter(event =>
       ['ZERO_RESULTS', 'HALLOWEEN_ZERO_RESULTS'].includes(String(event.event_name).toUpperCase())
@@ -273,7 +310,7 @@ export async function GET(
     const zeroResultTerms = zeroResultEvents.map(event => {
       const payload = eventPayload(event);
       const term = payload.query || payload.searchTerm || payload.search_term;
-      return typeof term === 'string' ? term.trim() : '';
+      return safeSearchTerm(term);
     });
     const scrollDepths = eventRows.flatMap(event => {
       const payload = eventPayload(event);
@@ -332,24 +369,6 @@ export async function GET(
     const complaintCount = complaintError ? null : complaintResults.reduce((total, result) => total + (result.count || 0), 0);
     const productReviewRows = productReviewError ? [] : productReviewResults.flatMap(result => result.data || []);
 
-    const anonymousIds = [...new Set(uniqueSessions
-      .map(row => row.anonymous_id)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0))];
-    const consentResult = profile?.id
-      ? await database.from('user_consent')
-        .select('analytics,marketing,in_app_marketing,personalization,updated_at')
-        .eq('user_id', profile.id).maybeSingle()
-      : anonymousIds.length
-        ? await database.from('user_consent')
-          .select('analytics,marketing,in_app_marketing,personalization,updated_at')
-          .in('anonymous_id', anonymousIds)
-          .order('updated_at', { ascending: false }).limit(1)
-        : { data: [], error: null };
-    if (consentResult.error) {
-      console.error('[CustomerProfile] Could not load customer consent:', consentResult.error);
-      warnings.push('Consent preferences could not be loaded.');
-    }
-
     const referralResult = profile?.id
       ? await database.from('loyalty_referrals')
         .select('referred_profile_id', { count: 'exact', head: true })
@@ -369,39 +388,35 @@ export async function GET(
       warnings.push('Delivery ID-check history could not be loaded.');
     }
 
-    const [intelligenceResult, preferencesResult, aggregateResult] = profile?.id
+    const personalizationAllowed = analyticsAllowed && consent?.personalization === true;
+    const [intelligenceResult, preferencesResult] = profile?.id && personalizationAllowed
       ? await Promise.all([
         database.from('customer_intelligence').select('intent_score,churn_risk_score,predicted_next_action')
           .eq('user_id', profile.id).maybeSingle(),
         database.from('customer_product_preferences').select('category_id,affinity_score')
-          .eq('user_id', profile.id),
-        database.from('customer_aggregate_metrics').select('*').eq('user_id', profile.id).maybeSingle()
+          .eq('user_id', profile.id)
       ])
-      : [{ data: null, error: null }, { data: [], error: null }, { data: null, error: null }];
-    if (intelligenceResult.error || preferencesResult.error || aggregateResult.error) {
-      const optionalError = intelligenceResult.error || preferencesResult.error || aggregateResult.error;
+      : [{ data: null, error: null }, { data: [], error: null }];
+    if (intelligenceResult.error || preferencesResult.error) {
+      const optionalError = intelligenceResult.error || preferencesResult.error;
       console.error('[CustomerProfile] Could not load saved customer insights:', optionalError);
       warnings.push('Some saved customer insights could not be loaded.');
     }
-    const savedAggregate = aggregateResult.data;
-    const aggregateCount = (value: unknown, fallback: number) => {
-      const savedValue = Number(value);
-      return Number.isFinite(savedValue) ? Math.max(fallback, savedValue) : fallback;
-    };
 
     const intentEvents = eventRows.filter(event => {
       const timestamp = new Date(event.created_at).getTime();
       const age = Date.now() - timestamp;
       return Number.isFinite(timestamp) && age >= 0 && age <= 48 * 60 * 60 * 1000;
     });
-    const derivedIntent = Math.min(100,
+    const derivedIntent = personalizationAllowed ? Math.min(100,
       intentEvents.filter(event => String(event.event_name).toUpperCase() === 'ADD_TO_CART').length * 20
       + intentEvents.filter(event => String(event.event_name).toUpperCase() === 'CHECKOUT_START').length * 35
       + intentEvents.filter(event => String(event.event_name).toUpperCase() === 'PRODUCT_VIEW').length * 5
-    );
-    const savedIntent = boundedScore(intelligenceResult.data?.intent_score);
-    const savedChurn = boundedScore(intelligenceResult.data?.churn_risk_score);
-    const predictedNextAction = typeof intelligenceResult.data?.predicted_next_action === 'string'
+    ) : null;
+    const savedIntent = personalizationAllowed ? boundedScore(intelligenceResult.data?.intent_score) : null;
+    const savedChurn = personalizationAllowed ? boundedScore(intelligenceResult.data?.churn_risk_score) : null;
+    const personalizedChurnRisk = personalizationAllowed ? savedChurn ?? churnRisk : null;
+    const predictedNextAction = personalizationAllowed && typeof intelligenceResult.data?.predicted_next_action === 'string'
       ? intelligenceResult.data.predicted_next_action.trim()
       : '';
     const recentSessionIds = new Set(uniqueSessions.slice(0, 5).map(session => session.id));
@@ -526,7 +541,6 @@ export async function GET(
       .sort((left, right) => right[1] - left[1])
       .slice(0, 5)
       .map(([term, count]) => ({ term, count }));
-    const consent = Array.isArray(consentResult.data) ? consentResult.data[0] || null : consentResult.data;
     const idChecks = (idCheckError ? [] : idCheckResults.flatMap(result => result.data || []))
       .map(order => order.customer_id_checked_at)
       .filter((value): value is string => typeof value === 'string')
@@ -682,41 +696,32 @@ export async function GET(
         },
         loyalty,
         aggregate: {
-          total_sessions: aggregateCount(savedAggregate?.total_sessions, uniqueSessions.length),
-          total_active_time_sec: aggregateCount(
-            savedAggregate?.total_active_time_sec,
-            uniqueSessions.reduce((total, row) => total + (Number(row.total_active_time_sec) || 0), 0)
-          ),
-          total_pages_viewed: aggregateCount(savedAggregate?.total_pages_viewed, eventCount('PAGE_VIEW')),
-          total_products_viewed: aggregateCount(savedAggregate?.total_products_viewed, eventCount('PRODUCT_VIEW')),
-          total_clicks: aggregateCount(savedAggregate?.total_clicks, eventCount('UI_INTERACTION')),
+          total_sessions: uniqueSessions.length,
+          total_active_time_sec: uniqueSessions.reduce((total, row) => total + (Number(row.total_active_time_sec) || 0), 0),
+          total_pages_viewed: eventCount('PAGE_VIEW'),
+          total_products_viewed: eventCount('PRODUCT_VIEW'),
+          total_clicks: eventCount('UI_INTERACTION'),
           avg_scroll_depth: scrollDepths.length
             ? scrollDepths.reduce((total, value) => total + value, 0) / scrollDepths.length
             : 0,
-          total_cart_additions: aggregateCount(savedAggregate?.total_cart_additions, eventCount('ADD_TO_CART')),
-          total_cart_removals: aggregateCount(savedAggregate?.total_cart_removals, eventCount('REMOVE_FROM_CART')),
-          total_checkouts_started: aggregateCount(savedAggregate?.total_checkouts_started, eventCount('CHECKOUT_START')),
-          total_rage_clicks: aggregateCount(savedAggregate?.total_rage_clicks, eventCount('RAGE_CLICK')),
-          total_dead_clicks: aggregateCount(savedAggregate?.total_dead_clicks, eventCount('DEAD_CLICK')),
-          top_traffic_source: countBy(uniqueSessions.map(row => row.source_channel || '')) === 'N/A'
-            ? savedAggregate?.top_traffic_source || 'N/A'
-            : countBy(uniqueSessions.map(row => row.source_channel || '')),
-          preferred_device: countBy(deviceNames) === 'N/A'
-            ? savedAggregate?.preferred_device || 'N/A'
-            : countBy(deviceNames),
-          most_visited_category: countBy(categoryValues) === 'N/A'
-            ? savedAggregate?.most_visited_category || 'N/A'
-            : countBy(categoryValues),
-          most_searched_term: countBy(searchTerms) === 'N/A'
-            ? savedAggregate?.most_searched_term || 'N/A'
-            : countBy(searchTerms)
+          total_cart_additions: eventCount('ADD_TO_CART'),
+          total_cart_removals: eventCount('REMOVE_FROM_CART'),
+          total_checkouts_started: eventCount('CHECKOUT_START'),
+          total_rage_clicks: eventCount('RAGE_CLICK'),
+          total_dead_clicks: eventCount('DEAD_CLICK'),
+          top_traffic_source: countBy(uniqueSessions.map(row => row.source_channel || '')),
+          preferred_device: countBy(deviceNames),
+          most_visited_category: countBy(categoryValues),
+          most_searched_term: countBy(searchTerms)
         },
         intelligence: {
           intent_score: savedIntent ?? derivedIntent,
-          churn_risk_score: savedChurn ?? churnRisk,
-          predicted_next_action: predictedNextAction || (averageGapDays > 0
-            ? `Usually orders every ${Math.max(1, Math.round(averageGapDays))} days. Last qualifying order was ${Math.round(daysSinceLastOrder || 0)} days ago.`
-            : 'More completed orders are needed to identify a reliable ordering rhythm.')
+          churn_risk_score: personalizedChurnRisk,
+          predicted_next_action: predictedNextAction || (personalizationAllowed
+            ? averageGapDays > 0
+              ? `Usually orders every ${Math.max(1, Math.round(averageGapDays))} days. Last qualifying order was ${Math.round(daysSinceLastOrder || 0)} days ago.`
+              : 'More completed orders are needed to identify a reliable ordering rhythm.'
+            : 'Personalized insights are unavailable without the customer’s personalization consent.')
         },
         sessions: displayedSessions,
         orders: displayedOrders,
@@ -729,11 +734,13 @@ export async function GET(
           days_since_last_order: daysSinceLastOrder === null ? null : Math.floor(daysSinceLastOrder),
           average_gap_days: averageGapDays ? Math.round(averageGapDays) : null,
           segment,
-          churn_risk_available: savedChurn !== null || averageGapDays > 0,
+          churn_risk_available: personalizedChurnRisk !== null,
           usual_order: usualOrder,
           top_items: topItems
         },
         experience: {
+          analytics_available: analyticsAllowed,
+          personalization_available: personalizationAllowed,
           frustration_score: frustrationScore,
           frustration_counts: frustrationCounts,
           last_session_issue: lastSessionIssue
