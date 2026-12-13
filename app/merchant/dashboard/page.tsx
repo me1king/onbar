@@ -426,6 +426,7 @@ export default function MerchantDashboardPage() {
       <header className="mm-header">
         <Link className="mm-brand" href="/market">ONLINE <span>BAR</span></Link>
         <nav className="mm-nav">
+          <Link href="/merchant/activation">Activation checklist</Link>
           <Link href="/merchant/business">Business locations</Link>
           <Link href="/merchant/billing">Plans & billing</Link>
           <Link href="/merchant/register">Seller application</Link>

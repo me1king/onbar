@@ -207,7 +207,7 @@ interface NotificationNode {
   message: string;
   icon: string;
   style: string;
-  action_url: string;
+  action_url: string | null;
   is_read: boolean;
   created_at: string;
 }
@@ -262,6 +262,8 @@ export default function ProfilePage() {
   const [complaintError, setComplaintError] = useState<string | null>(null);
   const [complaintMessage, setComplaintMessage] = useState<string | null>(null);
   const [submittingComplaint, setSubmittingComplaint] = useState(false);
+  const [reorderingOrderId, setReorderingOrderId] = useState<number | null>(null);
+  const [reorderError, setReorderError] = useState<string | null>(null);
   const [achievements, setAchievements] = useState<Record<string, unknown>[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [notifications, setNotifications] = useState<NotificationNode[]>([]);
@@ -304,9 +306,61 @@ export default function ProfilePage() {
   const [isUpdating, setIsUpdating] = useState(false);
 
   const router = useRouter();
-  const { addToCart } = useCart();
+  const { cart, addBundleToCart, addToCart } = useCart();
   const { wishlist } = useWishlist();
   const assistantInputRef = useRef<HTMLInputElement>(null);
+
+  const reorder = async (orderId: number) => {
+    if (!supabase) {
+      setReorderError('Reordering is unavailable. Please try again later.');
+      return;
+    }
+    setReorderingOrderId(orderId);
+    setReorderError(null);
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) throw new Error('Sign in again before reordering.');
+      const response = await fetch('/api/member/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ orderId })
+      });
+      const result = await response.json() as { items?: CartItem[]; unavailableItems?: string[]; error?: string };
+      if (!response.ok || !Array.isArray(result.items) || result.items.length === 0) {
+        throw new Error(result.error || 'This order cannot be reordered right now.');
+      }
+
+      const requestedByVariant = new Map<string, number>();
+      const existingByVariant = new Map<string, number>();
+      for (const item of result.items) {
+        const key = `${item.id}:${item.size || 'Standard'}`;
+        requestedByVariant.set(key, (requestedByVariant.get(key) || 0) + Math.max(0, Number(item.quantity) || 0));
+      }
+      for (const item of cart) {
+        const key = `${item.id}:${item.size || 'Standard'}`;
+        existingByVariant.set(key, (existingByVariant.get(key) || 0) + Math.max(0, Number(item.quantity) || 0));
+      }
+      const stockByVariant = new Map<string, number>();
+      for (const item of result.items) {
+        const key = `${item.id}:${item.size || 'Standard'}`;
+        const available = Number(item.variant_stock?.[item.size || 'Standard'] ?? item.stock ?? 0);
+        stockByVariant.set(key, Math.min(stockByVariant.get(key) ?? Number.POSITIVE_INFINITY, available));
+      }
+      const overStock = [...requestedByVariant].find(([key, quantity]) => (
+        quantity + (existingByVariant.get(key) || 0) > (stockByVariant.get(key) ?? 0)
+      ));
+      if (overStock) {
+        throw new Error('There is not enough current stock for this order and your existing cart. Nothing was added.');
+      }
+
+      addBundleToCart(result.items);
+      router.push('/cart');
+    } catch (error) {
+      setReorderError(error instanceof Error ? error.message : 'This order could not be reordered.');
+    } finally {
+      setReorderingOrderId(null);
+    }
+  };
 
   const loadWorkspaceAccess = useCallback(async (accessToken: string) => {
     setWorkspaceRefreshing(true);
@@ -1731,7 +1785,10 @@ export default function ProfilePage() {
                             <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Bell className="h-5 w-5" /></div>
                             <h3 className="text-xl font-black uppercase tracking-tighter text-foreground">Inbox</h3>
                         </div>
-                        {unreadCount > 0 && <span className="h-2 w-2 rounded-full bg-primary animate-ping"></span>}
+                        <div className="flex items-center gap-3">
+                            <Link href="/profile/order-issues" className="text-[9px] font-black uppercase tracking-wide text-primary hover:underline">Order issues</Link>
+                            {unreadCount > 0 && <span className="h-2 w-2 rounded-full bg-primary animate-ping"></span>}
+                        </div>
                     </div>
 
                     <div className="space-y-4 max-h-[400px] overflow-y-auto no-scrollbar relative z-10">
@@ -1764,6 +1821,12 @@ export default function ProfilePage() {
                                             <span className="text-[7px] font-bold text-slate-400 uppercase">{new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                         </div>
                                         <p className="text-[10px] font-medium text-slate-500 leading-relaxed italic line-clamp-2">&quot;{n.message}&quot;</p>
+
+                                        {n.action_url?.startsWith('/') && !n.action_url.startsWith('//') && (
+                                            <Link href={n.action_url} className="mt-3 block text-[8px] font-black uppercase text-primary hover:underline underline-offset-2">
+                                                Review update
+                                            </Link>
+                                        )}
 
                                         {!n.is_read && (
                                             <button
@@ -1898,7 +1961,7 @@ export default function ProfilePage() {
                                         <p className="text-[8px] font-bold text-slate-400 uppercase">{new Date(order.created_at).toLocaleDateString()} • {order.status}</p>
                                     </div>
                                 </div>
-                                <div className="text-right">
+                                <div className="flex flex-col items-end gap-2 text-right">
                                     <p className="text-sm font-black text-foreground">{formatPrice(order.total_price)}</p>
                                     {order.status === 'Delivered' && (
                                         <button
@@ -1915,10 +1978,24 @@ export default function ProfilePage() {
                                             Report Issue
                                         </button>
                                     )}
+                                    {['Delivered', 'Completed'].includes(order.status) && (
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={reorderingOrderId === order.id}
+                                            onClick={() => void reorder(order.id)}
+                                            className="h-8 rounded-lg px-3 text-[8px] font-black uppercase"
+                                        >
+                                            {reorderingOrderId === order.id ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RefreshCcw className="mr-1 h-3 w-3" />}
+                                            Reorder
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         ))}
                     </div>
+                    {reorderError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-800">{reorderError}</p>}
                 </Card>
 
                 {/* 📊 PORTFOLIO METRICS */}

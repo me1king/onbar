@@ -134,6 +134,9 @@ export default function RewardsShop() {
                 <Link href="/profile" className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-primary transition-colors mb-12">
                     <ArrowLeft className="h-4 w-4" /> Back to Dashboard
                 </Link>
+                <Link href="/rewards/merchant" className="ml-5 inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-primary hover:underline">
+                    Merchant-specific rewards
+                </Link>
 
                 {loadError && (
                     <p role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-700">{loadError}</p>

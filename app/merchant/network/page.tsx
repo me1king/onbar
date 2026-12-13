@@ -74,7 +74,7 @@ type PartnerOrder = {
   customer_phone: string;
   customer_email: string | null;
   created_at: string;
-  items: Array<{ product_name: string; quantity: number; merchant_quantity: number; unit_price: number; unit_cost?: number; listed_price: number; selling_price: number; spread: number; size: string | null }>;
+  items: Array<{ id: number; product_id: number | null; product_name: string; quantity: number; merchant_quantity: number; unit_price: number; unit_cost?: number; listed_price: number; selling_price: number; spread: number; size: string | null }>;
   fulfillment: FulfillmentEvent[];
 };
 type FoodOrderItem = {
@@ -132,6 +132,7 @@ type PartnerIncident = {
   description: string;
   status: string;
   severity: string;
+  assigned_to: string | null;
   resolution_note: string | null;
   created_at: string;
 };
@@ -441,6 +442,15 @@ function statusClass(status: string): string {
   if (['rejected', 'suspended', 'expired', 'critical', 'action_required'].includes(status)) return 'bg-rose-100 text-rose-800';
   if (['information_requested', 'exception', 'investigating'].includes(status)) return 'bg-amber-100 text-amber-900';
   return 'bg-slate-100 text-slate-700';
+}
+
+function incidentNextAction(incident: PartnerIncident): string {
+  if (incident.status === 'closed') return 'No further action required';
+  if (incident.status === 'action_required') return 'Next action: merchant response';
+  if (incident.status === 'resolved') return 'Next action: OnBar review and close';
+  if (incident.assigned_to) return `Next action: ${incident.assigned_to}`;
+  if (incident.status === 'reported') return 'Next action: OnBar triage';
+  return 'Next action: OnBar investigation';
 }
 
 function latestFulfillment(events: FulfillmentEvent[]): string {
@@ -1624,7 +1634,14 @@ export default function OnBarPartnerNetworkPage() {
     expiryAt: string;
     exciseStampConfirmed: boolean;
   }>>({});
-  const [incidentForm, setIncidentForm] = useState({ link: '', category: 'other', description: '' });
+  const [incidentForm, setIncidentForm] = useState({
+    link: '',
+    category: 'other',
+    description: '',
+    requestedResolution: '',
+    orderItemId: '',
+    replacementProductId: ''
+  });
   const [scheduleDraft, setScheduleDraft] = useState<MerchantOperatingHours>(() => normalizeMerchantOperatingHours(null));
   const [acceptingOrdersDraft, setAcceptingOrdersDraft] = useState(false);
   const [riderConnections, setRiderConnections] = useState<RiderConnection[]>([]);
@@ -1704,6 +1721,19 @@ export default function OnBarPartnerNetworkPage() {
   }, []);
 
   const selected = workspace.find(item => item.application.id === selectedId) || workspace[0] || null;
+  const availableReplacementProducts = useMemo(() => {
+    const products = new Map<number, { name: string; available: number }>();
+    for (const batch of selected?.batches || []) {
+      if (batch.available_quantity <= 0) continue;
+      const current = products.get(batch.product_id) || {
+        name: batch.product?.name || `Product #${batch.product_id}`,
+        available: 0
+      };
+      current.available += batch.available_quantity;
+      products.set(batch.product_id, current);
+    }
+    return [...products.entries()].map(([id, product]) => ({ id, ...product }));
+  }, [selected?.batches]);
   const staffRole = selected?.application.staffRole || 'owner';
   const isStaffPinRequired = staffRole === 'manager' || staffRole === 'cashier';
   const canOperate = selected?.application.status === 'approved'
@@ -2608,10 +2638,22 @@ export default function OnBarPartnerNetworkPage() {
       applicationId: selected.application.id,
       category: incidentForm.category,
       description: incidentForm.description,
+      requestedResolution: incidentForm.requestedResolution,
+      orderItemId: incidentForm.orderItemId,
+      replacementProductId: incidentForm.replacementProductId,
       batchId: type === 'batch' ? id : null,
       orderId: type === 'order' ? id : null
-    }, 'Incident report submitted to OnBar.');
-    if (saved) setIncidentForm({ link: '', category: 'other', description: '' });
+    }, incidentForm.requestedResolution
+      ? 'Resolution request sent to OnBar for review. No refund or replacement has been processed.'
+      : 'Incident report submitted to OnBar.');
+    if (saved) setIncidentForm({
+      link: '',
+      category: 'other',
+      description: '',
+      requestedResolution: '',
+      orderItemId: '',
+      replacementProductId: ''
+    });
   };
 
   const submitAvailability = async (event: FormEvent<HTMLFormElement>) => {
@@ -2782,6 +2824,7 @@ export default function OnBarPartnerNetworkPage() {
             <span className={`hidden text-sm sm:inline ${isFoodMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>{email}</span>
             {selected && <span className="rounded-full border border-amber-400/30 px-3 py-1 text-[10px] font-black uppercase text-amber-700">{staffRole}</span>}
             {staffRole === 'owner' && <Link href="/merchant/insights" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Daily closeout</Link>}
+            <Link href={selected ? `/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}` : '/merchant/support'} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Support & status</Link>
             {staffRole === 'owner' && <Link href="/merchant/team" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Team</Link>}
             <Button type="button" variant="outline" onClick={() => void signOut()} className="rounded-xl"><LogOut size={16} className="mr-2" /> Sign out</Button>
           </div>
@@ -3794,23 +3837,65 @@ export default function OnBarPartnerNetworkPage() {
 
         {!loading && overview && section === 'incidents' && (
           <section className="space-y-5">
-            <div><h2 className="text-xl font-black text-slate-900">{isLiquorMerchant ? 'Incidents and compliance reports' : 'Operational reports'}</h2><p className="mt-1 text-sm text-slate-500">{isLiquorMerchant ? 'Age-check incidents link to an order. Suspected counterfeit reports must name the affected batch and will place it on hold.' : 'Report missing or wrong items, customer disputes, delivery delays, and other linked issues for owner and OnBar follow-up.'}</p></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-black text-slate-900">{isLiquorMerchant ? 'Incidents and compliance reports' : 'Operational reports'}</h2><p className="mt-1 text-sm text-slate-500">{isLiquorMerchant ? 'Age-check incidents link to an order. Suspected counterfeit reports must name the affected batch and will place it on hold.' : 'Report missing or wrong items, customer disputes, delivery delays, and other linked issues for owner and OnBar follow-up.'}</p></div>
+              <Link href={`/merchant/substitutions?applicationId=${encodeURIComponent(application.id)}#issues`} className="inline-flex min-h-10 items-center rounded-xl border border-primary/20 bg-white px-4 text-xs font-black uppercase tracking-wide text-primary hover:bg-primary/5">Substitutions &amp; issues</Link>
+            </div>
             {canOperate && <form onSubmit={submitIncident} className="grid gap-3 rounded-2xl bg-white p-5 shadow-sm sm:grid-cols-2">
               <select required value={incidentForm.link} onChange={event => setIncidentForm(current => ({ ...current, link: event.target.value }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm sm:col-span-2">
                 <option value="">{incidentForm.category === 'suspected_counterfeit' ? 'Choose affected batch' : ['missing_item', 'wrong_item', 'customer_dispute'].includes(incidentForm.category) ? 'Choose affected order' : 'Link to an order or inventory batch'}</option>
                 {incidentForm.category !== 'suspected_counterfeit' && overview.orders.map(order => <option key={`order-${order.id}`} value={`order:${order.id}`}>Order #{order.id}</option>)}
                 {!['missing_item', 'wrong_item', 'customer_dispute'].includes(incidentForm.category) && overview.batches.map(batch => <option key={`batch-${batch.id}`} value={`batch:${batch.id}`}>Batch {batch.lot_code} · {batch.product?.name || 'Product'}</option>)}
               </select>
-              <select value={incidentForm.category} onChange={event => setIncidentForm(current => ({ ...current, category: event.target.value, link: '' }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <select value={incidentForm.category} onChange={event => setIncidentForm(current => ({
+                ...current,
+                category: event.target.value,
+                link: '',
+                requestedResolution: '',
+                orderItemId: '',
+                replacementProductId: ''
+              }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
                 {Object.entries(incidentLabels).filter(([value]) => isLiquorMerchant || !['age_check_failed', 'suspected_counterfeit'].includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
               <Button disabled={working} type="submit" className="h-11 rounded-xl font-black uppercase"><AlertTriangle size={16} className="mr-2" /> Submit report</Button>
-              <textarea required minLength={10} maxLength={5000} rows={4} value={incidentForm.description} onChange={event => setIncidentForm(current => ({ ...current, description: event.target.value }))} placeholder="Describe what happened (at least 10 characters)" className="rounded-xl border border-slate-200 p-3 text-sm sm:col-span-2" />
+              {['missing_item', 'wrong_item'].includes(incidentForm.category) && <>
+                <label className="grid gap-1.5 text-xs font-bold text-slate-600 sm:col-span-2">What should OnBar review?
+                  <select value={incidentForm.requestedResolution} onChange={event => setIncidentForm(current => ({
+                    ...current,
+                    requestedResolution: event.target.value,
+                    orderItemId: '',
+                    replacementProductId: ''
+                  }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                    <option value="">Record issue only</option>
+                    <option value="replacement">Suggest an in-stock replacement</option>
+                    <option value="refund">Request a refund review</option>
+                    <option value="customer_choice">Ask OnBar to contact the customer for their choice</option>
+                  </select>
+                </label>
+                {incidentForm.requestedResolution && <>
+                  <label className="grid gap-1.5 text-xs font-bold text-slate-600 sm:col-span-2">Affected item
+                    <select required value={incidentForm.orderItemId} onChange={event => setIncidentForm(current => ({ ...current, orderItemId: event.target.value }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                      <option value="">Choose the affected item</option>
+                      {overview.orders.filter(order => incidentForm.link === `order:${order.id}`).flatMap(order => order.items.map(item => (
+                        <option key={item.id} value={item.id}>{item.product_name} · quantity {item.merchant_quantity}</option>
+                      )))}
+                    </select>
+                  </label>
+                  {incidentForm.requestedResolution === 'replacement' && <label className="grid gap-1.5 text-xs font-bold text-slate-600 sm:col-span-2">Suggested replacement
+                    <select required value={incidentForm.replacementProductId} onChange={event => setIncidentForm(current => ({ ...current, replacementProductId: event.target.value }))} className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+                      <option value="">Choose an in-stock product</option>
+                      {availableReplacementProducts.map(product => <option key={product.id} value={product.id}>{product.name} · {product.available} available</option>)}
+                    </select>
+                  </label>}
+                  <p className="text-xs leading-5 text-amber-800 sm:col-span-2">This sends a request to OnBar for review. It does not notify the customer, reserve stock, issue a refund, or change the order.</p>
+                </>}
+              </>}
+              <textarea required minLength={10} maxLength={4700} rows={4} value={incidentForm.description} onChange={event => setIncidentForm(current => ({ ...current, description: event.target.value }))} placeholder="Describe what happened (at least 10 characters)" className="rounded-xl border border-slate-200 p-3 text-sm sm:col-span-2" />
             </form>}
             {!overview.incidents.length && <p className="rounded-2xl bg-white p-10 text-center text-sm text-slate-500">No operational reports for this business.</p>}
             <div className="grid gap-4 lg:grid-cols-2">{overview.incidents.map(incident => <article key={incident.id} className="rounded-2xl bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-primary">{incident.incident_code} · {incidentLabels[incident.category] || incident.category}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{incident.description}</p></div><span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${statusClass(incident.status)}`}>{incident.status.replaceAll('_', ' ')}</span></div>
               <p className="mt-3 text-xs text-slate-500">Reported {dateTime(incident.created_at)} · Severity {incident.severity}{incident.order_id ? ` · Order #${incident.order_id}` : ''}</p>
+              <p className="mt-2 text-xs font-bold text-slate-700">{incidentNextAction(incident)}</p>
               {incident.resolution_note && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><strong>OnBar update:</strong> {incident.resolution_note}</p>}
             </article>)}</div>
           </section>

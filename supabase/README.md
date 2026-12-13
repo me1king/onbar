@@ -1,5 +1,21 @@
 # Supabase migrations
 
+## Merchant activation checklist
+
+Approved Merchant Studio users can open `/merchant/activation` from their
+workspace. The checklist reads approval from the authenticated merchant
+membership, products from `mm_products`, and the first non-cancelled order from
+`mm_order_requests`; it does not persist or guess completion. If a required
+table or column is missing, that step is shown as unavailable with the required
+schema called out instead of being marked complete. The order step requires the
+Market orders schema used by the Admin Market orders screen.
+
+Merchant Studio does not currently have a verified merchant payout ledger.
+Consequently, the payout milestone remains explicitly unverified even when a
+shop has stock, a per-unit payout price, or delivered-order records. Those
+records are not proof of settlement; confirm payout with Market Operations.
+No checklist-specific migration is required.
+
 ## Merchant pilot offers and billing
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
@@ -261,6 +277,34 @@ see aggregate behavior only, never customer names or contact details. Repeat
 customer and average-spend statistics are suppressed below five consenting
 customers. Offer/event delivery is in-app only; external ad-network placements,
 SMS, email, and WhatsApp campaigns are not provided.
+
+After those prerequisites, apply `MERCHANT_RETENTION_ACTIONS_MIGRATION.sql`.
+It adds lapsed (no completed order in 30-180 days) and repeat-buyer (at least
+two completed orders) cohorts to the existing merchant group flow. Outreach
+continues to require both marketing consent flags and a completed order at that
+location. Offer outcome metrics count same-location orders placed after an
+offer was published and are labeled as association, not causal lift. Aggregate
+results are suppressed below five customers.
+
+## Merchant reliability and support
+
+The merchant insights page reports recorded ETA and handoff signals from the
+existing fulfillment and delivery ledgers. Missing ETA or delivery timestamps
+are shown as not assessable, not as late. Apply the documented merchant
+operations and `DELIVERY_ENGINE_AND_BUZZ_MIGRATION.sql` prerequisites for the
+ETA fields and delivery lifecycle data.
+
+For missing or wrong order items, merchants can submit a refund review request,
+suggest a replacement that currently has enough recorded stock, or ask OnBar
+to contact the customer. These requests are attached to the existing merchant
+incident queue. They do not notify customers, reserve stock, alter orders, or
+issue refunds; support/admin review is still required.
+
+`/merchant/support` creates and tracks tickets in the existing
+`support_tickets` table and shows basic catalog/order database checks. Apply
+`FINAL_ESTABLISHMENT_SQL.sql` or `OPERATIONAL_FEATURES_MIGRATION.sql` for that
+table and `MERCHANT_STAFF_ROLES_MIGRATION.sql` when staff accounts need access.
+The status checks do not verify payment, messaging, or delivery-provider uptime.
 
 ## KRA/eTIMS readiness
 
@@ -863,3 +907,75 @@ projects where the original commerce migration is already installed.
 Payment verification and ticket issuance are implemented; complete the
 documented production configuration and sandbox acceptance before accepting
 customer payments.
+
+## Merchant growth and customer care additions
+
+Apply `MERCHANT_EXPIRY_WASTE_MIGRATION.sql` after
+`MERCHANT_OPERATIONS_MIGRATION.sql` and `MERCHANT_STOCK_COUNTS_MIGRATION.sql`.
+The merchant expiry board shows batch age, recorded remaining stock, and
+advisory markdown suggestions constrained by the recorded product cost. A
+write-off adds an audited `wasted` inventory movement; it does not change order
+prices or automatically discount products. Missing or invalid cost evidence
+disables markdown suggestions.
+
+For manual, merchant-scoped rewards, apply
+`MIDNIGHT_MARKET_FOUNDATION.sql`, then
+`MERCHANT_SCOPED_REWARDS_MIGRATION.sql`, then
+`MERCHANT_REWARDS_INCENTIVES_MIGRATION.sql` after its documented order,
+account-link, and financial-ledger prerequisites. Configure approved merchant
+access through the existing account-link and staff-role migrations. Manual
+reward awards require an owner or manager to record the customer, purchase
+reference, and eligible amount; awards are not automatically inferred from
+orders. Birthday, milestone, and two-sided referral bonuses require explicit
+customer opt-in, a verified delivered single-merchant order, and complete
+financial/item-cost evidence. Missing margin evidence fails closed. This ledger
+does not modify global loyalty points or settings.
+
+For wholesale buyer accounts, apply
+`MIDNIGHT_MARKET_FOUNDATION.sql`,
+`MIDNIGHT_MARKET_MERCHANT_STUDIO_MIGRATION.sql`, then
+`MIDNIGHT_MARKET_WHOLESALE_BUYERS_MIGRATION.sql`. Verified buyers can request
+access to a merchant's private price list; merchants approve buyers, set
+minimum quantities, and respond to quote requests at `/merchant/wholesale`.
+Quote requests do not create orders, payment prompts, credit terms, or supplier
+procurement records.
+
+Approved Midnight Market merchants can open their existing public shop at
+`/market/store/<slug>` from the wholesale workspace. The storefront now offers
+a shareable URL and downloadable QR code for its real Market catalog. This
+does not create a second catalog for the separate Merchant Network or add a new
+checkout/payment flow.
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
+`MERCHANT_STOCK_COUNTS_MIGRATION.sql`,
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, and
+`MERCHANT_STAFF_ROLES_MIGRATION.sql`, apply
+`MERCHANT_SUBSTITUTIONS_MIGRATION.sql`. Owners and managers can propose a
+same-price, currently stocked replacement for an account-linked active order
+from `/merchant/substitutions`, and can configure preferred replacement rules.
+Rules only preselect a currently stocked same-price option; customers must
+still accept each replacement. Customers accept or decline from their inbox.
+Guest orders are not eligible. Acceptance is recorded first and does not change
+the order item; a merchant must explicitly apply the approved replacement while
+approved, open, and online with sufficient stock. The item price is preserved.
+
+Apply `CUSTOMER_ORDER_ISSUE_TRACKING_MIGRATION.sql` after
+`MERCHANT_OPERATIONS_MIGRATION.sql` to add status and an append-only event
+history for existing and new customer order complaints. Customers can review
+progress at `/profile/order-issues`; merchants can respond to traced issues
+from the **Substitutions & issues** workspace. The case shows whether the
+merchant or customer acts next. A customer confirmation closes the issue; this
+tracker does not automatically issue refunds or change orders.
+
+After applying `ORDER_CHAT_MIGRATION.sql`, customers and authorized order
+participants can exchange bounded in-order messages and use role-specific quick
+replies. Chat does not alter payment, fulfillment, or delivery state. Admins
+with order-evidence permissions can review the dispute evidence pack from the
+order traceability screen; repeat-complaint signals count distinct orders,
+require a complete history, and are review cues only—not proof of fault or
+automatic penalties.
+
+Run the focused merchant tests plus `npm run test:reliability`, TypeScript,
+ESLint, and `git diff --check` after applying the migrations in a staging
+database. The SQL migrations still require staging execution and production
+configuration before these database-backed workflows are enabled.

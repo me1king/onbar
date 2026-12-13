@@ -3,7 +3,8 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowLeft, ArrowRight, Handshake, MoonStar, Store } from 'lucide-react';
+import QRCode from 'qrcode';
+import { ArrowLeft, ArrowRight, Copy, Handshake, MoonStar, QrCode, Share2, Store } from 'lucide-react';
 
 type Category = { name: string; slug: string; description: string | null };
 type Product = {
@@ -438,6 +439,53 @@ export function MarketProductPage({ slug }: { slug: string }) {
 export function MarketStorePage({ slug }: { slug: string }) {
   const { products, loading, error } = useCatalog(`store=${encodeURIComponent(slug)}`);
   const merchant = products[0]?.merchant;
+  const [storeUrl, setStoreUrl] = useState('');
+  const [qrCode, setQrCode] = useState('');
+  const [shareError, setShareError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setStoreUrl(`${window.location.origin}${window.location.pathname}`);
+  }, []);
+
+  useEffect(() => {
+    if (!storeUrl) return;
+    let active = true;
+    QRCode.toDataURL(storeUrl, { width: 256, margin: 1, errorCorrectionLevel: 'M' })
+      .then(dataUrl => { if (active) setQrCode(dataUrl); })
+      .catch(cause => {
+        console.error('[MarketStoreShare] Could not generate storefront QR code:', cause);
+        if (active) setShareError('The QR code could not be generated. You can still copy or share the shop link.');
+      });
+    return () => { active = false; };
+  }, [storeUrl]);
+
+  const shareStore = async () => {
+    if (!storeUrl) return;
+    setShareError('');
+    setCopied(false);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `${merchant?.name || 'Online Bar'} shop`, url: storeUrl });
+        return;
+      }
+      await navigator.clipboard.writeText(storeUrl);
+      setCopied(true);
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') return;
+      setShareError('The shop link could not be shared. Copy the address from your browser.');
+    }
+  };
+
+  const copyStoreLink = async () => {
+    try {
+      await navigator.clipboard.writeText(storeUrl);
+      setCopied(true);
+      setShareError('');
+    } catch {
+      setShareError('The shop link could not be copied. Copy the address from your browser.');
+    }
+  };
 
   return (
     <>
@@ -454,7 +502,28 @@ export function MarketStorePage({ slug }: { slug: string }) {
           ? <div className="mm-state mm-error" role="alert">{error}</div>
           : loading
             ? <div className="mm-state" role="status">Opening boutique…</div>
-            : <ProductGrid products={products} />}
+            : <>
+                <section aria-label="Share this shop" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20, margin: '24px 0', padding: 20, border: '1px solid #e8e1d7', borderRadius: 18, background: '#fff' }}>
+                  <div style={{ maxWidth: 560 }}>
+                    <div className="mm-eyebrow">Bring your people to this shop</div>
+                    <p style={{ margin: '8px 0', fontWeight: 700 }}>Share this public store link or scan the QR code to browse {merchant?.name || 'this shop'}&apos;s current OnBar Market catalog.</p>
+                    <p style={{ margin: 0, overflowWrap: 'anywhere', fontSize: 13, color: '#667085' }}>{storeUrl}</p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
+                      <button type="button" className="mm-button" onClick={() => void shareStore()}><Share2 size={16} /> Share shop</button>
+                      <button type="button" className="mm-button mm-button-secondary" onClick={() => void copyStoreLink()}><Copy size={16} /> Copy link</button>
+                    </div>
+                    {copied && <p role="status" style={{ margin: '10px 0 0', color: '#16794b', fontSize: 13 }}>Shop link copied.</p>}
+                    {shareError && <p role="alert" style={{ margin: '10px 0 0', color: '#b42318', fontSize: 13 }}>{shareError}</p>}
+                  </div>
+                  {qrCode && (
+                    <a href={qrCode} download={`${slug}-onbar-shop-qr.png`} aria-label="Download shop QR code" style={{ display: 'grid', justifyItems: 'center', gap: 8, color: '#344054', fontSize: 11, fontWeight: 700 }}>
+                      <Image src={qrCode} alt={`QR code for ${merchant?.name || 'this'} shop`} width={176} height={176} unoptimized />
+                      <span><QrCode size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 5 }} />Download QR code</span>
+                    </a>
+                  )}
+                </section>
+              <ProductGrid products={products} />
+            </>}
         <MarketFooter />
       </main>
     </>

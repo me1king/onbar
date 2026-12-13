@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, BarChart3, Boxes, CircleDollarSign, ClipboardCheck, FileWarning, PackageCheck, ReceiptText } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BarChart3, Boxes, CircleDollarSign, ClipboardCheck, FileWarning, PackageCheck, ReceiptText, Truck } from 'lucide-react';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
@@ -43,6 +43,26 @@ type Performance = {
   windows?: { 7?: { score: number | null; grade: string | null; delivered: number; acceptanceRate: number | null; onTimePercent: number | null } };
   error?: string;
 };
+type DeliveryReliability = {
+  windowDays: number;
+  ordersReviewed: number;
+  trackedEtaCount: number;
+  missingEtaCount: number;
+  lateDeliveries: number;
+  completedWithEta: number;
+  onTimePercent: number | null;
+  handoffsRecorded: number;
+  averageHandoffWaitMinutes: number | null;
+  delayedHandoffs: number;
+  attentionOrders: Array<{
+    orderId: number;
+    status: string;
+    etaState: 'late' | 'on_time' | 'unknown';
+    handoffWaitMinutes: number | null;
+    handoffState: 'handed_off' | 'waiting' | 'not_recorded';
+    needsAttention: boolean;
+  }>;
+};
 
 const localToday = () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 const money = (amount: number) => new Intl.NumberFormat('en-KE', {
@@ -65,6 +85,8 @@ export default function MerchantInsightsPage() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [closeout, setCloseout] = useState<Closeout | null>(null);
   const [performance, setPerformance] = useState<Performance | null>(null);
+  const [deliveryReliability, setDeliveryReliability] = useState<DeliveryReliability | null>(null);
+  const [deliveryReliabilityError, setDeliveryReliabilityError] = useState('');
   const [form, setForm] = useState({ cashCollectedKsh: '0.00', mpesaCollectedKsh: '0.00', refundsKsh: '0.00', feesKsh: '0.00', notes: '' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -112,6 +134,18 @@ export default function MerchantInsightsPage() {
       setPerformance(scoreResponse.ok ? score : null);
     } else {
       setPerformance(null);
+    }
+    if (nextId) {
+      const reliabilityResponse = await fetch(`/api/merchant/delivery-reliability?applicationId=${encodeURIComponent(nextId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+      const reliability = await reliabilityResponse.json() as { summary?: DeliveryReliability; error?: string };
+      setDeliveryReliability(reliabilityResponse.ok ? reliability.summary || null : null);
+      setDeliveryReliabilityError(reliabilityResponse.ok ? '' : reliability.error || 'Delivery reliability records could not be loaded.');
+    } else {
+      setDeliveryReliability(null);
+      setDeliveryReliabilityError('');
     }
   }, []);
 
@@ -209,6 +243,7 @@ export default function MerchantInsightsPage() {
             <Link href="/merchant/network?section=inventory" className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Stock counts</Link>
             <Link href="/merchant/network?section=incidents" className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Order issues</Link>
             <Link href="/merchant/expenses" className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Expenses</Link>
+            <Link href="/merchant/support" className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold">Support & status</Link>
           </nav>
         </header>
 
@@ -227,6 +262,41 @@ export default function MerchantInsightsPage() {
                   <label className="grid gap-2 text-sm font-bold">Closeout date
                     <input type="date" max={localToday()} value={date} onChange={event => setDate(event.target.value)} className="h-11 rounded-lg border border-slate-300 bg-white px-3" />
                   </label>
+                </section>
+
+                <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-start gap-3">
+                    <Truck className="mt-0.5 shrink-0 text-emerald-700" size={22} />
+                    <div>
+                      <h2 className="text-lg font-black">Delivery reliability · last 30 days</h2>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">Late status uses a recorded delivery ETA and delivered time, or an active delivery past its ETA. Handoff wait is measured from “ready” to “handed to rider”; waits over 15 minutes are highlighted for review.</p>
+                    </div>
+                  </div>
+                  {deliveryReliabilityError
+                    ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{deliveryReliabilityError}</p>
+                    : deliveryReliability && (
+                      <>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                          <article className="rounded-xl bg-slate-50 p-4"><p className="text-2xl font-black">{deliveryReliability.lateDeliveries}</p><p className="text-xs font-bold">Late or overdue deliveries</p></article>
+                          <article className="rounded-xl bg-slate-50 p-4"><p className="text-2xl font-black">{deliveryReliability.onTimePercent === null ? '—' : `${deliveryReliability.onTimePercent}%`}</p><p className="text-xs font-bold">On-time completed deliveries</p><p className="mt-1 text-[11px] text-slate-500">{deliveryReliability.completedWithEta} completed with usable ETA and delivery time</p></article>
+                          <article className="rounded-xl bg-slate-50 p-4"><p className="text-2xl font-black">{deliveryReliability.averageHandoffWaitMinutes === null ? '—' : `${deliveryReliability.averageHandoffWaitMinutes} min`}</p><p className="text-xs font-bold">Average recorded handoff wait</p><p className="mt-1 text-[11px] text-slate-500">{deliveryReliability.handoffsRecorded} measurable handoffs</p></article>
+                          <article className="rounded-xl bg-slate-50 p-4"><p className="text-2xl font-black">{deliveryReliability.delayedHandoffs}</p><p className="text-xs font-bold">Handoffs over 15 minutes</p><p className="mt-1 text-[11px] text-slate-500">{deliveryReliability.missingEtaCount} records without enough ETA/timing data</p></article>
+                        </div>
+                        {deliveryReliability.attentionOrders.length > 0
+                          ? <div className="overflow-x-auto rounded-xl border border-amber-200">
+                            <table className="w-full min-w-[560px] text-left text-xs">
+                              <thead className="bg-amber-50 text-amber-950"><tr><th className="p-3">Order</th><th className="p-3">Status</th><th className="p-3">Delivery ETA</th><th className="p-3">Ready-to-handoff</th></tr></thead>
+                              <tbody>{deliveryReliability.attentionOrders.map(order => <tr key={order.orderId} className="border-t border-slate-100">
+                                <td className="p-3 font-black">#{order.orderId}</td>
+                                <td className="p-3">{order.status}</td>
+                                <td className="p-3">{order.etaState === 'late' ? 'Late / past ETA' : order.etaState === 'on_time' ? 'Within ETA' : 'Not enough data'}</td>
+                                <td className="p-3">{order.handoffWaitMinutes === null ? 'Not recorded' : `${order.handoffWaitMinutes} min${order.handoffState === 'waiting' ? ' · awaiting rider' : ''}`}</td>
+                              </tr>)}</tbody>
+                            </table>
+                          </div>
+                          : <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{deliveryReliability.ordersReviewed ? 'No late deliveries or handoff waits currently need review.' : 'No merchant fulfillment events were recorded in this 30-day window.'}</p>}
+                      </>
+                    )}
                 </section>
 
                 <section className="grid gap-4 md:grid-cols-3">

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAdmin } from '@/context/AdminContext';
+import OrderEvidencePack from '@/components/admin/OrderEvidencePack';
 
 interface Merchant {
   id: string;
@@ -159,6 +160,7 @@ const fulfillmentTransitions: Record<string, string[]> = {
 export default function MerchantTraceabilityPage() {
   const { role, permissions } = useAdmin();
   const canManageInventory = role === 'owner' || role === 'admin' || permissions.can_manage_settings;
+  const canViewEvidence = role === 'owner' || role === 'admin' || permissions.can_view_sensitive_data;
   const [orderSearch, setOrderSearch] = useState('');
   const [batchSearch, setBatchSearch] = useState('');
   const [result, setResult] = useState<TraceResult | null>(null);
@@ -520,6 +522,8 @@ export default function MerchantTraceabilityPage() {
               <div className="text-right"><p className="font-black text-slate-900">KSh {Number(result.order.total_price).toLocaleString()}</p><p className="text-xs text-slate-500">{result.order.delivery.riderName || 'No rider recorded'}</p></div>
             </div>
           </Card>
+
+          {canViewEvidence && <OrderEvidencePack orderId={result.order.id} />}
 
           {(result.items || []).map(item => (
             <Card key={item.id} className="space-y-4 rounded-2xl border-0 p-5 shadow-sm">

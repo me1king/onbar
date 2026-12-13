@@ -193,6 +193,7 @@ export default function MerchantBusinessPage() {
             {token && <Link href="/merchant/operations" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Shifts & crates</Link>}
             {token && <Link href="/merchant/procurement" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Supplier orders</Link>}
             {token && <Link href="/merchant/events" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Events & groups</Link>}
+            {token && <Link href="/merchant/loyalty" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Loyalty & rewards</Link>}
             {token && <Link href="/merchant/tax" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Tax records</Link>}
             {token && <button onClick={signOut} className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Sign out</button>}
           </div>

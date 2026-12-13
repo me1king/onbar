@@ -4,6 +4,7 @@ import { isValidMerchantOperatingHours } from '@/lib/merchantAvailability';
 import { isBeverageInventoryProduct, isKitchenFoodProduct } from '@/lib/productDepartment';
 import { alertAllocatedMerchants, sendMerchantLowStockAlert } from '@/lib/merchantOrderAlerts.server';
 import { findMerchantStaffMembership, verifyMerchantStaffPin } from '@/lib/merchantStaff.server';
+import { describeMerchantResolutionRequest, validateMerchantResolutionRequest } from '@/lib/merchantResolutionRequests.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -208,7 +209,7 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
       .order('occurred_at', { ascending: false })
       .limit(500),
     database.from('merchant_incidents')
-      .select('id, incident_code, order_id, batch_id, category, description, status, severity, resolution_note, created_at')
+      .select('id, incident_code, order_id, batch_id, category, description, status, severity, assigned_to, resolution_note, created_at')
       .eq('application_id', applicationId)
       .order('created_at', { ascending: false })
       .limit(200),
@@ -525,6 +526,8 @@ export async function GET(request: Request) {
         orders: workspace.orders.map(order => ({
           ...order,
           items: order.items.map(item => ({
+              id: item.id,
+              product_id: item.product_id,
             product_name: item.product_name,
             quantity: item.merchant_quantity,
             merchant_quantity: item.merchant_quantity,
@@ -1318,15 +1321,144 @@ export async function POST(request: Request) {
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const batchId = body.batchId === '' || body.batchId === null ? null : body.batchId;
     const orderId = body.orderId === '' || body.orderId === null ? null : Number(body.orderId);
+    const requestedResolution = typeof body.requestedResolution === 'string' ? body.requestedResolution : '';
+    const orderItemId = body.orderItemId === '' || body.orderItemId === null || body.orderItemId === undefined
+      ? null
+      : Number(body.orderItemId);
+    const replacementProductId = body.replacementProductId === '' || body.replacementProductId === null || body.replacementProductId === undefined
+      ? null
+      : Number(body.replacementProductId);
+    const hasResolutionRequest = requestedResolution !== '';
+    const resolutionValidationError = validateMerchantResolutionRequest({
+      category,
+      requestedResolution,
+      orderId: Number.isSafeInteger(orderId) ? orderId : null,
+      orderItemId: Number.isSafeInteger(orderItemId) ? orderItemId : null,
+      replacementProductId: Number.isSafeInteger(replacementProductId) ? replacementProductId : null,
+      batchId: typeof batchId === 'string' ? batchId : null
+    });
     if (
       !incidentCategories.has(category)
       || description.length < 10 || description.length > 5000
       || (batchId !== null && !isUuid(batchId))
       || (orderId !== null && (!Number.isSafeInteger(orderId) || orderId < 1))
+      || (orderItemId !== null && (!Number.isSafeInteger(orderItemId) || orderItemId < 1))
+      || (replacementProductId !== null && (!Number.isSafeInteger(replacementProductId) || replacementProductId < 1))
       || (batchId === null && orderId === null)
       || (['missing_item', 'wrong_item', 'customer_dispute'].includes(category) && orderId === null)
+      || Boolean(resolutionValidationError)
     ) {
-      return NextResponse.json({ error: 'Choose a linked order or batch, an incident category and a description of at least 10 characters.' }, { status: 400 });
+      return NextResponse.json({
+        error: resolutionValidationError || 'Choose a linked order or batch, an incident category and a description of at least 10 characters.'
+      }, { status: 400 });
+    }
+    let incidentDescription = description;
+    if (hasResolutionRequest) {
+      if (orderItemId === null || orderId === null) {
+        return NextResponse.json({ error: 'Choose a specific item from the linked order before requesting a resolution.' }, { status: 400 });
+      }
+      const { data: orderItem, error: orderItemError } = await context.database.from('order_items')
+        .select('id, order_id, product_id')
+        .eq('id', orderItemId)
+        .eq('order_id', orderId)
+        .maybeSingle();
+      if (orderItemError) {
+        console.error('[MerchantNetwork] Could not verify the affected order item:', orderItemError);
+        return NextResponse.json({ error: 'The affected order item could not be verified.' }, { status: 503 });
+      }
+      if (!orderItem) return NextResponse.json({ error: 'Choose an item from this merchant order.' }, { status: 400 });
+
+      const { data: traces, error: traceError } = await context.database.from('merchant_order_item_trace')
+        .select('batch_id, quantity')
+        .eq('order_item_id', orderItemId);
+      if (traceError) {
+        console.error('[MerchantNetwork] Could not verify item ownership for resolution request:', traceError);
+        return NextResponse.json({ error: 'Merchant stock trace could not be checked.' }, { status: 503 });
+      }
+      const tracedBatchIds = [...new Set((traces || []).map(trace => trace.batch_id))];
+      if (!tracedBatchIds.length) return NextResponse.json({ error: 'That item is not traced to this merchant.' }, { status: 403 });
+      const { data: merchantBatches, error: merchantBatchError } = await context.database.from('merchant_product_batches')
+        .select('id')
+        .eq('application_id', application.id)
+        .in('id', tracedBatchIds);
+      if (merchantBatchError) {
+        console.error('[MerchantNetwork] Could not verify merchant item trace:', merchantBatchError);
+        return NextResponse.json({ error: 'Merchant stock trace could not be checked.' }, { status: 503 });
+      }
+      if (!merchantBatches?.length) return NextResponse.json({ error: 'That item is not traced to this merchant.' }, { status: 403 });
+      const merchantBatchIds = new Set(merchantBatches.map(batch => batch.id));
+      const merchantItemQuantity = (traces || [])
+        .filter(trace => merchantBatchIds.has(trace.batch_id))
+        .reduce((total, trace) => total + Math.max(0, Number(trace.quantity) || 0), 0);
+
+      const { data: order, error: orderError } = await context.database.from('orders')
+        .select('id, status')
+        .eq('id', orderId)
+        .maybeSingle();
+      if (orderError) {
+        console.error('[MerchantNetwork] Could not check order status for resolution request:', orderError);
+        return NextResponse.json({ error: 'The order status could not be checked.' }, { status: 503 });
+      }
+      if (!order || ['cancelled', 'refunded'].includes(String(order.status || '').toLowerCase())) {
+        return NextResponse.json({ error: 'Resolution requests are not available for a cancelled or refunded order.' }, { status: 409 });
+      }
+
+      let replacementName = '';
+      if (requestedResolution === 'replacement' && replacementProductId !== null) {
+        const { data: replacementStock, error: replacementStockError } = await context.database
+          .from('merchant_product_stock_summary')
+          .select('available_quantity')
+          .eq('application_id', application.id)
+          .eq('product_id', replacementProductId)
+          .maybeSingle();
+        if (replacementStockError) {
+          console.error('[MerchantNetwork] Could not verify replacement stock:', replacementStockError);
+          return NextResponse.json({ error: 'Replacement availability could not be checked.' }, { status: 503 });
+        }
+        if (!replacementStock || Number(replacementStock.available_quantity) < Math.max(1, merchantItemQuantity)) {
+          return NextResponse.json({ error: 'The suggested replacement is not available in enough stock for this order item.' }, { status: 409 });
+        }
+        const { data: replacementBatches, error: replacementBatchError } = await context.database
+          .from('merchant_product_batches')
+          .select('id')
+          .eq('application_id', application.id)
+          .eq('product_id', replacementProductId)
+          .limit(1);
+        if (replacementBatchError) {
+          console.error('[MerchantNetwork] Could not verify replacement ownership:', replacementBatchError);
+          return NextResponse.json({ error: 'Replacement ownership could not be checked.' }, { status: 503 });
+        }
+        if (!replacementBatches?.length) return NextResponse.json({ error: 'Choose a replacement product stocked by this business.' }, { status: 400 });
+        const { data: replacementProduct, error: replacementProductError } = await context.database.from('products')
+          .select('name, category, sub_category, is_bite, is_snack, is_souvenir')
+          .eq('id', replacementProductId)
+          .maybeSingle();
+        if (replacementProductError || !replacementProduct) {
+          if (replacementProductError) console.error('[MerchantNetwork] Could not load replacement product:', replacementProductError);
+          return NextResponse.json({ error: 'Replacement product details could not be loaded.' }, { status: 503 });
+        }
+        if (!isAllowedMerchantProduct({
+          business_type: String(application.business_type || ''),
+          vendor_type: typeof application.vendor_type === 'string' ? application.vendor_type : null
+        }, replacementProduct)) {
+          return NextResponse.json({ error: 'Choose a replacement from the product types supported by this business.' }, { status: 400 });
+        }
+        if (Number(orderItem.product_id) === replacementProductId) {
+          return NextResponse.json({ error: 'Choose a different product as the replacement.' }, { status: 400 });
+        }
+        replacementName = String(replacementProduct.name || `Product #${replacementProductId}`);
+      }
+
+      const resolutionNote = describeMerchantResolutionRequest({
+        itemId: orderItemId,
+        resolution: requestedResolution,
+        replacementProductId,
+        replacementName
+      });
+      incidentDescription = `${description}\n\n${resolutionNote}`;
+      if (incidentDescription.length > 5000) {
+        return NextResponse.json({ error: 'Shorten the report so it stays under 5,000 characters.' }, { status: 400 });
+      }
     }
     const isAlcoholRetailer = application.business_type === 'bar' && application.vendor_type === 'retailer';
     if ((category === 'age_check_failed' || category === 'suspected_counterfeit') && !isAlcoholRetailer) {
@@ -1355,7 +1487,7 @@ export async function POST(request: Request) {
     const incident = {
       application_id: application.id,
       category,
-      description,
+      description: incidentDescription,
       batch_id: batchId,
       order_id: orderId,
       reporter_contact: context.actor,

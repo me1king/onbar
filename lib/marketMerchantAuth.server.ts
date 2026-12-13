@@ -44,7 +44,7 @@ export async function getMarketMerchantContext(request: Request) {
 
   const { data: merchant, error: merchantError } = await database
     .from('mm_merchants')
-    .select('status')
+    .select('status, slug')
     .eq('id', membership.merchant_id)
     .maybeSingle();
   if (merchantError) {
@@ -54,5 +54,11 @@ export async function getMarketMerchantContext(request: Request) {
   if (!merchant || merchant.status !== 'approved') {
     return { response: NextResponse.json({ error: 'This boutique is suspended. Contact Market Operations for help.' }, { status: 403 }) };
   }
-  return { configuration, database, user: data.user, merchantId: membership.merchant_id };
+  return {
+    configuration,
+    database,
+    user: data.user,
+    merchantId: membership.merchant_id,
+    merchantSlug: merchant.slug
+  };
 }

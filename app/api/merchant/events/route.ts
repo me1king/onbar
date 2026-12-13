@@ -43,7 +43,7 @@ function errorMessage(error: unknown) {
 }
 
 function missingMigration(error: unknown) {
-  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
+  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_offer_post_outreach_snapshot|cohort_type|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
     .test(errorMessage(error));
 }
 
@@ -51,7 +51,7 @@ function unavailable(error?: unknown) {
   if (error) console.error('[MerchantEvents] Merchant event request failed:', error);
   return NextResponse.json({
     error: !error || missingMigration(error)
-      ? 'Merchant event and offer tools are not installed. Apply supabase/MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, and MERCHANT_PROMOTED_OFFERS_MIGRATION.sql after the merchant and CRM consent migrations.'
+      ? 'Merchant event, offer, and retention tools are not installed. Apply the merchant and CRM consent prerequisites, then MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, MERCHANT_PROMOTED_OFFERS_MIGRATION.sql, and MERCHANT_RETENTION_ACTIONS_MIGRATION.sql.'
       : 'Merchant events could not be loaded or saved.'
   }, { status: 503 });
 }
@@ -115,7 +115,7 @@ export async function GET(request: Request) {
 
   const [groupsResult, eventsResult, offersResult] = await Promise.all([
     account.database.from('merchant_customer_groups')
-      .select('id,application_id,name,spend_min_ksh,orders_min,last_order_days,created_at')
+      .select('id,application_id,name,spend_min_ksh,orders_min,last_order_days,cohort_type,created_at')
       .eq('application_id', selectedLocation.id)
       .order('created_at', { ascending: false }),
     account.database.from('merchant_promoted_events')
@@ -141,7 +141,7 @@ export async function GET(request: Request) {
   if (audienceError) return unavailable(audienceError);
   const groups = audienceResults.map(({ group, count }) => ({
     ...group,
-    eligible_customers: Number(count || 0)
+    eligible_customers: Number(count || 0) >= 5 ? Number(count) : null
   }));
   const { data: everyoneCount, error: countError } = await account.database.rpc('count_merchant_event_audience', {
     p_application_id: selectedLocation.id,
@@ -152,14 +152,46 @@ export async function GET(request: Request) {
     p_application_id: selectedLocation.id
   });
   if (behaviorError) return unavailable(behaviorError);
+  const { data: offerOutcomes, error: outcomesError } = await account.database.rpc('merchant_offer_post_outreach_snapshot', {
+    p_application_id: selectedLocation.id
+  });
+  if (outcomesError) return unavailable(outcomesError);
+  const outcomeByOfferId = new Map((offerOutcomes || []).map((outcome: {
+    offer_id: string;
+    eligible_recipients: number | null;
+    post_outreach_customers: number | null;
+    post_outreach_orders: number | null;
+    suppressed_for_privacy: boolean;
+  }) => [outcome.offer_id, {
+    eligibleRecipients: outcome.eligible_recipients,
+    postOutreachCustomers: outcome.post_outreach_customers,
+    postOutreachOrders: outcome.post_outreach_orders,
+    suppressedForPrivacy: outcome.suppressed_for_privacy
+  }]));
+  const offers = (offersResult.data || []).map(offer => ({
+    ...offer,
+    recipient_count: Number(offer.recipient_count || 0) >= 5 ? Number(offer.recipient_count) : null,
+    postOutreach: outcomeByOfferId.get(offer.id) || null
+  }));
+  const events = (eventsResult.data || []).map(event => ({
+    ...event,
+    recipient_count: Number(event.recipient_count || 0) >= 5 ? Number(event.recipient_count) : null
+  }));
+  const safeBehavior = customerBehavior && typeof customerBehavior === 'object'
+    ? {
+      ...customerBehavior,
+      eligibleCustomers: customerBehavior.suppressedForPrivacy ? null : customerBehavior.eligibleCustomers,
+      completedOrders: customerBehavior.suppressedForPrivacy ? null : customerBehavior.completedOrders
+    }
+    : customerBehavior;
   return NextResponse.json({
     locations: locations || [],
     selectedLocation,
     groups,
-    events: eventsResult.data || [],
-    offers: offersResult.data || [],
-    optedInCustomerCount: Number(everyoneCount || 0),
-    customerBehavior,
+    events,
+    offers,
+    optedInCustomerCount: Number(everyoneCount || 0) >= 5 ? Number(everyoneCount) : null,
+    customerBehavior: safeBehavior,
     planAccess
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
@@ -194,12 +226,14 @@ export async function POST(request: Request) {
 
   if (body.action === 'create-group') {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const spendMinKsh = Number(body.spendMinKsh);
-    const ordersMin = Number(body.ordersMin);
-    const lastOrderDays = body.lastOrderDays === '' || body.lastOrderDays == null
-      ? null
-      : Number(body.lastOrderDays);
+    const cohortType = body.cohortType == null ? 'standard' : body.cohortType;
+    const spendMinKsh = cohortType === 'standard' ? Number(body.spendMinKsh) : 0;
+    const ordersMin = cohortType === 'standard' ? Number(body.ordersMin) : 1;
+    const lastOrderDays = cohortType === 'standard'
+      ? body.lastOrderDays === '' || body.lastOrderDays == null ? null : Number(body.lastOrderDays)
+      : null;
     if (name.length < 2 || name.length > 100
+      || !['standard', 'lapsed', 'repeat_buyer'].includes(String(cohortType))
       || !Number.isFinite(spendMinKsh) || spendMinKsh < 0 || spendMinKsh > 1000000000
       || !Number.isInteger(ordersMin) || ordersMin < 0 || ordersMin > 100000
       || (lastOrderDays !== null && (!Number.isInteger(lastOrderDays) || lastOrderDays < 1 || lastOrderDays > 3650))) {
@@ -212,6 +246,7 @@ export async function POST(request: Request) {
         spend_min_ksh: Math.round(spendMinKsh * 100) / 100,
         orders_min: ordersMin,
         last_order_days: lastOrderDays,
+        cohort_type: cohortType,
         created_by: account.user.id
       })
       .select('id')
@@ -310,7 +345,11 @@ export async function POST(request: Request) {
       }
       return unavailable(error);
     }
-    return NextResponse.json({ recipientCount: Number(data || 0) }, { headers: { 'Cache-Control': 'no-store' } });
+    const recipientCount = Number(data || 0);
+    return NextResponse.json({
+      recipientCount: recipientCount >= 5 ? recipientCount : null,
+      suppressedForPrivacy: recipientCount < 5
+    }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   if (body.action === 'publish-offer' && isUuid(body.offerId)) {
@@ -324,7 +363,11 @@ export async function POST(request: Request) {
       }
       return unavailable(error);
     }
-    return NextResponse.json({ recipientCount: Number(data || 0) }, { headers: { 'Cache-Control': 'no-store' } });
+    const recipientCount = Number(data || 0);
+    return NextResponse.json({
+      recipientCount: recipientCount >= 5 ? recipientCount : null,
+      suppressedForPrivacy: recipientCount < 5
+    }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   return NextResponse.json({ error: 'Choose a supported merchant event action.' }, { status: 400 });
