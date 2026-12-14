@@ -45,7 +45,7 @@ export async function GET(request: Request) {
 
   const [programResult, rewardsResult, entriesResult] = await Promise.all([
     context.database.from('merchant_loyalty_programs')
-      .select('merchant_id,enabled,points_per_100_ksh,updated_at')
+      .select('merchant_id,enabled,points_per_100_ksh,updated_at,birthday_enabled,birthday_points,milestone_enabled,milestone_order_count,milestone_points,referral_enabled,referral_points,point_value_ksh,max_reward_cost_pct_of_margin,order_application_id')
       .eq('merchant_id', context.merchantId)
       .maybeSingle(),
     context.database.from('merchant_loyalty_rewards')
@@ -60,14 +60,49 @@ export async function GET(request: Request) {
   ]);
   const queryError = programResult.error || rewardsResult.error || entriesResult.error;
   if (queryError) return failure(queryError);
+  const { data: linkedApplications, error: applicationsError } = await context.database
+    .from('merchant_applications')
+    .select('id,business_name')
+    .eq('account_user_id', context.user.id)
+    .eq('status', 'approved')
+    .order('business_name');
+  if (applicationsError) return failure(applicationsError);
+  const verifiedEmail = context.user.email && context.user.email_confirmed_at
+    ? context.user.email.trim().toLowerCase()
+    : null;
+  let emailApplications: { id: string; business_name: string }[] = [];
+  if (verifiedEmail) {
+    const { data, error } = await context.database
+      .from('merchant_applications')
+      .select('id,business_name')
+      .eq('email', verifiedEmail)
+      .eq('status', 'approved')
+      .order('business_name');
+    if (error) return failure(error);
+    emailApplications = data || [];
+  }
+  const applications = [...new Map(
+    [...(linkedApplications || []), ...emailApplications].map(application => [application.id, application])
+  ).values()];
 
   return NextResponse.json({
     program: programResult.data || {
       merchant_id: context.merchantId,
       enabled: false,
       points_per_100_ksh: 10,
+      birthday_enabled: false,
+      birthday_points: 0,
+      milestone_enabled: false,
+      milestone_order_count: 0,
+      milestone_points: 0,
+      referral_enabled: false,
+      referral_points: 0,
+      point_value_ksh: null,
+      max_reward_cost_pct_of_margin: 0,
+      order_application_id: null,
       updated_at: null
     },
+    applications: applications || [],
     rewards: rewardsResult.data || [],
     entries: entriesResult.data || []
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -80,18 +115,79 @@ export async function PATCH(request: Request) {
   if (!body) return NextResponse.json({ error: 'A valid merchant rewards update is required.' }, { status: 400 });
   const validated = validateMerchantProgramInput({
     enabled: body.enabled as boolean,
-    pointsPer100Ksh: body.pointsPer100Ksh as number | string
+    pointsPer100Ksh: body.pointsPer100Ksh as number | string,
+    birthdayEnabled: body.birthdayEnabled as boolean,
+    birthdayPoints: body.birthdayPoints as number | string,
+    milestoneEnabled: body.milestoneEnabled as boolean,
+    milestoneOrderCount: body.milestoneOrderCount as number | string,
+    milestonePoints: body.milestonePoints as number | string,
+    referralEnabled: body.referralEnabled as boolean,
+    referralPoints: body.referralPoints as number | string,
+    pointValueKsh: body.pointValueKsh as number | string | null,
+    maxRewardCostPctOfMargin: body.maxRewardCostPctOfMargin as number | string,
+    orderApplicationId: body.orderApplicationId as string | null
   });
   if (!validated.ok) return NextResponse.json({ error: validated.error }, { status: 400 });
+
+  if (validated.value.orderApplicationId) {
+    const confirmedEmail = context.user.email && context.user.email_confirmed_at
+      ? context.user.email.trim().toLowerCase()
+      : null;
+    const { data: application, error: applicationError } = await context.database
+      .from('merchant_applications')
+      .select('id')
+      .eq('id', validated.value.orderApplicationId)
+      .eq('status', 'approved')
+      .maybeSingle();
+    if (applicationError) return failure(applicationError);
+    const accountMatch = application && await context.database.from('merchant_applications')
+      .select('id')
+      .eq('id', application.id)
+      .eq('account_user_id', context.user.id)
+      .maybeSingle();
+    const emailMatch = application && confirmedEmail
+      ? await context.database.from('merchant_applications')
+        .select('id')
+        .eq('id', application.id)
+        .eq('email', confirmedEmail)
+        .maybeSingle()
+      : null;
+    if (accountMatch?.error) return failure(accountMatch.error);
+    if (emailMatch?.error) return failure(emailMatch.error);
+    if (!application || (!accountMatch?.data && !emailMatch?.data)) {
+      return NextResponse.json({ error: 'Choose an approved order source linked to your verified account.' }, { status: 403 });
+    }
+
+    const { data: existingLink, error: linkError } = await context.database
+      .from('merchant_loyalty_programs')
+      .select('merchant_id')
+      .eq('order_application_id', validated.value.orderApplicationId)
+      .neq('merchant_id', context.merchantId)
+      .maybeSingle();
+    if (linkError) return failure(linkError);
+    if (existingLink) {
+      return NextResponse.json({ error: 'This order source is already linked to another Merchant Studio rewards program.' }, { status: 409 });
+    }
+  }
 
   const { data, error } = await context.database.from('merchant_loyalty_programs').upsert({
     merchant_id: context.merchantId,
     enabled: validated.value.enabled,
     points_per_100_ksh: validated.value.pointsPer100Ksh,
+    birthday_enabled: validated.value.birthdayEnabled,
+    birthday_points: validated.value.birthdayPoints,
+    milestone_enabled: validated.value.milestoneEnabled,
+    milestone_order_count: validated.value.milestoneOrderCount,
+    milestone_points: validated.value.milestonePoints,
+    referral_enabled: validated.value.referralEnabled,
+    referral_points: validated.value.referralPoints,
+    point_value_ksh: validated.value.pointValueKsh,
+    max_reward_cost_pct_of_margin: validated.value.maxRewardCostPctOfMargin,
+    order_application_id: validated.value.orderApplicationId,
     updated_by: context.user.id,
     updated_at: new Date().toISOString()
   }, { onConflict: 'merchant_id' })
-    .select('merchant_id,enabled,points_per_100_ksh,updated_at')
+    .select('merchant_id,enabled,points_per_100_ksh,updated_at,birthday_enabled,birthday_points,milestone_enabled,milestone_order_count,milestone_points,referral_enabled,referral_points,point_value_ksh,max_reward_cost_pct_of_margin,order_application_id')
     .single();
   if (error) return failure(error);
   return NextResponse.json({ ok: true, program: data });

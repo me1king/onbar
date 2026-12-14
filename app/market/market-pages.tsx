@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import QRCode from 'qrcode';
 import { ArrowLeft, ArrowRight, Copy, Handshake, MoonStar, QrCode, Share2, Store } from 'lucide-react';
+import MarketProductInterestTracker from '@/components/market/MarketProductInterestTracker';
 
 type Category = { name: string; slug: string; description: string | null };
 type Product = {
@@ -371,8 +372,9 @@ export function MarketCategoryPage({ slug }: { slug: string }) {
   );
 }
 
-export function MarketProductPage({ slug }: { slug: string }) {
-  const { products, loading, error } = useCatalog(`slug=${encodeURIComponent(slug)}`);
+export function MarketProductPage({ slug, storeSlug }: { slug: string; storeSlug?: string }) {
+  const filters = `slug=${encodeURIComponent(slug)}${storeSlug ? `&store=${encodeURIComponent(storeSlug)}` : ''}`;
+  const { products, loading, error } = useCatalog(filters);
   const product = products[0];
   const [selectedVariant, setSelectedVariant] = useState('');
   const selected = useMemo(
@@ -392,6 +394,12 @@ export function MarketProductPage({ slug }: { slug: string }) {
               ? <div className="mm-state">This piece is not available.</div>
               : (
                 <section className="mm-product-detail">
+                  {selected && <MarketProductInterestTracker
+                    key={`${product.id}:${selected.id}`}
+                    merchantSlug={product.merchant.slug}
+                    productId={product.id}
+                    variantId={selected.id}
+                  />}
                   <Link className="mm-text-link" href="/market"><ArrowLeft size={14} /> Back to the market</Link>
                   <div className="mm-detail-grid">
                     <div className="mm-product-image mm-detail-image">

@@ -38,6 +38,15 @@ export function isMerchantPlanCurrentlyActive(
   return activeTrial || paidSubscription;
 }
 
+export function getMerchantPlanAccessSource(enrollment: MerchantAccessEnrollment, today: string) {
+  const activeTrial = enrollment.status === 'active'
+    && Boolean(enrollment.activated_at)
+    && Number.isSafeInteger(enrollment.trial_days)
+    && enrollment.trial_days >= 0
+    && today < addKenyaCalendarDays(kenyaDateFromTimestamp(enrollment.activated_at!), enrollment.trial_days);
+  return activeTrial ? 'trial' : 'paid';
+}
+
 export function hasMerchantPlanFeatureAccess(planId: string, minimumPlan: 'growth' | 'multi_location' = 'growth') {
   const availablePlans = ['starter', 'growth', 'multi_location'];
   return availablePlans.indexOf(planId) >= availablePlans.indexOf(minimumPlan);

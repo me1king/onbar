@@ -53,6 +53,7 @@ interface NotificationNode {
     type?: string;
     style?: string | null;
     icon?: string | null;
+    action_url?: string | null;
 }
 
 function UserMenu({ isMobileMenu = false }: { isMobileMenu?: boolean }) {
@@ -611,6 +612,15 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
                                         <div className="min-w-0 flex-1">
                                             <p className="text-[11px] font-black text-foreground uppercase leading-tight truncate">{n.title}</p>
                                             <p className="text-[10px] text-slate-500 mt-1.5 leading-relaxed font-medium line-clamp-2">{n.message}</p>
+                                            {n.action_url?.startsWith('/') && !n.action_url.startsWith('//') && (
+                                                <Link
+                                                    href={n.action_url}
+                                                    onClick={() => setIsNotificationsOpen(false)}
+                                                    className="mt-2 inline-block text-[9px] font-black uppercase tracking-wide text-primary hover:underline"
+                                                >
+                                                    View offer
+                                                </Link>
+                                            )}
                                             <p className="text-[7px] font-black text-slate-300 uppercase mt-2 tracking-widest">{new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
                                         </div>
                                     </div>

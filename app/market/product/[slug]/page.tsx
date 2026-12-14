@@ -1,6 +1,13 @@
 import { MarketProductPage } from '../../market-pages';
 
-export default async function MarketProductRoute({ params }: { params: Promise<{ slug: string }> }) {
+export default async function MarketProductRoute({
+  params,
+  searchParams
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ store?: string | string[] }>;
+}) {
   const { slug } = await params;
-  return <MarketProductPage slug={slug} />;
+  const { store } = await searchParams;
+  return <MarketProductPage slug={slug} storeSlug={Array.isArray(store) ? store[0] : store} />;
 }

@@ -8,8 +8,19 @@ type Program = {
   merchant_id: string;
   enabled: boolean;
   points_per_100_ksh: number;
+  birthday_enabled: boolean;
+  birthday_points: number;
+  milestone_enabled: boolean;
+  milestone_order_count: number;
+  milestone_points: number;
+  referral_enabled: boolean;
+  referral_points: number;
+  point_value_ksh: number | null;
+  max_reward_cost_pct_of_margin: number;
+  order_application_id: string | null;
   updated_at: string | null;
 };
+type OrderApplication = { id: string; business_name: string };
 type Reward = {
   id: string;
   name: string;
@@ -34,13 +45,29 @@ type Entry = {
   fulfilled_at: string | null;
 };
 
-const initialProgram: Program = { merchant_id: '', enabled: false, points_per_100_ksh: 10, updated_at: null };
+const initialProgram: Program = {
+  merchant_id: '',
+  enabled: false,
+  points_per_100_ksh: 10,
+  birthday_enabled: false,
+  birthday_points: 0,
+  milestone_enabled: false,
+  milestone_order_count: 0,
+  milestone_points: 0,
+  referral_enabled: false,
+  referral_points: 0,
+  point_value_ksh: null,
+  max_reward_cost_pct_of_margin: 0,
+  order_application_id: null,
+  updated_at: null
+};
 
 export default function MerchantLoyaltyPage() {
   const [token, setToken] = useState('');
   const [program, setProgram] = useState<Program>(initialProgram);
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [applications, setApplications] = useState<OrderApplication[]>([]);
   const [rewardName, setRewardName] = useState('');
   const [rewardDescription, setRewardDescription] = useState('');
   const [rewardCost, setRewardCost] = useState('100');
@@ -59,9 +86,10 @@ export default function MerchantLoyaltyPage() {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store'
     });
-    const result = await response.json() as { program?: Program; rewards?: Reward[]; entries?: Entry[]; error?: string };
+    const result = await response.json() as { program?: Program; applications?: OrderApplication[]; rewards?: Reward[]; entries?: Entry[]; error?: string };
     if (!response.ok) throw new Error(result.error || 'Could not load merchant rewards.');
     setProgram(result.program || initialProgram);
+    setApplications(result.applications || []);
     setRewards(result.rewards || []);
     setEntries(result.entries || []);
   }, []);
@@ -99,15 +127,25 @@ export default function MerchantLoyaltyPage() {
     return result;
   }
 
-  async function saveProgram(event: FormEvent) {
-    event.preventDefault();
+  async function saveProgram(event?: FormEvent) {
+    event?.preventDefault();
     setWorking(true);
     setError('');
     setMessage('');
     try {
       await send('/api/merchant/loyalty', 'PATCH', {
         enabled: program.enabled,
-        pointsPer100Ksh: Number(program.points_per_100_ksh)
+        pointsPer100Ksh: Number(program.points_per_100_ksh),
+        birthdayEnabled: program.birthday_enabled,
+        birthdayPoints: Number(program.birthday_points),
+        milestoneEnabled: program.milestone_enabled,
+        milestoneOrderCount: Number(program.milestone_order_count),
+        milestonePoints: Number(program.milestone_points),
+        referralEnabled: program.referral_enabled,
+        referralPoints: Number(program.referral_points),
+        pointValueKsh: program.point_value_ksh === null ? null : Number(program.point_value_ksh),
+        maxRewardCostPctOfMargin: Number(program.max_reward_cost_pct_of_margin),
+        orderApplicationId: program.order_application_id
       });
       setMessage('Merchant rewards settings saved.');
     } catch (cause) {
@@ -230,6 +268,66 @@ export default function MerchantLoyaltyPage() {
                 {working ? 'Saving…' : 'Save program settings'}
               </button>
             </form>
+
+            <section className="space-y-5 rounded-2xl border border-white/10 bg-white/5 p-5 sm:p-7">
+              <div>
+                <h2 className="text-xl font-black">Verified-order bonuses</h2>
+                <p className="mt-1 max-w-3xl text-sm leading-5 text-white/55">
+                  Link this shop to one approved Merchant Network business. Bonuses are awarded only after a traced delivery with reconciled revenue, complete item costs, explicit customer consent, and available margin budget.
+                </p>
+              </div>
+              <label className="block max-w-xl text-sm font-semibold">Approved order source
+                <select
+                  value={program.order_application_id || ''}
+                  onChange={event => setProgram(current => ({ ...current, order_application_id: event.target.value || null }))}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#111715] px-3 py-2 text-white"
+                >
+                  <option value="">Not linked</option>
+                  {applications.map(application => (
+                    <option key={application.id} value={application.id}>{application.business_name}</option>
+                  ))}
+                </select>
+              </label>
+              {!applications.length && (
+                <p className="text-xs text-amber-200">No approved Merchant Network business is linked to this signed-in account. Link the same verified account to an approved business before configuring automated bonuses.</p>
+              )}
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="flex items-center gap-3 text-sm font-semibold">
+                  <input type="checkbox" checked={program.birthday_enabled} onChange={event => setProgram(current => ({ ...current, birthday_enabled: event.target.checked }))} />
+                  Birthday bonus
+                </label>
+                <label className="block text-sm font-semibold">Birthday bonus points
+                  <input type="number" min="0" max="1000000" step="1" value={program.birthday_points} onChange={event => setProgram(current => ({ ...current, birthday_points: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+                <label className="flex items-center gap-3 text-sm font-semibold">
+                  <input type="checkbox" checked={program.milestone_enabled} onChange={event => setProgram(current => ({ ...current, milestone_enabled: event.target.checked }))} />
+                  Purchase milestone bonus
+                </label>
+                <label className="block text-sm font-semibold">Delivered orders required
+                  <input type="number" min="0" max="1000000" step="1" value={program.milestone_order_count} onChange={event => setProgram(current => ({ ...current, milestone_order_count: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+                <label className="block text-sm font-semibold">Milestone bonus points
+                  <input type="number" min="0" max="1000000" step="1" value={program.milestone_points} onChange={event => setProgram(current => ({ ...current, milestone_points: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+                <label className="flex items-center gap-3 text-sm font-semibold">
+                  <input type="checkbox" checked={program.referral_enabled} onChange={event => setProgram(current => ({ ...current, referral_enabled: event.target.checked }))} />
+                  Two-sided referral bonus
+                </label>
+                <label className="block text-sm font-semibold">Referral bonus points per person
+                  <input type="number" min="0" max="1000000" step="1" value={program.referral_points} onChange={event => setProgram(current => ({ ...current, referral_points: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+                <label className="block text-sm font-semibold">KSh value per point
+                  <input type="number" min="0.000001" max="1000" step="0.01" value={program.point_value_ksh ?? ''} onChange={event => setProgram(current => ({ ...current, point_value_ksh: event.target.value === '' ? null : Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+                <label className="block text-sm font-semibold">Reward budget (% of gross item margin)
+                  <input type="number" min="0" max="100" step="0.01" value={program.max_reward_cost_pct_of_margin} onChange={event => setProgram(current => ({ ...current, max_reward_cost_pct_of_margin: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-black/30 px-3 py-2" />
+                </label>
+              </div>
+              <p className="text-xs leading-5 text-white/45">Bonus rewards fail closed when order trace, delivery confirmation, item-cost snapshots, or financial ledger entries are missing. Budget percentages apply to verified gross product margin only.</p>
+              <button type="button" disabled={working} onClick={() => void saveProgram()} className="rounded-xl bg-emerald-400 px-5 py-3 text-sm font-black text-[#08100c] disabled:opacity-50">
+                Save bonus settings
+              </button>
+            </section>
 
             <section className="grid gap-6 lg:grid-cols-2">
               <form onSubmit={createReward} className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-5 sm:p-7">

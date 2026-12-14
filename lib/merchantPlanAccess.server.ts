@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getMerchantBillingPlan, type MerchantBillingPlanId } from '@/lib/merchantBilling';
-import { hasMerchantPlanFeature, isMerchantPlanCurrentlyActive, type MerchantAccessEnrollment, type MerchantPaidSubscriptionPeriod } from '@/lib/merchantPlanAccess';
+import { getMerchantPlanAccessSource, hasMerchantPlanFeature, isMerchantPlanCurrentlyActive, type MerchantAccessEnrollment, type MerchantPaidSubscriptionPeriod } from '@/lib/merchantPlanAccess';
 import { todayInKenya } from '@/lib/merchantCloseout';
 
 export async function getMerchantPlanAccess(database: SupabaseClient, applicationId: string) {
@@ -41,7 +41,7 @@ export async function getMerchantPlanAccess(database: SupabaseClient, applicatio
     planName: plan?.name || 'Starter',
     marketingToolsEnabled: features.customerMarketing,
     accessActive,
-    accessSource: !enrollment ? 'starter' : enrollment.status === 'active' ? 'trial' : 'paid',
+    accessSource: !enrollment ? 'starter' : getMerchantPlanAccessSource(enrollment, today),
     features
   };
 }

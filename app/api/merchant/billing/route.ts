@@ -33,7 +33,7 @@ function serviceUnavailable(message: string, error: { code?: string; message?: s
     || /merchant_pilot_|merchant_subscription_payment_attempts|schema cache/i.test(error.message || '');
   return NextResponse.json({
     error: migrationMissing
-      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, and subscription-payment migrations in order.'
+      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, subscription-payment, and self-service subscription migrations in order.'
       : message
   }, { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
@@ -109,7 +109,7 @@ export async function GET(request: Request) {
 
   const { data: enrollments, error: enrollmentError } = await database
     .from('merchant_pilot_enrollments')
-    .select('id,application_id,plan,monthly_fee_kes,onboarding_fee_kes,monthly_discount_percent,trial_days,status,merchant_accepted_at,activated_at,reviewed_at,created_at')
+    .select('id,application_id,plan,monthly_fee_kes,onboarding_fee_kes,monthly_discount_percent,trial_days,status,merchant_accepted_at,activated_at,reviewed_at,created_at,created_by')
     .in('application_id', applicationIds)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -209,7 +209,57 @@ export async function POST(request: Request) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
     body = parsed as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: 'Send a valid pilot offer response.' }, { status: 400 });
+    return NextResponse.json({ error: 'Send a valid merchant billing action.' }, { status: 400 });
+  }
+
+  if (body.action === 'purchase_subscription') {
+    const applicationId = typeof body.applicationId === 'string' ? body.applicationId : '';
+    const plan = typeof body.plan === 'string' ? body.plan : '';
+    if (!uuidPattern.test(applicationId)
+      || !['starter', 'growth', 'multi_location'].includes(plan)) {
+      return NextResponse.json({ error: 'Choose an approved location and a valid subscription plan.' }, { status: 400 });
+    }
+
+    const database: SupabaseClient = createClient(configuration.url, configuration.serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
+    if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
+    const application = (ownedResult.applications || []).find(item => item.id === applicationId);
+    if (!application) return NextResponse.json({ error: 'That approved location is not linked to your verified owner account.' }, { status: 404 });
+
+    const { data, error } = await database.rpc('purchase_merchant_subscription', {
+      p_application_id: applicationId,
+      p_plan: plan,
+      p_actor_user_id: user.id
+    });
+    if (error) {
+      console.error('[MerchantBilling] Self-service subscription purchase failed:', error);
+      if (error.code === '42501') {
+        return NextResponse.json({ error: 'This subscription can only be purchased by the verified owner of the location.' }, { status: 403 });
+      }
+      if (error.code === 'P0001' || error.code === '22023') {
+        return NextResponse.json({ error: error.message }, { status: 409 });
+      }
+      return serviceUnavailable('The subscription invoice could not be created.', error);
+    }
+    const invoice = Array.isArray(data) ? data[0] : data;
+    if (!invoice || typeof invoice.id !== 'string' || typeof invoice.invoice_number !== 'string') {
+      console.error('[MerchantBilling] Subscription invoice RPC returned an invalid result:', data);
+      return NextResponse.json({ error: 'The subscription was selected, but its invoice could not be confirmed. Refresh billing before retrying.' }, { status: 503 });
+    }
+    return NextResponse.json({
+      ok: true,
+      invoice: {
+        id: invoice.id,
+        invoice_number: invoice.invoice_number,
+        amount_kes: Number(invoice.amount_kes),
+        due_date: invoice.due_date,
+        period_start: invoice.period_start,
+        period_end: invoice.period_end,
+        status: invoice.status
+      }
+    }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
 
   if (body.action === 'pay_invoice') {
@@ -271,6 +321,9 @@ export async function POST(request: Request) {
     if (attemptError) {
       if (attemptError.code === '23505') {
         return NextResponse.json({ error: 'A payment prompt is already pending for this invoice. Check the phone before trying again.' }, { status: 409 });
+      }
+      if (attemptError.code === 'P0001') {
+        return NextResponse.json({ error: attemptError.message }, { status: 409 });
       }
       return serviceUnavailable('A secure payment attempt could not be created.', attemptError);
     }

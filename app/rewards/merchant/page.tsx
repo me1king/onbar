@@ -10,6 +10,15 @@ type Program = {
   merchant_id: string;
   enabled: boolean;
   points_per_100_ksh: number;
+  birthday_enabled: boolean;
+  milestone_enabled: boolean;
+  referral_enabled: boolean;
+  preferences: {
+    birthday: boolean;
+    milestone: boolean;
+    referral: boolean;
+    referralCode: string | null;
+  };
   balance: number;
   merchant: { id: string; name: string; slug: string };
   rewards: Reward[];
@@ -37,6 +46,7 @@ export default function MerchantRewardsPage() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [workingReward, setWorkingReward] = useState('');
+  const [referralCodes, setReferralCodes] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -101,6 +111,59 @@ export default function MerchantRewardsPage() {
     }
   }
 
+  async function savePreferences(program: Program) {
+    setWorkingReward(`preferences:${program.merchant_id}`);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/member/merchant-rewards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({
+          action: 'save-preferences',
+          merchantId: program.merchant_id,
+          birthday: program.preferences.birthday,
+          milestone: program.preferences.milestone,
+          referral: program.preferences.referral
+        })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not save your merchant reward preferences.');
+      await load(accessToken);
+      setMessage(`Your reward preferences for ${program.merchant.name} were saved.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save your merchant reward preferences.');
+    } finally {
+      setWorkingReward('');
+    }
+  }
+
+  async function acceptReferral(program: Program) {
+    setWorkingReward(`referral:${program.merchant_id}`);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/member/merchant-rewards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({
+          action: 'accept-referral',
+          merchantId: program.merchant_id,
+          referralCode: referralCodes[program.merchant_id] || ''
+        })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not accept this referral.');
+      setReferralCodes(current => ({ ...current, [program.merchant_id]: '' }));
+      await load(accessToken);
+      setMessage(`Referral accepted for ${program.merchant.name}. Rewards qualify after your first verified delivery.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not accept this referral.');
+    } finally {
+      setWorkingReward('');
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900 sm:px-6">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -133,6 +196,87 @@ export default function MerchantRewardsPage() {
               </div>
             </header>
             {!program.enabled && <p className="text-sm text-slate-500">This shop’s program is currently paused. Your existing points and history remain visible.</p>}
+            {program.enabled && (
+              <section className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div>
+                  <h3 className="font-black">Optional bonus preferences</h3>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">Choose separately for each shop. You can change or withdraw consent at any time. Bonuses require a verified delivered order and available margin.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {program.birthday_enabled && (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={program.preferences.birthday}
+                        onChange={event => setPrograms(current => current.map(item => item.merchant_id === program.merchant_id
+                          ? { ...item, preferences: { ...item.preferences, birthday: event.target.checked } }
+                          : item))}
+                      />
+                      Birthday bonuses
+                    </label>
+                  )}
+                  {program.milestone_enabled && (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={program.preferences.milestone}
+                        onChange={event => setPrograms(current => current.map(item => item.merchant_id === program.merchant_id
+                          ? { ...item, preferences: { ...item.preferences, milestone: event.target.checked } }
+                          : item))}
+                      />
+                      Purchase milestone bonuses
+                    </label>
+                  )}
+                  {program.referral_enabled && (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={program.preferences.referral}
+                        onChange={event => setPrograms(current => current.map(item => item.merchant_id === program.merchant_id
+                          ? { ...item, preferences: { ...item.preferences, referral: event.target.checked } }
+                          : item))}
+                      />
+                      Referral rewards
+                    </label>
+                  )}
+                </div>
+                {(program.birthday_enabled || program.milestone_enabled || program.referral_enabled) && (
+                  <button
+                    type="button"
+                    disabled={workingReward !== ''}
+                    onClick={() => void savePreferences(program)}
+                    className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800 disabled:opacity-50"
+                  >
+                    {workingReward === `preferences:${program.merchant_id}` ? 'Saving…' : 'Save bonus preferences'}
+                  </button>
+                )}
+                {program.referral_enabled && program.preferences.referral && (
+                  <div className="grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2">
+                    <div className="rounded-lg bg-white p-3">
+                      <p className="text-xs font-bold uppercase text-slate-500">Your referral code</p>
+                      <p className="mt-1 break-all font-mono text-lg font-black">{program.preferences.referralCode || 'Save your referral opt-in to create a code.'}</p>
+                    </div>
+                    <form onSubmit={event => { event.preventDefault(); void acceptReferral(program); }} className="flex flex-col gap-2">
+                      <label className="text-xs font-bold text-slate-600">Use a friend’s code
+                        <input
+                          value={referralCodes[program.merchant_id] || ''}
+                          onChange={event => setReferralCodes(current => ({ ...current, [program.merchant_id]: event.target.value.toUpperCase() }))}
+                          maxLength={12}
+                          minLength={12}
+                          pattern="[A-Z0-9]{12}"
+                          autoComplete="off"
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono"
+                          required
+                        />
+                      </label>
+                      <button type="submit" disabled={workingReward !== ''} className="self-start rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                        {workingReward === `referral:${program.merchant_id}` ? 'Applying…' : 'Accept referral'}
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </section>
+            )}
             {program.enabled && (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {program.rewards.map(reward => {

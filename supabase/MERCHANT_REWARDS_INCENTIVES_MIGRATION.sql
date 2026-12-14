@@ -53,6 +53,10 @@ ALTER TABLE public.merchant_loyalty_programs
   ADD COLUMN IF NOT EXISTS order_application_id UUID
     REFERENCES public.merchant_applications(id) ON DELETE SET NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS merchant_loyalty_order_application_uidx
+  ON public.merchant_loyalty_programs (order_application_id)
+  WHERE order_application_id IS NOT NULL;
+
 ALTER TABLE public.merchant_loyalty_rewards
   ADD COLUMN IF NOT EXISTS cost_ksh NUMERIC(12, 2)
     CHECK (cost_ksh IS NULL OR cost_ksh > 0);

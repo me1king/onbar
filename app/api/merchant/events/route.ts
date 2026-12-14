@@ -43,7 +43,7 @@ function errorMessage(error: unknown) {
 }
 
 function missingMigration(error: unknown) {
-  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_offer_post_outreach_snapshot|cohort_type|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
+  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|email_subject|email_message|whatsapp_message|creative_image_url|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_offer_post_outreach_snapshot|cohort_type|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
     .test(errorMessage(error));
 }
 
@@ -51,7 +51,7 @@ function unavailable(error?: unknown) {
   if (error) console.error('[MerchantEvents] Merchant event request failed:', error);
   return NextResponse.json({
     error: !error || missingMigration(error)
-      ? 'Merchant event, offer, and retention tools are not installed. Apply the merchant and CRM consent prerequisites, then MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, MERCHANT_PROMOTED_OFFERS_MIGRATION.sql, and MERCHANT_RETENTION_ACTIONS_MIGRATION.sql.'
+      ? 'Merchant event, offer, and retention tools are not installed. Apply the merchant and CRM consent prerequisites, then MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, MERCHANT_PROMOTED_OFFERS_MIGRATION.sql, MERCHANT_PROMOTED_OFFER_CREATIVE_MIGRATION.sql, and MERCHANT_RETENTION_ACTIONS_MIGRATION.sql.'
       : 'Merchant events could not be loaded or saved.'
   }, { status: 503 });
 }
@@ -124,7 +124,7 @@ export async function GET(request: Request) {
       .order('starts_at', { ascending: true })
       .limit(100),
     account.database.from('merchant_promoted_offers')
-      .select('id,application_id,audience_group_id,title,message,offer_code,terms,expires_at,status,published_at,recipient_count,created_at')
+      .select('id,application_id,audience_group_id,title,message,offer_code,terms,expires_at,status,published_at,recipient_count,created_at,email_subject,email_message,whatsapp_message,creative_image_url')
       .eq('application_id', selectedLocation.id)
       .order('expires_at', { ascending: true })
       .limit(100)
@@ -295,18 +295,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ eventId: data.id }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
 
-  if (body.action === 'create-offer') {
+  if (body.action === 'create-offer' || body.action === 'update-offer') {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const message = typeof body.message === 'string' ? body.message.trim() : '';
     const offerCode = typeof body.offerCode === 'string' ? body.offerCode.trim() : '';
     const terms = typeof body.terms === 'string' ? body.terms.trim() : '';
+    const emailSubjectInput = typeof body.emailSubject === 'string' ? body.emailSubject.trim() : '';
+    const emailMessageInput = typeof body.emailMessage === 'string' ? body.emailMessage.trim() : '';
+    const whatsappMessageInput = typeof body.whatsappMessage === 'string' ? body.whatsappMessage.trim() : '';
+    const imageUrlInput = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
     const expiresAt = typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : null;
     const audienceGroupId = body.audienceGroupId ? body.audienceGroupId : null;
+    if (body.action === 'update-offer' && !isUuid(body.offerId)) {
+      return NextResponse.json({ error: 'Choose a valid offer draft to update.' }, { status: 400 });
+    }
+    let imageUrl: string | null = null;
+    if (imageUrlInput) {
+      try {
+        const parsedImageUrl = new URL(imageUrlInput);
+        if (parsedImageUrl.protocol !== 'https:' || parsedImageUrl.username || parsedImageUrl.password
+          || imageUrlInput.length > 2048) throw new Error();
+        imageUrl = parsedImageUrl.toString();
+      } catch {
+        return NextResponse.json({ error: 'The campaign image must use a valid HTTPS URL with no embedded credentials.' }, { status: 400 });
+      }
+    }
     if (title.length < 3 || title.length > 120 || message.length < 10 || message.length > 500
       || offerCode.length > 40 || terms.length > 500
+      || emailSubjectInput.length > 120 || emailMessageInput.length > 5000
+      || whatsappMessageInput.length > 1024
       || !expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()
       || (audienceGroupId !== null && !isUuid(audienceGroupId))) {
-      return NextResponse.json({ error: 'Add an offer title, message of at least 10 characters, future expiry, and valid customer group.' }, { status: 400 });
+      return NextResponse.json({ error: 'Check the offer title, message, channel previews, future expiry, image URL, and customer group.' }, { status: 400 });
     }
     if (audienceGroupId) {
       const { data: group, error } = await account.database.from('merchant_customer_groups')
@@ -317,15 +337,34 @@ export async function POST(request: Request) {
       if (error) return unavailable(error);
       if (!group) return NextResponse.json({ error: 'Choose a customer group belonging to this location.' }, { status: 400 });
     }
+    const draft = {
+      audience_group_id: audienceGroupId,
+      title,
+      message,
+      offer_code: offerCode || null,
+      terms: terms || null,
+      expires_at: expiresAt.toISOString(),
+      email_subject: emailSubjectInput || title,
+      email_message: emailMessageInput || message,
+      whatsapp_message: whatsappMessageInput || message,
+      creative_image_url: imageUrl
+    };
+    if (body.action === 'update-offer') {
+      const { data, error } = await account.database.from('merchant_promoted_offers')
+        .update(draft)
+        .eq('id', body.offerId)
+        .eq('application_id', location.id)
+        .eq('status', 'draft')
+        .select('id')
+        .maybeSingle();
+      if (error) return unavailable(error);
+      if (!data) return NextResponse.json({ error: 'Only an unpublished offer draft at this location can be edited.' }, { status: 409 });
+      return NextResponse.json({ offerId: data.id }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     const { data, error } = await account.database.from('merchant_promoted_offers')
       .insert({
         application_id: location.id,
-        audience_group_id: audienceGroupId,
-        title,
-        message,
-        offer_code: offerCode || null,
-        terms: terms || null,
-        expires_at: expiresAt.toISOString(),
+        ...draft,
         created_by: account.user.id
       })
       .select('id')

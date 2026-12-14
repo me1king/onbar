@@ -36,7 +36,7 @@ export default function CookieConsentBanner() {
     };
 
     const handleAcceptAll = () => {
-        const all = { necessary: true, analytics: true, personalization: true, marketing: true };
+        const all = { necessary: true, analytics: true, personalization: true, merchant_personalization: true, marketing: true };
         void saveConsent(all);
     };
 
@@ -76,7 +76,7 @@ export default function CookieConsentBanner() {
                             <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tighter">Privacy Protocol</h2>
                         </div>
                         <p className="text-sm font-medium text-slate-500 leading-relaxed italic md:pr-4">
-                            Analytics records page paths and usage events only if you opt in; authorized admins can view those paths. It does not record keystrokes or screen contents. Session replay is separate and optional.
+                            Analytics records page paths and usage events only if you opt in; authorized admins can view those paths. With separate merchant product-insight consent, signed-in browsing of Market products may be used for privacy-protected merchant aggregates and relevant in-app offers. It does not record keystrokes or screen contents. Session replay is separate and optional.
                         </p>
                     </div>
 
@@ -107,10 +107,11 @@ export default function CookieConsentBanner() {
                 </div>
 
                 {showSettings && (
-                    <div className="relative z-10 pt-10 border-t border-slate-100 grid sm:grid-cols-3 gap-4 animate-in fade-in slide-in-from-top-4 duration-500 text-left">
+                    <div className="relative z-10 pt-10 border-t border-slate-100 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-in fade-in slide-in-from-top-4 duration-500 text-left">
                         {[
                             { id: 'analytics' as keyof ConsentPreferences, label: 'Analytics', desc: 'Page paths and usage metrics; visible to authorized admins' },
-                            { id: 'personalization' as keyof ConsentPreferences, label: 'Personalization', desc: 'Custom menu' },
+                            { id: 'personalization' as keyof ConsentPreferences, label: 'Personalization', desc: 'Personalize your own product feed' },
+                            { id: 'merchant_personalization' as keyof ConsentPreferences, label: 'Merchant product insights', desc: 'Let merchants whose products you browse use your product interests for in-app offers. You can turn this off in your profile.' },
                             { id: 'marketing' as keyof ConsentPreferences, label: 'Marketing', desc: 'Promo alerts' }
                         ].map(node => (
                             <button

@@ -21,7 +21,8 @@ No checklist-specific migration is required.
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
 `MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
 `MERCHANT_PILOT_BILLING_MIGRATION.sql`, then
-`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`. New pilot offers have a fixed
+`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`, then
+`MERCHANT_SELF_SERVICE_SUBSCRIPTIONS_MIGRATION.sql`. New pilot offers have a fixed
 35-day free trial and five weekly feedback reviews; existing accepted offers
 retain their originally agreed trial length when this updated migration is
 reapplied. Admins can open
@@ -41,13 +42,15 @@ original agreed trial length.
 
 An accepted offer with a non-zero setup fee creates an onboarding invoice.
 Admins create subscription invoices after the agreed trial ends, then can
-record a verified external payment, waive, or void an unpaid invoice. With
-`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql` and PayHero configured, merchants
-can also initiate a one-time M-Pesa prompt for an issued pending invoice;
+record a verified external payment, waive, or void an unpaid invoice. With the subscription-payment and self-service subscription migrations applied
+and PayHero configured, merchants can initiate a one-time M-Pesa prompt for an
+issued pending invoice or choose a plan and create their own one-month invoice;
 the callback verifies the provider reference, checkout, amount, and currency
-before marking it paid. This is not a recurring debit, plan auto-renewal, or
-merchant-selected plan checkout: administrators still set plans/prices and
-issue invoices. Paid feature access begins only after a verified paid invoice
+before marking it paid. This is not a recurring debit or automatic renewal.
+Self-service plans use the standard monthly prices, are
+prepaid one month at a time, and do not include a trial. A merchant cannot
+change plans during an active self-service subscription; contact OnlineBar for
+plan changes. Paid feature access begins only after a verified paid invoice
 covers the current billing period. Test PayHero callbacks in staging before
 enabling this flow in production.
 
@@ -64,9 +67,8 @@ standard plan prices, included features, their accepted offer terms, trial end
 date, post-trial monthly amount, invoices, and submit weekly pilot feedback at
 `/merchant/billing`. The standard options are Starter at KES 2,500/month,
 Growth at KES 5,500/month, and Multi-location at KES 12,000/month for up to
-three locations. An admin's
-accepted offer and issued invoices are authoritative if they differ from the
-standard price card.
+three locations. Self-service subscriptions use these prices; an admin's
+accepted pilot offer and issued invoices retain their own agreed terms.
 
 ## Audience-targeted platform updates
 
@@ -285,6 +287,16 @@ continues to require both marketing consent flags and a completed order at that
 location. Offer outcome metrics count same-location orders placed after an
 offer was published and are labeled as association, not causal lift. Aggregate
 results are suppressed below five customers.
+
+For editable email and WhatsApp offer previews, also apply
+`MERCHANT_PROMOTED_OFFER_CREATIVE_MIGRATION.sql` after
+`MERCHANT_PROMOTED_OFFERS_MIGRATION.sql`. Merchants can save subject/body copy,
+emoji, and an HTTPS image URL in a draft and preview the email and WhatsApp
+layouts. These previews do not send external messages; publishing continues to
+send only the consent-gated in-app notification. Email requires a separate
+merchant-scoped email opt-in and unsubscribe flow, while WhatsApp promotions
+require an approved Meta marketing template and explicit WhatsApp marketing
+consent before outbound delivery can be added.
 
 ## Merchant reliability and support
 
@@ -926,10 +938,15 @@ account-link, and financial-ledger prerequisites. Configure approved merchant
 access through the existing account-link and staff-role migrations. Manual
 reward awards require an owner or manager to record the customer, purchase
 reference, and eligible amount; awards are not automatically inferred from
-orders. Birthday, milestone, and two-sided referral bonuses require explicit
-customer opt-in, a verified delivered single-merchant order, and complete
-financial/item-cost evidence. Missing margin evidence fails closed. This ledger
-does not modify global loyalty points or settings.
+orders. The loyalty workspace can explicitly link one approved Merchant
+Network order source owned by the same verified account; one order source
+cannot be linked to multiple reward programs. Birthday, milestone, and
+two-sided referral bonuses require merchant configuration, explicit customer
+opt-in, a verified delivered single-merchant order, and complete
+financial/item-cost evidence. Rider-confirmed delivery records the merchant
+delivery event and attempts qualification without blocking delivery. Missing
+margin evidence fails closed. This ledger does not modify global loyalty
+points or settings.
 
 For wholesale buyer accounts, apply
 `MIDNIGHT_MARKET_FOUNDATION.sql`,
@@ -945,6 +962,23 @@ Approved Midnight Market merchants can open their existing public shop at
 a shareable URL and downloadable QR code for its real Market catalog. This
 does not create a second catalog for the separate Merchant Network or add a new
 checkout/payment flow.
+
+For signed-in customer product-interest insights, apply
+`MIDNIGHT_MARKET_CUSTOMER_INSIGHTS_MIGRATION.sql` after
+`MIDNIGHT_MARKET_FOUNDATION.sql`,
+`MIDNIGHT_MARKET_MERCHANT_STUDIO_MIGRATION.sql`, and
+`CRM_CONSENT_MESSAGING_MIGRATION.sql`. Customers must separately allow
+analytics and merchant product insights; promotional in-app offers additionally
+require in-app marketing consent. Merchants see only product/category
+aggregates for the last 30 days, with groups smaller than five suppressed.
+Published offers target opted-in customers who recently viewed the selected
+product or a product in its category and price band. This tracks product-page
+views, scroll depth, active time and listed prices only; it does not report cart
+abandonment or purchase conversion because Midnight Market checkout is not
+enabled. Product-interest events expire after 90 days. When `pg_cron` is
+available, the migration schedules daily cleanup; otherwise configure a daily
+Supabase scheduled SQL job to run
+`SELECT public.mm_purge_customer_product_visits();`.
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
 `MERCHANT_STOCK_COUNTS_MIGRATION.sql`,

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Archive, ArrowLeft, ImagePlus, Package, Pencil, Search, Store } from 'lucide-react';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
+import MerchantMarketInsightsPanel from '@/components/market/MerchantMarketInsightsPanel';
 
 type Category = { name: string; slug: string };
 type ProductReviewEvent = {
@@ -427,6 +428,7 @@ export default function MerchantDashboardPage() {
         <Link className="mm-brand" href="/market">ONLINE <span>BAR</span></Link>
         <nav className="mm-nav">
           <Link href="/merchant/activation">Activation checklist</Link>
+          <Link href="#customer-insights">Customer insights</Link>
           <Link href="/merchant/business">Business locations</Link>
           <Link href="/merchant/billing">Plans & billing</Link>
           <Link href="/merchant/register">Seller application</Link>
@@ -459,6 +461,7 @@ export default function MerchantDashboardPage() {
           )}
           {!loading && accessToken && !application && (
             <div className="grid gap-5">
+            {accessToken && <div id="customer-insights"><MerchantMarketInsightsPanel accessToken={accessToken} /></div>}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Boutique overview">
               <div className="rounded-2xl border border-slate-200 bg-white p-4"><span className="mm-eyebrow">Listings</span><strong className="mt-2 block text-2xl">{products.length}</strong></div>
               <div className="rounded-2xl border border-slate-200 bg-white p-4"><span className="mm-eyebrow">Published</span><strong className="mt-2 block text-2xl">{publishedCount}</strong></div>

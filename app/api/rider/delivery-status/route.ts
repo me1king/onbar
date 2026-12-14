@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { verifyRiderSession } from '@/lib/riderSession.server';
 
@@ -15,6 +15,99 @@ const handoverBlockingIssues = [
   'Issue reported: Customer appears intoxicated',
   'Issue reported: Customer refused handover'
 ];
+
+async function recordMerchantDeliveryAndRewards(
+  database: SupabaseClient,
+  orderId: number,
+  customerUserId: string | null
+) {
+  const { data: traces, error: traceError } = await database
+    .from('merchant_order_item_trace')
+    .select('merchant_product_batches!inner(application_id), order_items!inner(order_id)')
+    .eq('order_items.order_id', orderId);
+  if (traceError) {
+    console.error('[RiderDelivery] Delivered status saved but merchant order traces could not be loaded:', traceError);
+    return 'Delivery was saved, but merchant delivery records could not be updated.';
+  }
+  const applicationIds = [...new Set((traces || []).flatMap((trace: {
+    merchant_product_batches?: { application_id?: string } | { application_id?: string }[] | null;
+  }) => {
+    const batches = Array.isArray(trace.merchant_product_batches)
+      ? trace.merchant_product_batches
+      : trace.merchant_product_batches ? [trace.merchant_product_batches] : [];
+    return batches.map(batch => batch.application_id).filter((id): id is string => Boolean(id));
+  }))];
+  if (!applicationIds.length) return undefined;
+
+  const { data: existingEvents, error: eventsError } = await database
+    .from('merchant_fulfillment_events')
+    .select('id,application_id,event_type')
+    .eq('order_id', orderId)
+    .in('application_id', applicationIds)
+    .order('occurred_at', { ascending: false })
+    .order('id', { ascending: false });
+  if (eventsError) {
+    console.error('[RiderDelivery] Delivered status saved but merchant fulfillment could not be checked:', eventsError);
+    return 'Delivery was saved, but merchant delivery records could not be updated.';
+  }
+
+  let warning: string | undefined;
+  const deliveredApplicationIds: string[] = [];
+  for (const applicationId of applicationIds) {
+    const latest = (existingEvents || []).find(event => event.application_id === applicationId);
+    if (latest?.event_type === 'delivered') {
+      deliveredApplicationIds.push(applicationId);
+      continue;
+    }
+    if (!latest || !['handed_to_rider', 'collected'].includes(latest.event_type)) continue;
+    const { error } = await database.from('merchant_fulfillment_events').insert({
+      order_id: orderId,
+      application_id: applicationId,
+      event_type: 'delivered',
+      actor: 'rider',
+      details: { source: 'verified_rider_delivery', customer_id_verified: true }
+    });
+    if (error) {
+      console.error('[RiderDelivery] Delivered status saved but merchant fulfillment event could not be recorded:', error);
+      warning = 'Delivery was saved, but a merchant delivery record could not be updated.';
+      continue;
+    }
+    deliveredApplicationIds.push(applicationId);
+  }
+
+  if (!customerUserId || !deliveredApplicationIds.length) return warning;
+  const { data: programs, error: programsError } = await database
+    .from('merchant_loyalty_programs')
+    .select('merchant_id,order_application_id,birthday_enabled,birthday_points,milestone_enabled,milestone_points,referral_enabled,referral_points,point_value_ksh,max_reward_cost_pct_of_margin')
+    .eq('enabled', true)
+    .in('order_application_id', deliveredApplicationIds);
+  if (programsError) {
+    console.error('[RiderDelivery] Delivery saved but merchant reward programs could not be checked:', programsError);
+    return 'Delivery was saved, but merchant reward qualification could not be checked.';
+  }
+
+  for (const program of programs || []) {
+    const hasBonus = program.birthday_enabled || program.milestone_enabled || program.referral_enabled;
+    if (!hasBonus || !program.order_application_id
+      || Number(program.point_value_ksh) <= 0
+      || Number(program.max_reward_cost_pct_of_margin) <= 0) continue;
+    const { error } = await database.rpc('qualify_member_merchant_reward_order', {
+      merchant_input: program.merchant_id,
+      customer_input: customerUserId,
+      order_input: orderId
+    });
+    if (error) {
+      console.error('[RiderDelivery] Delivered order did not qualify for all configured merchant rewards:', {
+        orderId,
+        merchantId: program.merchant_id,
+        code: error.code,
+        message: error.message
+      });
+      warning = 'Delivery was saved, but one or more merchant bonuses could not be verified. No unverified bonus was awarded.';
+    }
+  }
+  return warning;
+}
 
 export async function POST(request: Request) {
   const session = verifyRiderSession(request.headers.get('authorization')?.replace(/^Bearer\s+/i, ''));
@@ -67,7 +160,7 @@ export async function POST(request: Request) {
 
   const { data: order, error: orderError } = await database
     .from('orders')
-    .select('id, status, rider_phone, payment_method, rider_pickup_arrived_at')
+    .select('id, user_id, status, rider_phone, payment_method, rider_pickup_arrived_at')
     .eq('id', orderId)
     .maybeSingle();
   if (orderError) {
@@ -152,6 +245,10 @@ export async function POST(request: Request) {
     }, { status: conflict ? 409 : 503 });
   }
 
+  const merchantDeliveryWarning = updatedStatus === 'Delivered'
+    ? await recordMerchantDeliveryAndRewards(database, orderId, order.user_id)
+    : undefined;
+
   const auditEvents = [];
   if (nextStatus === 'Picked Up') {
     auditEvents.push({
@@ -227,7 +324,8 @@ export async function POST(request: Request) {
       warning: [
         walletError ? 'Delivery status is saved, but wallet totals could not be refreshed.' : null,
         notificationWarning,
-        auditWarning
+        auditWarning,
+        merchantDeliveryWarning
       ].filter(Boolean).join(' ')
     } : {})
   }, { headers: { 'Cache-Control': 'no-store' } });
