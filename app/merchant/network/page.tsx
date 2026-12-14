@@ -18,6 +18,7 @@ import {
   ImageIcon,
   Loader2,
   LogOut,
+  MessageSquare,
   Megaphone,
   PackageCheck,
   Palette,
@@ -1080,6 +1081,14 @@ function FoodMerchantTerminal({
         </span>
       )}
     </div>}
+    <div className="mt-4 border-t border-white/10 pt-3">
+      <Link
+        href={`/orders/chat?orderId=${encodeURIComponent(String(order.id))}&applicationId=${encodeURIComponent(application.id)}`}
+        className="inline-flex items-center gap-2 text-xs font-bold text-amber-300 underline underline-offset-2"
+      >
+        <MessageSquare size={14} /> Message customer
+      </Link>
+    </div>
   </article>;
   };
 
@@ -1404,6 +1413,7 @@ function AlcoholMerchantTerminal({
             <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-black uppercase text-amber-400">Order #{order.id}</p><h3 className="mt-1 font-bold text-white">{order.customer_name || 'Customer'}</h3><p className="mt-1 text-xs text-zinc-400">{dateTime(order.created_at)} · {order.status}</p></div><span className="rounded-full bg-amber-400/10 px-3 py-1 text-[10px] font-black uppercase text-amber-200">{fulfillmentLabels[latest] || 'Awaiting response'}</span></div>
             <p className="mt-3 rounded-lg bg-amber-400/5 p-3 text-xs leading-5 text-amber-100">18+ ID check required at delivery. Confirm the recipient meets the configured minimum age and do not hand over if they appear intoxicated.</p>
             <div className="mt-3 space-y-2">{order.items.map((item, index) => <p key={`${item.product_name}-${index}`} className="text-sm text-zinc-200">{item.merchant_quantity} × {item.product_name}{item.size ? ` · ${item.size}` : ''}</p>)}</div>
+            <Link href={`/orders/chat?orderId=${encodeURIComponent(String(order.id))}&applicationId=${encodeURIComponent(application.id)}`} className="mt-3 inline-flex items-center gap-2 text-xs font-bold text-amber-300 underline underline-offset-2"><MessageSquare size={14} /> Message customer</Link>
             {section === 'liquor-live' && canOperate && nextEvents.length > 0 && <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">{nextEvents.map(eventType => <button key={eventType} type="button" disabled={working} onClick={() => void onAction({ operation: 'fulfillment', applicationId: application.id, orderId: order.id, eventType }, `Order #${order.id}: ${fulfillmentLabels[eventType]}.`)} className={`rounded-lg px-3 py-2 text-[10px] font-black uppercase disabled:opacity-50 ${['rejected', 'cancelled'].includes(eventType) ? 'border border-rose-400/40 text-rose-200' : 'bg-amber-400 text-zinc-950'}`}>{fulfillmentLabels[eventType]}</button>)}</div>}
           </article>;
         })}</div> : <div className="rounded-2xl border border-white/10 bg-[#1a1b1e] p-8 text-sm text-zinc-400">No open traced orders for this shop.</div>}
@@ -2840,6 +2850,23 @@ export default function OnBarPartnerNetworkPage() {
             </select>
           </label>
         )}
+        {selected && (
+          <nav aria-label="Merchant service tools" className="mb-5 flex flex-wrap items-center gap-2">
+            <span className={`mr-1 text-[10px] font-black uppercase tracking-wider ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>Service tools</span>
+            <Link
+              href={`/merchant/substitutions?applicationId=${encodeURIComponent(selected.application.id)}`}
+              className={`rounded-lg border px-3 py-2 text-xs font-bold ${isFoodMerchant || isLiquorMerchant ? 'border-white/15 text-zinc-200 hover:bg-white/5' : 'border-slate-200 text-slate-700 hover:bg-white'}`}
+            >
+              Substitutions & issues
+            </Link>
+            <Link
+              href={`/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}`}
+              className={`rounded-lg border px-3 py-2 text-xs font-bold ${isFoodMerchant || isLiquorMerchant ? 'border-white/15 text-zinc-200 hover:bg-white/5' : 'border-slate-200 text-slate-700 hover:bg-white'}`}
+            >
+              Support & service status
+            </Link>
+          </nav>
+        )}
 
         {(error || message) && <div role={error ? 'alert' : 'status'} className={`mb-5 flex items-start justify-between gap-3 rounded-xl p-4 text-sm ${error ? (isFoodMerchant || isLiquorMerchant ? 'border border-rose-400/30 bg-rose-400/10 text-rose-200' : 'bg-rose-50 text-rose-800') : (isFoodMerchant || isLiquorMerchant ? 'border border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'bg-emerald-50 text-emerald-800')}`}>
           <span>{error || message}</span>
@@ -3311,6 +3338,7 @@ export default function OnBarPartnerNetworkPage() {
                     <p className="mt-3 text-xs text-slate-500">Customer: <a className="font-semibold text-primary underline" href={`tel:${order.customer_phone}`}>{order.customer_phone}</a>{order.customer_email && <> · <a className="font-semibold text-primary underline" href={`mailto:${order.customer_email}`}>Email</a></>}</p>
                   </div>
                   <div className="flex flex-wrap gap-2 md:max-w-sm md:justify-end">
+                    <Link href={`/orders/chat?orderId=${encodeURIComponent(String(order.id))}&applicationId=${encodeURIComponent(application.id)}`} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><MessageSquare size={14} /> Message customer</Link>
                     {canOperate && nextEvents.map(eventType => <Button key={eventType} type="button" disabled={working} variant={eventType === 'rejected' || eventType === 'cancelled' ? 'outline' : 'default'} onClick={() => void apiAction({ operation: 'fulfillment', applicationId: application.id, orderId: order.id, eventType }, `Order ${order.id}: ${fulfillmentLabels[eventType].toLowerCase()} recorded.`)} className="rounded-xl text-xs font-black uppercase">{fulfillmentLabels[eventType]}</Button>)}
                     {!canOperate && <p className="text-xs font-semibold text-slate-500">Fulfillment actions require approved status.</p>}
                   </div>

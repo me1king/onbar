@@ -216,8 +216,13 @@ export default function OrderChatPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-5">
-        <Link href="/profile" className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900">
-          <ArrowLeft size={16} /> Back to your account
+        <Link
+          href={role === 'merchant'
+            ? `/merchant/network?applicationId=${encodeURIComponent(applicationId)}&orderId=${encodeURIComponent(orderId)}`
+            : '/profile'}
+          className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900"
+        >
+          <ArrowLeft size={16} /> {role === 'merchant' ? 'Back to merchant orders' : 'Back to your account'}
         </Link>
 
         <header className="rounded-3xl bg-slate-900 p-6 text-white sm:p-8">

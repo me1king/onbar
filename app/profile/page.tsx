@@ -1978,6 +1978,13 @@ export default function ProfilePage() {
                                             Report Issue
                                         </button>
                                     )}
+                                    <Link
+                                        href={`/orders/chat?orderId=${encodeURIComponent(String(order.id))}`}
+                                        className="inline-flex items-center text-[7px] font-black uppercase text-primary underline"
+                                    >
+                                        <MessageSquare className="mr-1 h-3 w-3" />
+                                        Message merchant
+                                    </Link>
                                     {['Delivered', 'Completed'].includes(order.status) && (
                                         <Button
                                             type="button"

@@ -967,13 +967,18 @@ from the **Substitutions & issues** workspace. The case shows whether the
 merchant or customer acts next. A customer confirmation closes the issue; this
 tracker does not automatically issue refunds or change orders.
 
-After applying `ORDER_CHAT_MIGRATION.sql`, customers and authorized order
-participants can exchange bounded in-order messages and use role-specific quick
-replies. Chat does not alter payment, fulfillment, or delivery state. Admins
+After applying `MERCHANT_STAFF_ROLES_MIGRATION.sql` and
+`ORDER_CHAT_MIGRATION.sql`, customers, merchant owners, and active merchant
+staff can exchange bounded in-order messages and use role-specific quick
+replies from customer order history and merchant order cards. Chat does not
+alter payment, fulfillment, or delivery state. Admins
 with order-evidence permissions can review the dispute evidence pack from the
 order traceability screen; repeat-complaint signals count distinct orders,
 require a complete history, and are review cues only—not proof of fault or
 automatic penalties.
+If `ORDER_CHAT_MIGRATION.sql` was applied before staff roles were enabled,
+reapply its updated version to activate staff chat authorization and
+notifications.
 
 Run the focused merchant tests plus `npm run test:reliability`, TypeScript,
 ESLint, and `git diff --check` after applying the migrations in a staging

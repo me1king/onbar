@@ -63,6 +63,13 @@ BEGIN
                       AND account.email_confirmed_at IS NOT NULL
                       AND lower(trim(application.email)) = lower(trim(account.email))
                   )
+                  OR EXISTS (
+                      SELECT 1
+                      FROM public.merchant_staff_memberships AS membership
+                      WHERE membership.application_id = application.id
+                        AND membership.user_id = NEW.author_user_id
+                        AND membership.status = 'active'
+                  )
               )
         ) THEN
             RAISE EXCEPTION 'Order chat merchant identity is invalid.';
@@ -101,7 +108,6 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-    recipient_id UUID;
     action_path TEXT;
 BEGIN
     IF to_regclass('public.user_notifications') IS NULL THEN
@@ -112,21 +118,26 @@ BEGIN
         || '&applicationId=' || NEW.application_id::TEXT;
 
     IF NEW.author_role = 'customer' THEN
-        SELECT application.account_user_id INTO recipient_id
-        FROM public.merchant_applications AS application
-        WHERE application.id = NEW.application_id;
-
-        IF recipient_id IS NOT NULL AND recipient_id <> NEW.author_user_id THEN
-            INSERT INTO public.user_notifications (user_id, title, message, icon, style, action_url)
-            VALUES (
-                recipient_id,
+        INSERT INTO public.user_notifications (user_id, title, message, icon, style, action_url)
+        SELECT recipient.user_id,
                 'New message about an order',
                 'A customer sent a message about an order linked to your business.',
                 'MessageSquare',
                 'primary',
                 action_path
-            );
-        END IF;
+        FROM (
+            SELECT application.account_user_id AS user_id
+            FROM public.merchant_applications AS application
+            WHERE application.id = NEW.application_id
+            UNION
+            SELECT membership.user_id
+            FROM public.merchant_staff_memberships AS membership
+            WHERE membership.application_id = NEW.application_id
+              AND membership.status = 'active'
+              AND membership.user_id IS NOT NULL
+        ) AS recipient
+        WHERE recipient.user_id IS NOT NULL
+          AND recipient.user_id <> NEW.author_user_id;
     ELSE
         INSERT INTO public.user_notifications (user_id, title, message, icon, style, action_url)
         VALUES (

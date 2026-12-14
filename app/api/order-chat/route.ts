@@ -5,6 +5,7 @@ import {
   normalizeOrderChatMessage,
   ORDER_CHAT_PAGE_SIZE
 } from '@/lib/orderChat.mjs';
+import { findMerchantStaffMembership } from '@/lib/merchantStaff.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,9 +132,24 @@ async function getChatAccess(
   const confirmedEmail = user.email && user.email_confirmed_at
     ? user.email.trim().toLowerCase()
     : null;
+  let hasStaffAccess = false;
+  if (merchantAccount?.account_user_id !== user.id
+    && !(confirmedEmail && merchantAccount?.email?.trim().toLowerCase() === confirmedEmail)) {
+    try {
+      hasStaffAccess = Boolean(await findMerchantStaffMembership(
+        database,
+        applicationId,
+        user.id,
+        confirmedEmail
+      ));
+    } catch (staffError) {
+      console.error('[OrderChat] Could not verify merchant staff access:', staffError);
+      return { error: getError('Merchant chat access could not be verified.', 503) };
+    }
+  }
   const ownsApplication = merchantAccount?.account_user_id === user.id
     || Boolean(confirmedEmail && merchantAccount?.email?.trim().toLowerCase() === confirmedEmail);
-  if (!ownsApplication) return { error: getError('This order chat is not available.', 404) };
+  if (!ownsApplication && !hasStaffAccess) return { error: getError('This order chat is not available.', 404) };
 
   return { database, user, orderId, customerUserId: order.user_id, role: 'merchant', application };
 }
