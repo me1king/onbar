@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
+import { calculateMerchantGrossProfit } from '@/lib/merchantProfit.mjs';
 import {
   addKenyaCalendarDays,
   calculateCollectionGap,
@@ -25,6 +27,7 @@ type ItemRow = {
   product_id: number | null;
   quantity: number | null;
   unit_price: number | null;
+  unit_cost?: number | null;
 };
 type TraceRow = { order_item_id: number; batch_id: string; quantity: number };
 
@@ -110,7 +113,7 @@ async function readByIds<T, Id extends number | string>(
   return rows;
 }
 
-async function getSnapshot(database: Database, applicationId: string, date: string) {
+async function getSnapshot(database: Database, applicationId: string, date: string, includeProfitAnalytics = false) {
   const weekStart = addKenyaCalendarDays(date, -6);
   const { startAt } = kenyaDayBounds(weekStart);
   const { endAt } = kenyaDayBounds(date);
@@ -132,10 +135,15 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
     .select('id,payment_verified_at')
     .in('id', ids)
     .range(from, to));
-  const items = await readByIds<ItemRow, number>(orderIds, (ids, from, to) => database.from('order_items')
-    .select('id,order_id,product_id,quantity,unit_price')
-    .in('order_id', ids)
-    .range(from, to));
+  const items = includeProfitAnalytics
+    ? await readByIds<ItemRow, number>(orderIds, (ids, from, to) => database.from('order_items')
+      .select('*')
+      .in('order_id', ids)
+      .range(from, to))
+    : await readByIds<ItemRow, number>(orderIds, (ids, from, to) => database.from('order_items')
+      .select('id,order_id,product_id,quantity,unit_price')
+      .in('order_id', ids)
+      .range(from, to));
   const itemIds = new Set(items.map(item => Number(item.id)));
   const traces = itemIds.size
     ? await readByIds<TraceRow, number>([...itemIds], (ids, from, to) => database.from('merchant_order_item_trace')
@@ -170,8 +178,9 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
     deliveredOrderIds: Set<number>;
     verifiedOrderIds: Set<number>;
     unverifiedCollectionOrderIds: Set<number>;
+    profitLines: Array<{ quantity: number; revenue: number; unitCost: number | null }>;
   }>();
-  const popular = new Map<number, { name: string; value: number; quantity: number }>();
+  const popular = new Map<number, { name: string; value: number; quantity: number; profitLines: Array<{ quantity: number; revenue: number; unitCost: number | null }> }>();
   const eventByOrderId = new Map<number, DeliveredEvent>();
   for (const event of events) {
     eventByOrderId.set(Number(event.order_id), event);
@@ -182,7 +191,8 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
       unverifiedCollectionItemValueKsh: 0,
       deliveredOrderIds: new Set(),
       verifiedOrderIds: new Set(),
-      unverifiedCollectionOrderIds: new Set()
+      unverifiedCollectionOrderIds: new Set(),
+      profitLines: []
     });
     daily.get(day)!.deliveredOrderIds.add(Number(event.order_id));
   }
@@ -199,6 +209,13 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
     const quantity = Math.max(0, Number(trace.quantity) || 0);
     const value = roundCloseoutMoney(quantity * (Number(item.unit_price) || 0));
     stats.deliveredItemValueKsh += value;
+    if (includeProfitAnalytics) {
+      stats.profitLines.push({
+        quantity,
+        revenue: value,
+        unitCost: item.unit_cost == null ? null : Number(item.unit_cost)
+      });
+    }
     const verifiedOnline = Boolean(order.payment_verified_at);
     if (verifiedOnline) {
       stats.verifiedOnlineItemValueKsh += value;
@@ -212,17 +229,25 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
       const product = popular.get(productId) || {
         name: productNames.get(productId) || `Product #${productId}`,
         value: 0,
-        quantity: 0
+        quantity: 0,
+        profitLines: []
       };
       product.value += value;
       product.quantity += quantity;
+      if (includeProfitAnalytics) {
+        product.profitLines.push({
+          quantity,
+          revenue: value,
+          unitCost: item.unit_cost == null ? null : Number(item.unit_cost)
+        });
+      }
       popular.set(productId, product);
     }
   }
   const salesByDay = Array.from({ length: 7 }, (_, index) => {
     const day = addKenyaCalendarDays(weekStart, index);
     const stats = daily.get(day);
-    return {
+    const daySnapshot = {
       date: day,
       deliveredItemValueKsh: roundCloseoutMoney(stats?.deliveredItemValueKsh || 0),
       verifiedOnlineItemValueKsh: roundCloseoutMoney(stats?.verifiedOnlineItemValueKsh || 0),
@@ -231,6 +256,9 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
       verifiedOnlineOrders: stats?.verifiedOrderIds.size || 0,
       unverifiedCollectionOrders: stats?.unverifiedCollectionOrderIds.size || 0
     };
+    return includeProfitAnalytics
+      ? { ...daySnapshot, grossProfit: calculateMerchantGrossProfit(stats?.profitLines || []) }
+      : daySnapshot;
   });
   const selectedDay = salesByDay.find(day => day.date === date)!;
 
@@ -266,13 +294,17 @@ async function getSnapshot(database: Database, applicationId: string, date: stri
       productId,
       name: totals.name,
       deliveredItemValueKsh: roundCloseoutMoney(totals.value),
-      quantity: totals.quantity
+      quantity: totals.quantity,
+      ...(includeProfitAnalytics
+        ? { grossProfit: calculateMerchantGrossProfit(totals.profitLines) }
+        : {})
     }))
     .sort((left, right) => right.deliveredItemValueKsh - left.deliveredItemValueKsh)
     .slice(0, 5);
 
   return {
     date,
+    profitAnalytics: includeProfitAnalytics,
     selectedDay,
     salesByDay,
     popularProducts: productTotals,
@@ -316,8 +348,9 @@ export async function GET(request: Request) {
     if (applicationId && location.id !== applicationId) {
       return NextResponse.json({ error: 'That approved business location is not linked to your owner account.' }, { status: 403 });
     }
+    const planAccess = await getMerchantPlanAccess(account.database, location.id);
     const [snapshot, closeouts] = await Promise.all([
-      getSnapshot(account.database, location.id, date),
+      getSnapshot(account.database, location.id, date, planAccess.features.profitAnalytics),
       account.database.from('merchant_daily_closeouts')
         .select('id,application_id,closeout_date,delivered_item_value_ksh,cash_collected_ksh,mpesa_collected_ksh,refunds_ksh,fees_ksh,collection_gap_ksh,notes,submitted_at,updated_at')
         .eq('application_id', location.id)
@@ -330,6 +363,11 @@ export async function GET(request: Request) {
     return NextResponse.json({
       locations,
       selectedLocation: location,
+      planAccess: {
+        planName: planAccess.planName,
+        accessActive: planAccess.accessActive,
+        profitAnalytics: planAccess.features.profitAnalytics
+      },
       snapshot,
       closeout: savedCloseout,
       recentCloseouts: closeouts.data || []

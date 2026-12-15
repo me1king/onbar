@@ -155,6 +155,14 @@ export async function GET(request: Request) {
         .eq('application_id', application.id)
         .order('created_at', { ascending: true });
       if (membersError) throw membersError;
+      const { data: auditEvents, error: auditError } = await context.database
+        .from('merchant_application_events')
+        .select('id, event_type, actor, details, created_at')
+        .eq('application_id', application.id)
+        .in('event_type', ['staff_member_added', 'staff_role_changed', 'staff_access_revoked', 'staff_pin_set', 'staff_pin_reset'])
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (auditError) throw auditError;
       return NextResponse.json({
         application: { id: application.id, businessName: application.business_name, status: application.status },
         role,
@@ -166,7 +174,8 @@ export async function GET(request: Request) {
           pinConfigured: Boolean(member.pin_hash),
           createdAt: member.created_at,
           pinUpdatedAt: member.pin_updated_at
-        }))
+        })),
+        auditEvents: auditEvents || []
       }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
     }
 
@@ -224,6 +233,22 @@ export async function POST(request: Request) {
       });
       if (resetError) throw resetError;
       if (reset !== true) return NextResponse.json({ error: 'That staff PIN could not be reset.' }, { status: 404 });
+      const { data: member, error: memberError } = await context.database.from('merchant_staff_memberships')
+        .select('id, email')
+        .eq('application_id', application.id)
+        .eq('id', membershipId)
+        .maybeSingle();
+      if (memberError) throw memberError;
+      const { error: auditError } = await context.database.from('merchant_application_events').insert({
+        application_id: application.id,
+        event_type: 'staff_pin_reset',
+        actor: context.actor,
+        details: { membership_id: membershipId, email: member?.email || null }
+      });
+      if (auditError) {
+        console.error('[MerchantStaff] PIN was reset but audit event failed:', auditError);
+        return NextResponse.json({ error: 'PIN was reset, but its audit event could not be recorded. Contact support before retrying.' }, { status: 503 });
+      }
       return NextResponse.json({ reset: true });
     }
 

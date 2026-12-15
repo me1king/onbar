@@ -172,7 +172,10 @@ export default function MerchantMarketInsightsPanel({ accessToken }: { accessTok
       </div>
 
       {loading && <div className="mm-state mt-5" role="status">Loading privacy-protected insights…</div>}
-      {error && <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-4 text-sm font-semibold text-rose-800">{error}</p>}
+      {error && <div role="alert" className="mt-5 rounded-xl bg-rose-50 p-4 text-sm font-semibold text-rose-800">
+        <p>{error}</p>
+        {error.includes('active Multi-location subscription') && <a href="/merchant/billing" className="mt-2 inline-block font-bold underline">View merchant plans</a>}
+      </div>}
       {notice && <p aria-live="polite" className="mt-5 rounded-xl bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
 
       {!loading && snapshot && (

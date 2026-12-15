@@ -54,6 +54,31 @@ function unavailable(error: unknown) {
   }, { status: 503 });
 }
 
+async function readPages<T>(
+  load: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+) {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await load(from, from + 999);
+    if (error) throw error;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+
+async function readInChunks<T, Id extends number | string>(
+  ids: Id[],
+  load: (chunk: Id[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+) {
+  const rows: T[] = [];
+  for (let index = 0; index < ids.length; index += 100) {
+    const chunk = ids.slice(index, index + 100);
+    rows.push(...await readPages(from => load(chunk, from, from + 999)));
+  }
+  return rows;
+}
+
 export async function GET(request: Request) {
   const owner = await getOwner(request);
   if ('response' in owner) return owner.response;
@@ -91,30 +116,91 @@ export async function GET(request: Request) {
 
   const locationIds = (locations || []).map(location => location.id);
   const orderCounts = new Map<string, number>();
+  const salesByLocation = new Map<string, number>();
+  let branchComparisonEnabled = false;
+  let branchComparisonError: string | null = null;
   if (locationIds.length) {
     const since = new Date();
     since.setDate(since.getDate() - 7);
-    const { data: events, error: eventError } = await owner.database
-      .from('merchant_fulfillment_events')
-      .select('application_id,order_id')
-      .in('application_id', locationIds)
-      .gte('created_at', since.toISOString())
-      .limit(10000);
-    if (eventError) return unavailable(eventError);
-    const ordersByLocation = new Map<string, Set<number>>();
-    for (const event of events || []) {
-      const orders = ordersByLocation.get(event.application_id) || new Set<number>();
-      orders.add(Number(event.order_id));
-      ordersByLocation.set(event.application_id, orders);
+    const activeApprovedLocations = (locations || []).filter(location => location.status === 'approved');
+    try {
+      const planAccesses = await Promise.all(activeApprovedLocations.map(location => getMerchantPlanAccess(owner.database, location.id)));
+      branchComparisonEnabled = planAccesses.some(access => access.features.multiLocation);
+    } catch (error) {
+      console.error('[MerchantBusiness] Could not verify branch-comparison access:', error);
+      branchComparisonError = 'Branch sales comparison is unavailable because subscription access could not be verified.';
     }
-    for (const [applicationId, orders] of ordersByLocation) orderCounts.set(applicationId, orders.size);
+
+    const ordersByLocation = new Map<string, Set<number>>();
+    try {
+      const events = await readPages<{ application_id: string; order_id: number }>(from => owner.database
+        .from('merchant_fulfillment_events')
+        .select('application_id,order_id')
+        .in('application_id', locationIds)
+        .eq('event_type', 'delivered')
+        .gte('occurred_at', since.toISOString())
+        .range(from, from + 999));
+      for (const event of events) {
+        const orders = ordersByLocation.get(event.application_id) || new Set<number>();
+        orders.add(Number(event.order_id));
+        ordersByLocation.set(event.application_id, orders);
+      }
+      for (const [applicationId, orders] of ordersByLocation) orderCounts.set(applicationId, orders.size);
+    } catch (error) {
+      return unavailable(error);
+    }
+
+    if (branchComparisonEnabled) {
+      try {
+        const allOrderIds = [...new Set([...ordersByLocation.values()].flatMap(orderIds => [...orderIds]))];
+        const orderItems = await readInChunks<{ id: number; order_id: number; unit_price: number | null }, number>(
+          allOrderIds,
+          (chunk, from, to) => owner.database.from('order_items')
+            .select('id,order_id,unit_price')
+            .in('order_id', chunk)
+            .range(from, to)
+        );
+        const itemIds = orderItems.map(item => item.id);
+        const traces = await readInChunks<{ order_item_id: number; batch_id: string; quantity: number }, number>(
+          itemIds,
+          (chunk, from, to) => owner.database.from('merchant_order_item_trace')
+            .select('order_item_id,batch_id,quantity')
+            .in('order_item_id', chunk)
+            .range(from, to)
+        );
+        const batches = locationIds.length
+          ? await readPages<{ id: string; application_id: string }>(from => owner.database.from('merchant_product_batches')
+            .select('id,application_id')
+            .in('application_id', locationIds)
+            .range(from, from + 999))
+          : [];
+        const locationByBatch = new Map(batches.map(batch => [String(batch.id), batch.application_id]));
+        const itemById = new Map(orderItems.map(item => [Number(item.id), item]));
+        for (const trace of traces) {
+          const applicationId = locationByBatch.get(String(trace.batch_id));
+          const item = itemById.get(Number(trace.order_item_id));
+          if (!applicationId || !item) continue;
+          const total = salesByLocation.get(applicationId) || 0;
+          salesByLocation.set(applicationId, total + Math.max(0, Number(trace.quantity) || 0) * (Number(item.unit_price) || 0));
+        }
+      } catch (error) {
+        console.error('[MerchantBusiness] Could not calculate branch sales comparison:', error);
+        branchComparisonError = 'Branch sales comparison could not be loaded. Order counts remain available.';
+        branchComparisonEnabled = false;
+      }
+    }
   }
 
   return NextResponse.json({
     business,
+    branchComparisonEnabled,
+    branchComparisonError,
     locations: (locations || []).map(location => ({
       ...location,
-      orders_last_7_days: orderCounts.get(location.id) || 0
+      orders_last_7_days: orderCounts.get(location.id) || 0,
+      delivered_sales_last_7_days: branchComparisonEnabled
+        ? Math.round((salesByLocation.get(location.id) || 0) * 100) / 100
+        : null
     }))
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }

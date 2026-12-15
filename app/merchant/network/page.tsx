@@ -49,6 +49,7 @@ import { isBeverageInventoryProduct, isKitchenFoodProduct } from '@/lib/productD
 import { parseMerchantBatchCsv } from '@/lib/merchantBatchCsv';
 import { supabase } from '@/lib/supabaseClient';
 import MerchantAlertsPanel from '@/components/merchant/MerchantAlertsPanel';
+import MerchantRiderTrackingPanel from '@/components/merchant/MerchantRiderTrackingPanel';
 
 type PartnerEvent = { event_type: string; details: Record<string, unknown> | null; created_at: string };
 type PartnerDocument = { id: string; type: string; name: string; uploadedAt: string; expiresAt: string | null };
@@ -951,6 +952,7 @@ function MerchantSalesOverview({
 }
 
 function FoodMerchantTerminal({
+  accessToken,
   section,
   application,
   overview,
@@ -971,6 +973,7 @@ function FoodMerchantTerminal({
   onSectionChange,
   onOpenStock
 }: {
+  accessToken: string;
   section: Section;
   application: PartnerApplication['application'];
   overview: PartnerApplication;
@@ -1105,6 +1108,7 @@ function FoodMerchantTerminal({
     const awaiting = openOrders.filter(order => !currentFoodFulfillment(order)).length;
     const preparing = foodOrders.filter(order => ['accepted', 'preparing', 'ready'].includes(currentFoodFulfillment(order))).length;
     return shell('Live orders', 'A live view of orders assigned to your approved business. Update each order as your kitchen prepares and hands it off.', <>
+      {accessToken && ['owner', 'manager'].includes(staffRole) && <MerchantRiderTrackingPanel accessToken={accessToken} applicationId={application.id} />}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1a1b1e] p-3">
         <p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-emerald-300"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" /> Refreshes every 20 seconds · device chime {orderSoundEnabled ? 'on' : 'off'}</p>
         <button type="button" aria-pressed={orderSoundEnabled} onClick={() => void onToggleOrderSound()} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-zinc-100">{orderSoundEnabled ? <Volume2 size={14} className="mr-2 inline" /> : <VolumeX size={14} className="mr-2 inline" />}{orderSoundEnabled ? 'Turn sound off' : 'Enable and test sound'}</button>
@@ -1304,6 +1308,7 @@ function FoodMerchantTerminal({
 }
 
 function AlcoholMerchantTerminal({
+  accessToken,
   section,
   application,
   overview,
@@ -1319,6 +1324,7 @@ function AlcoholMerchantTerminal({
   onSectionChange,
   onOpenStock
 }: {
+  accessToken: string;
   section: Section;
   application: PartnerApplication['application'];
   overview: PartnerApplication;
@@ -1397,6 +1403,7 @@ function AlcoholMerchantTerminal({
     const orders = overview.orders.filter(order => !['delivered', 'cancelled', 'rejected'].includes(latestFulfillment(order.fulfillment)));
     return panel('Live orders', 'Orders linked to inventory batches assigned to this business. Age and ID must be checked at handoff; the terminal does not have a verified customer-age provider.',
       <>
+        {accessToken && ['owner', 'manager'].includes(staffRole) && <MerchantRiderTrackingPanel accessToken={accessToken} applicationId={application.id} />}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1a1b1e] p-3">
           <p className="text-xs font-bold text-zinc-300">New-order sound: {orderSoundEnabled ? 'on' : 'off'}</p>
           <button type="button" aria-pressed={orderSoundEnabled} onClick={() => void onToggleOrderSound()} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-zinc-100">{orderSoundEnabled ? <Volume2 size={14} className="mr-2 inline" /> : <VolumeX size={14} className="mr-2 inline" />}{orderSoundEnabled ? 'Turn sound off' : 'Enable and test sound'}</button>
@@ -2985,6 +2992,7 @@ export default function OnBarPartnerNetworkPage() {
 
         {!loading && overview && application && isFoodMerchant && (
           <FoodMerchantTerminal
+            accessToken={accessToken}
             section={section}
             application={application}
             overview={overview}
@@ -3009,6 +3017,7 @@ export default function OnBarPartnerNetworkPage() {
 
         {!loading && overview && application && isLiquorMerchant && liquorSections.some(item => item.id === section) && (
           <AlcoholMerchantTerminal
+            accessToken={accessToken}
             section={section}
             application={application}
             overview={overview}
@@ -3315,6 +3324,7 @@ export default function OnBarPartnerNetworkPage() {
 
         {!loading && overview && section === 'orders' && (
           <section className="space-y-4">
+            {accessToken && ['owner', 'manager'].includes(staffRole) && <MerchantRiderTrackingPanel accessToken={accessToken} applicationId={application.id} />}
             <div><h2 className="text-xl font-black text-slate-900">Assigned orders</h2><p className="mt-1 text-sm text-slate-500">Only orders linked to your traced products are shown.</p></div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
               <p className="text-xs font-bold text-slate-600">New-order sound: {orderSoundEnabled ? 'on' : 'off'}</p>

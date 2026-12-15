@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
 import { getMarketMerchantContext } from '@/lib/marketMerchantAuth.server';
 import { isMarketBehaviorUuid } from '@/lib/marketBehavior.mjs';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,9 +25,51 @@ function unavailable(error?: unknown) {
   }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
 }
 
+async function requireAdvancedInsights(context: {
+  database: SupabaseClient;
+  user: { id: string; email?: string | null; email_confirmed_at?: string | null; confirmed_at?: string | null };
+}) {
+  const { data: byUser, error: userError } = await context.database.from('merchant_applications')
+    .select('id')
+    .eq('account_user_id', context.user.id)
+    .eq('status', 'approved')
+    .limit(20);
+  if (userError) {
+    console.error('[MarketInsights] Could not resolve subscription-linked locations:', userError);
+    return NextResponse.json({ error: 'Your Multi-location subscription could not be verified.' }, { status: 503 });
+  }
+  const email = context.user.email?.trim().toLowerCase();
+  const emailConfirmed = Boolean(context.user.email_confirmed_at || context.user.confirmed_at);
+  const { data: byEmail, error: emailError } = email && emailConfirmed
+    ? await context.database.from('merchant_applications')
+      .select('id')
+      .eq('email', email)
+      .eq('status', 'approved')
+      .limit(20)
+    : { data: [], error: null };
+  if (emailError) {
+    console.error('[MarketInsights] Could not resolve subscription-linked locations by email:', emailError);
+    return NextResponse.json({ error: 'Your Multi-location subscription could not be verified.' }, { status: 503 });
+  }
+
+  const locations = [...new Map([...(byUser || []), ...(byEmail || [])].map(location => [location.id, location])).values()];
+  try {
+    const accesses = await Promise.all(locations.map(location => getMerchantPlanAccess(context.database, location.id)));
+    if (accesses.some(access => access.features.advancedProductInsights)) return null;
+  } catch (error) {
+    console.error('[MarketInsights] Could not verify advanced insight plan access:', error);
+    return NextResponse.json({ error: 'Your Multi-location subscription could not be verified.' }, { status: 503 });
+  }
+  return NextResponse.json({
+    error: 'Detailed product-interest insights and personalized offers require an active Multi-location subscription linked to an approved OnBar business.'
+  }, { status: 403 });
+}
+
 export async function GET(request: Request) {
   const context = await getMarketMerchantContext(request);
   if ('response' in context) return context.response;
+  const accessResponse = await requireAdvancedInsights(context);
+  if (accessResponse) return accessResponse;
 
   const { error: purgeError } = await context.database.rpc('mm_purge_customer_product_visits');
   if (purgeError) return unavailable(purgeError);
@@ -71,6 +115,8 @@ export async function POST(request: Request) {
   }
   const context = await getMarketMerchantContext(request);
   if ('response' in context) return context.response;
+  const accessResponse = await requireAdvancedInsights(context);
+  if (accessResponse) return accessResponse;
 
   let body: Record<string, unknown>;
   try {

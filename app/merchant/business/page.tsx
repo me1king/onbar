@@ -30,12 +30,15 @@ type Location = {
   address: string;
   phone: string;
   orders_last_7_days: number;
+  delivered_sales_last_7_days: number | null;
 };
 
 type BusinessResponse = {
   business?: Business | null;
   eligibleLocations?: EligibleLocation[];
   locations?: Location[];
+  branchComparisonEnabled?: boolean;
+  branchComparisonError?: string | null;
   error?: string;
 };
 
@@ -44,6 +47,8 @@ export default function MerchantBusinessPage() {
   const [business, setBusiness] = useState<Business | null>(null);
   const [eligibleLocations, setEligibleLocations] = useState<EligibleLocation[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
+  const [branchComparisonEnabled, setBranchComparisonEnabled] = useState(false);
+  const [branchComparisonError, setBranchComparisonError] = useState('');
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState('');
   const [error, setError] = useState('');
@@ -60,6 +65,8 @@ export default function MerchantBusinessPage() {
     setBusiness(result.business || null);
     setEligibleLocations(result.eligibleLocations || []);
     setLocations(result.locations || []);
+    setBranchComparisonEnabled(result.branchComparisonEnabled === true);
+    setBranchComparisonError(result.branchComparisonError || '');
   }, []);
 
   useEffect(() => {
@@ -282,7 +289,15 @@ export default function MerchantBusinessPage() {
             </section>
 
             <section className="space-y-3">
-              <h2 className="text-lg font-black">Your branches</h2>
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-black">Your branches</h2>
+                  <p className="text-xs text-white/55">Delivered orders in the last 7 days{branchComparisonEnabled ? ' · comparison sales use traced item prices' : ''}</p>
+                </div>
+                {branchComparisonError
+                  ? <p role="status" className="text-xs text-amber-200">{branchComparisonError}</p>
+                  : !branchComparisonEnabled && <Link href="/merchant/billing" className="text-xs font-bold text-emerald-300 underline">Multi-location plan unlocks sales comparison</Link>}
+              </div>
               {locations.map(location => {
                 const name = location.trading_name || location.business_name;
                 const approved = location.status === 'approved';
@@ -296,7 +311,13 @@ export default function MerchantBusinessPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs capitalize text-white/50">{location.business_type.replace(/_/g, ' ')} · {location.town}, {location.county}</p>
-                      <p className="mt-2 text-xs text-white/60">{location.orders_last_7_days} orders in the last 7 days{location.phone ? ` · ${location.phone}` : ''}</p>
+                      <p className="mt-2 text-xs text-white/60">
+                        {location.orders_last_7_days} delivered orders in the last 7 days
+                        {branchComparisonEnabled && location.delivered_sales_last_7_days != null
+                          ? ` · KES ${location.delivered_sales_last_7_days.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} delivered sales`
+                          : ''}
+                        {location.phone ? ` · ${location.phone}` : ''}
+                      </p>
                     </div>
                     <button
                       disabled={!approved || workingId === location.id}

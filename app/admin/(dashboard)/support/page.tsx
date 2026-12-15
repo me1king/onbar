@@ -88,7 +88,11 @@ export default function SupportCaseManagement() {
                     status: t.status,
                     created_at: t.created_at,
                     sentiment: analyzeSentiment(t.description),
-                    metadata: { sla: t.sla_hours, assigned_to: t.assigned_to }
+                    metadata: {
+                        sla: t.sla_hours,
+                        assigned_to: t.assigned_to,
+                        paidMerchantPriority: String(t.category || '').startsWith('Merchant ·') && t.priority === 'High'
+                    }
                 })),
                 ...(messagesResult.messages || []).map(m => ({
                     id: `msg-${m.id}`,
@@ -117,9 +121,11 @@ export default function SupportCaseManagement() {
                 }))
             ];
 
-            // Autonomous Prioritization: Move Negative sentiment to top if Open
             const sorted = universal.sort((a,b) => {
                 if (a.status === 'Open' && b.status === 'Open') {
+                    const aPaidMerchant = a.metadata?.paidMerchantPriority === true;
+                    const bPaidMerchant = b.metadata?.paidMerchantPriority === true;
+                    if (aPaidMerchant !== bPaidMerchant) return aPaidMerchant ? -1 : 1;
                     if (a.sentiment === 'Negative' && b.sentiment !== 'Negative') return -1;
                     if (b.sentiment === 'Negative' && a.sentiment !== 'Negative') return 1;
                 }

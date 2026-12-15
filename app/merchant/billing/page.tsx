@@ -94,14 +94,17 @@ interface BillingData {
 
 const emptyData: BillingData = { locations: [], enrollments: [], invoices: [], reviews: [], paymentAttempts: [], planAccessByLocation: {} };
 const currency = new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 });
-const merchantFeatureLabels: Record<string, string> = {
-  staffManagement: 'Staff roles and access controls',
-  supplierProcurement: 'Supplier procurement',
-  customerInsights: 'Customer behavior insights',
-  customerMarketing: 'Customer groups and in-app offers',
-  expenseLedger: 'Expense ledger',
-  operationsToolkit: 'Staff shifts and returnable stock',
-  multiLocation: 'Multi-location management'
+const merchantFeatures: Record<string, { label: string; href: string }> = {
+  staffManagement: { label: 'Staff roles and access controls', href: '/merchant/team' },
+  supplierProcurement: { label: 'Supplier procurement', href: '/merchant/procurement' },
+  customerInsights: { label: 'Customer behavior insights', href: '/merchant/events' },
+  profitAnalytics: { label: 'Cost-aware gross profit reporting', href: '/merchant/insights' },
+  customerMarketing: { label: 'Customer groups and in-app offers', href: '/merchant/events' },
+  expenseLedger: { label: 'Expense ledger', href: '/merchant/expenses' },
+  operationsToolkit: { label: 'Staff shifts and returnable stock', href: '/merchant/operations' },
+  riderTracking: { label: 'Active-delivery rider location', href: '/merchant/network?section=orders' },
+  advancedProductInsights: { label: 'Product-view insights and personalized offers', href: '/merchant/dashboard#customer-insights' },
+  multiLocation: { label: 'Multi-location management', href: '/merchant/business' }
 };
 
 function money(amount: number) {
@@ -508,7 +511,7 @@ export default function MerchantBillingPage() {
           </div>
         </section>
 
-        <section>
+        <section id="plans">
           <div className="mb-4">
             <h2 className="text-2xl font-black">Choose the right size for your bar</h2>
             <p className="mt-1 text-sm text-slate-600">Choose a monthly plan and pay the first month by M-Pesa. Self-service subscriptions do not include a free trial; existing written pilot offers keep their agreed terms.</p>
@@ -598,8 +601,8 @@ export default function MerchantBillingPage() {
 
         {signedIn && data.locations.length > 0 && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-xl font-black">Features currently enabled</h2>
-            <p className="mt-1 text-sm text-slate-600">Premium tools unlock only during an active pilot or a verified paid subscription period.</p>
+            <h2 className="text-xl font-black">Your plan permissions and services</h2>
+            <p className="mt-1 text-sm text-slate-600">These permissions are checked by the service APIs, not just shown in this list. Premium access is active only during an approved trial or a verified, current paid period.</p>
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {data.locations.map(location => {
                 const access = data.planAccessByLocation[location.id];
@@ -612,9 +615,12 @@ export default function MerchantBillingPage() {
                       </span>
                     </div>
                     <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                      {Object.entries(merchantFeatureLabels).map(([feature, label]) => (
-                        <li key={feature} className={access?.features[feature] ? 'font-semibold text-emerald-800' : 'text-slate-500'}>
-                          {access?.features[feature] ? '✓' : '–'} {label}
+                      {Object.entries(merchantFeatures).map(([feature, service]) => (
+                        <li key={feature} className={`flex items-center justify-between gap-2 rounded-lg p-2 ${access?.features[feature] ? 'bg-emerald-50 font-semibold text-emerald-900' : 'text-slate-500'}`}>
+                          <span>{access?.features[feature] ? '✓' : '–'} {service.label}</span>
+                          {access?.features[feature]
+                            ? <Link href={service.href} className="shrink-0 text-xs font-black underline">Open</Link>
+                            : <Link href="#plans" className="shrink-0 text-xs font-bold underline">View plans</Link>}
                         </li>
                       ))}
                     </ul>

@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
 import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
+import { calculateRestockRecommendations } from '@/lib/merchantRestock.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -58,6 +59,106 @@ function unavailable(error: { code?: string; message?: string }) {
 function isUuid(value: unknown): value is string {
   return typeof value === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+async function readPages<T>(
+  load: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+) {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await load(from, from + 999);
+    if (error) throw error;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
+}
+
+async function readInChunks<T, Id extends number | string>(
+  ids: Id[],
+  load: (chunk: Id[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+) {
+  const rows: T[] = [];
+  for (let index = 0; index < ids.length; index += 100) {
+    const chunk = ids.slice(index, index + 100);
+    rows.push(...await readPages(from => load(chunk, from, from + 999)));
+  }
+  return rows;
+}
+
+async function getRestockRecommendations(database: SupabaseClient, applicationId: string) {
+  try {
+    const [stocks, thresholds, batches, deliveredEvents] = await Promise.all([
+      readPages(from => database.from('merchant_product_stock_summary')
+        .select('product_id, available_quantity')
+        .eq('application_id', applicationId)
+        .range(from, from + 999)),
+      readPages(from => database.from('merchant_stock_alert_settings')
+        .select('product_id, threshold')
+        .eq('application_id', applicationId)
+        .range(from, from + 999)),
+      readPages(from => database.from('merchant_product_batches')
+        .select('id, product_id')
+        .eq('application_id', applicationId)
+        .range(from, from + 999)),
+      readPages(from => database.from('merchant_fulfillment_events')
+        .select('order_id')
+        .eq('application_id', applicationId)
+        .eq('event_type', 'delivered')
+        .gte('occurred_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
+        .range(from, from + 999))
+    ]);
+
+    const orderIds = [...new Set(deliveredEvents.map(event => Number(event.order_id)).filter(Number.isSafeInteger))];
+    const items = await readInChunks<{ id: number; order_id: number; product_id: number | null } , number>(
+      orderIds,
+      (chunk, from, to) => database.from('order_items')
+        .select('id, order_id, product_id')
+        .in('order_id', chunk)
+        .range(from, to)
+    );
+    const itemIds = items.map(item => item.id);
+    const traces = await readInChunks<{ order_item_id: number; batch_id: string; quantity: number }, number>(
+      itemIds,
+      (chunk, from, to) => database.from('merchant_order_item_trace')
+        .select('order_item_id, batch_id, quantity')
+        .in('order_item_id', chunk)
+        .range(from, to)
+    );
+    const productIdByBatch = new Map(batches.map(batch => [String(batch.id), Number(batch.product_id)]));
+    const salesByProduct = new Map<number, number>();
+    for (const trace of traces) {
+      const productId = productIdByBatch.get(String(trace.batch_id));
+      const quantity = Math.max(0, Number(trace.quantity) || 0);
+      if (productId && quantity) salesByProduct.set(productId, (salesByProduct.get(productId) || 0) + quantity);
+    }
+
+    const productIds = [...new Set([
+      ...stocks.map(row => Number(row.product_id)),
+      ...thresholds.map(row => Number(row.product_id))
+    ].filter(Number.isSafeInteger))];
+    const products = productIds.length
+      ? await readInChunks<{ id: number; name: string }, number>(productIds, (chunk, from, to) =>
+        database.from('products').select('id, name').in('id', chunk).range(from, to))
+      : [];
+    return {
+      suggestions: calculateRestockRecommendations({
+        products,
+        stock: stocks.map(row => ({ productId: row.product_id, available: row.available_quantity })),
+        thresholds: thresholds.map(row => ({ productId: row.product_id, threshold: row.threshold })),
+        sales: [...salesByProduct].map(([productId, quantity]) => ({ productId, quantity }))
+      }),
+      error: null
+    };
+  } catch (error) {
+    console.error('[MerchantProcurement] Could not calculate restock estimates:', error);
+    return {
+      suggestions: [],
+      error: error instanceof Error && /merchant_stock_alert_settings|merchant_product_stock_summary|schema cache|does not exist/i.test(error.message)
+        ? 'Restock estimates need the merchant stock-count and smart stock-alert migrations.'
+        : 'Restock estimates are temporarily unavailable; supplier requests are still available.'
+    };
+  }
 }
 
 function readItems(value: unknown): RequestedItem[] | null {
@@ -138,7 +239,13 @@ export async function GET(request: Request) {
       .order('quoted_total_ksh', { ascending: true })
     : { data: [], error: null };
   if (quotesError) return unavailable(quotesError);
-  return NextResponse.json({ requests: requests || [], quotes: quotes || [] }, {
+  const restock = await getRestockRecommendations(account.database, applicationId);
+  return NextResponse.json({
+    requests: requests || [],
+    quotes: quotes || [],
+    restockSuggestions: restock.suggestions,
+    restockSuggestionsError: restock.error
+  }, {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
 }

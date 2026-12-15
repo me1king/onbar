@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { findMerchantStaffMembership } from '@/lib/merchantStaff.server';
+import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -130,6 +131,14 @@ export async function POST(request: Request) {
   }
 
   const name = application.trading_name || application.business_name || user.user_metadata?.full_name || 'Merchant';
+  let priority = 'Medium';
+  try {
+    const planAccess = await getMerchantPlanAccess(clients.database, application.id);
+    if (planAccess.accessSource === 'paid') priority = 'High';
+  } catch (planError) {
+    console.error('[MerchantSupport] Could not verify paid-plan support priority:', planError);
+    return NextResponse.json({ error: 'Your subscription status could not be verified. The support request was not submitted.' }, { status: 503 });
+  }
   const { data: ticket, error } = await clients.database.from('support_tickets')
     .insert({
       user_id: user.id,
@@ -138,7 +147,7 @@ export async function POST(request: Request) {
       subject: `[Merchant: ${application.trading_name || application.business_name}] ${subject}`,
       description,
       category: `Merchant · ${category}`,
-      priority: 'Medium',
+      priority,
       status: 'Open'
     })
     .select('id, subject, description, category, priority, status, admin_response, created_at, updated_at')

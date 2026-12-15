@@ -30,6 +30,14 @@ type Quote = {
   invoice_total_ksh: number | null;
 };
 type Invite = { quoteId: string; supplierName: string; supplierEmail: string; url: string };
+type RestockSuggestion = {
+  productId: number;
+  name: string;
+  available: number;
+  threshold: number;
+  soldUnits30d: number;
+  suggestedUnits: number;
+};
 
 const money = (amount: number) => new Intl.NumberFormat('en-KE', {
   style: 'currency',
@@ -43,6 +51,8 @@ export default function MerchantProcurementPage() {
   const [applicationId, setApplicationId] = useState('');
   const [requests, setRequests] = useState<ProcurementRequest[]>([]);
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [restockSuggestions, setRestockSuggestions] = useState<RestockSuggestion[]>([]);
+  const [restockError, setRestockError] = useState('');
   const [title, setTitle] = useState('');
   const [items, setItems] = useState<Item[]>([{ name: '', quantity: '1', unit: 'case' }]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([{ name: '', email: '' }]);
@@ -67,16 +77,26 @@ export default function MerchantProcurementPage() {
     if (!currentId) {
       setRequests([]);
       setQuotes([]);
+      setRestockSuggestions([]);
+      setRestockError('');
       return;
     }
     const response = await fetch(`/api/merchant/procurement?applicationId=${encodeURIComponent(currentId)}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store'
     });
-    const result = await response.json() as { requests?: ProcurementRequest[]; quotes?: Quote[]; error?: string };
+    const result = await response.json() as {
+      requests?: ProcurementRequest[];
+      quotes?: Quote[];
+      restockSuggestions?: RestockSuggestion[];
+      restockSuggestionsError?: string | null;
+      error?: string;
+    };
     if (!response.ok) throw new Error(result.error || 'Could not load supplier orders.');
     setRequests(result.requests || []);
     setQuotes(result.quotes || []);
+    setRestockSuggestions(result.restockSuggestions || []);
+    setRestockError(result.restockSuggestionsError || '');
   }, [applicationId]);
 
   useEffect(() => {
@@ -199,6 +219,31 @@ export default function MerchantProcurementPage() {
                     {locations.map(location => <option key={location.id} value={location.id}>{location.trading_name || location.business_name}</option>)}
                   </select>
                 </label>
+
+                <section className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                  <div>
+                    <h2 className="text-lg font-black">Suggested restock</h2>
+                    <p className="text-sm text-emerald-950">Estimates use saved low-stock thresholds and traced delivered sales from the last 30 days. Suggestions target about 14 days of demand or twice the threshold. Nothing is purchased automatically.</p>
+                  </div>
+                  {restockError && <p role="status" className="text-sm text-amber-800">{restockError}</p>}
+                  {!restockError && !restockSuggestions.length && <p className="text-sm text-slate-600">No products currently meet a saved low-stock threshold.</p>}
+                  {restockSuggestions.map(suggestion => (
+                    <article key={suggestion.productId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3">
+                      <div>
+                        <p className="font-bold">{suggestion.name}</p>
+                        <p className="text-xs text-slate-600">{suggestion.available} in stock · threshold {suggestion.threshold} · {suggestion.soldUnits30d} traced sales in 30 days</p>
+                      </div>
+                      <button type="button" onClick={() => setItems(current => {
+                        const nextItem = { name: suggestion.name, quantity: String(suggestion.suggestedUnits), unit: 'units' };
+                        return current.length === 1 && !current[0].name.trim()
+                          ? [nextItem]
+                          : [...current, nextItem];
+                      })} className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-bold text-emerald-800">
+                        Add {suggestion.suggestedUnits} to request
+                      </button>
+                    </article>
+                  ))}
+                </section>
 
                 <form onSubmit={submitRequest} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
                   <div><h2 className="text-xl font-black">Request supplier quotes</h2><p className="mt-1 text-sm text-slate-600">Links are private bearer invitations. Send them directly to the named suppliers.</p></div>

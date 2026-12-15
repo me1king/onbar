@@ -14,10 +14,18 @@ type StaffMember = {
   status: 'active' | 'revoked';
   pinConfigured: boolean;
 };
+type StaffAuditEvent = {
+  id: number;
+  event_type: string;
+  actor: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+};
 type StaffWorkspace = {
   application?: { id: string; businessName: string; status: string };
   role?: 'owner' | 'manager' | 'cashier';
   members?: StaffMember[];
+  auditEvents?: StaffAuditEvent[];
   pinConfigured?: boolean;
   error?: string;
 };
@@ -28,6 +36,7 @@ export default function MerchantTeamPage() {
   const [applicationId, setApplicationId] = useState('');
   const [role, setRole] = useState<'owner' | 'manager' | 'cashier' | null>(null);
   const [members, setMembers] = useState<StaffMember[]>([]);
+  const [auditEvents, setAuditEvents] = useState<StaffAuditEvent[]>([]);
   const [pinConfigured, setPinConfigured] = useState(false);
   const [email, setEmail] = useState('');
   const [newRole, setNewRole] = useState<'manager' | 'cashier'>('cashier');
@@ -58,6 +67,7 @@ export default function MerchantTeamPage() {
     const result = await request(`/api/merchant/staff?applicationId=${encodeURIComponent(id)}`);
     setRole(result.role || null);
     setMembers(result.members || []);
+    setAuditEvents(result.auditEvents || []);
     setPinConfigured(result.pinConfigured === true);
   }, [request]);
 
@@ -73,6 +83,7 @@ export default function MerchantTeamPage() {
     else {
       setRole(null);
       setMembers([]);
+      setAuditEvents([]);
       setPinConfigured(false);
     }
   }, [applicationId, loadWorkspace, request]);
@@ -205,6 +216,21 @@ export default function MerchantTeamPage() {
                   {!members.length && <p className="p-4 text-sm text-slate-500">No staff members are assigned to this location yet.</p>}
                   </div>
                 </div>
+                <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+                  <div>
+                    <h3 className="font-black">Staff access history</h3>
+                    <p className="text-xs text-slate-500">Owner-only record of staff access, role, and PIN changes for this location.</p>
+                  </div>
+                  {auditEvents.length ? auditEvents.map(event => (
+                    <article key={event.id} className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
+                      <div>
+                        <p className="font-bold">{event.event_type.replace(/^staff_/, '').replaceAll('_', ' ')}</p>
+                        <p className="text-xs text-slate-500">{event.actor}{typeof event.details?.email === 'string' ? ` · ${event.details.email}` : ''}</p>
+                      </div>
+                      <time className="text-xs text-slate-500">{new Date(event.created_at).toLocaleString()}</time>
+                    </article>
+                  )) : <p className="text-sm text-slate-500">No staff changes recorded yet.</p>}
+                </section>
               </section>
             ) : role === 'manager' || role === 'cashier' ? (
               <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">

@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, BarChart3, Boxes, CircleDollarSign, ClipboardCheck, FileWarning, PackageCheck, ReceiptText, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BarChart3, Boxes, CircleDollarSign, ClipboardCheck, Download, FileWarning, PackageCheck, ReceiptText, Truck } from 'lucide-react';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
@@ -14,12 +14,27 @@ type DaySales = {
   deliveredOrders: number;
   verifiedOnlineOrders: number;
   unverifiedCollectionOrders: number;
+  grossProfit?: {
+    revenueKsh: number;
+    knownCostKsh: number;
+    grossProfitKsh: number | null;
+    costedUnits: number;
+    missingCostUnits: number;
+    costCoveragePercent: number | null;
+  };
 };
 type Snapshot = {
   date: string;
+  profitAnalytics: boolean;
   selectedDay: DaySales;
   salesByDay: DaySales[];
-  popularProducts: Array<{ productId: number; name: string; deliveredItemValueKsh: number; quantity: number }>;
+  popularProducts: Array<{
+    productId: number;
+    name: string;
+    deliveredItemValueKsh: number;
+    quantity: number;
+    grossProfit?: DaySales['grossProfit'];
+  }>;
   stockCheckCount: number;
   lastStockCheckAt: string | null;
   stockAdjustmentCount: number;
@@ -186,6 +201,34 @@ export default function MerchantInsightsPage() {
       - Number(form.mpesaCollectedKsh || 0)
     : 0;
 
+  function exportSalesCsv() {
+    if (!snapshot) return;
+    const escape = (value: string | number | null) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+    const rows = [
+      ['Date', 'Delivered sales KES', 'Delivered orders', ...(snapshot.profitAnalytics ? ['Gross profit KES', 'Cost coverage %', 'Units missing cost'] : [])]
+        .map(escape).join(','),
+      ...snapshot.salesByDay.map(day => [
+        day.date,
+        day.deliveredItemValueKsh.toFixed(2),
+        day.deliveredOrders,
+        ...(snapshot.profitAnalytics ? [
+          day.grossProfit?.grossProfitKsh === null || day.grossProfit?.grossProfitKsh === undefined
+            ? 'Incomplete cost data'
+            : day.grossProfit.grossProfitKsh.toFixed(2),
+          day.grossProfit?.costCoveragePercent ?? '',
+          day.grossProfit?.missingCostUnits ?? ''
+        ] : [])
+      ].map(escape).join(','))
+    ];
+    const blob = new Blob([`\uFEFF${rows.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `merchant-sales-${applicationId}-${date}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function submitCloseout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token || !applicationId || !snapshot) return;
@@ -306,6 +349,25 @@ export default function MerchantInsightsPage() {
                     <p className="mt-1 text-sm font-bold">{card.title}</p>
                     <p className="mt-1 text-xs text-slate-500">{card.detail}</p>
                   </article>)}
+                  {snapshot.profitAnalytics && (
+                    <article className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+                      <CircleDollarSign size={20} className="text-emerald-700" />
+                      <p className="mt-3 text-2xl font-black">
+                        {snapshot.selectedDay.grossProfit?.grossProfitKsh === null
+                          || snapshot.selectedDay.grossProfit?.grossProfitKsh === undefined
+                          ? 'Incomplete costs'
+                          : money(snapshot.selectedDay.grossProfit.grossProfitKsh)}
+                      </p>
+                      <p className="mt-1 text-sm font-bold">Gross profit · recorded product costs</p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {snapshot.selectedDay.grossProfit?.missingCostUnits
+                          ? `${snapshot.selectedDay.grossProfit.missingCostUnits} sold unit(s) lack recorded cost; total profit is withheld.`
+                          : snapshot.selectedDay.grossProfit?.costCoveragePercent === null
+                            ? 'No costed delivered sales for this date.'
+                            : `${snapshot.selectedDay.grossProfit?.costCoveragePercent ?? 0}% of delivered units have recorded cost.`}
+                      </p>
+                    </article>
+                  )}
                 </section>
 
                 <div className="grid gap-5 lg:grid-cols-[1.15fr_.85fr]">
@@ -337,7 +399,10 @@ export default function MerchantInsightsPage() {
                   </form>
 
                   <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
-                    <div className="flex items-center gap-3"><BarChart3 className="text-emerald-700" size={22} /><div><h2 className="text-lg font-black">Weekly scorecard</h2><p className="text-xs text-slate-500">Seven days ending {displayDate(date)}</p></div></div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3"><BarChart3 className="text-emerald-700" size={22} /><div><h2 className="text-lg font-black">Weekly scorecard</h2><p className="text-xs text-slate-500">Seven days ending {displayDate(date)}</p></div></div>
+                      <button type="button" onClick={exportSalesCsv} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700"><Download size={15} /> Export sales CSV</button>
+                    </div>
                     <div className="space-y-3">
                       {snapshot.salesByDay.map(day => <div key={day.date} className="grid grid-cols-[76px_1fr_auto] items-center gap-2 text-xs">
                         <span className="text-slate-600">{displayDate(day.date)}</span>
@@ -363,7 +428,7 @@ export default function MerchantInsightsPage() {
                     <PackageCheck className="text-emerald-700" size={21} />
                     <h3 className="mt-3 font-black">Top products</h3>
                     {snapshot.popularProducts.length
-                      ? <ol className="mt-2 space-y-2">{snapshot.popularProducts.slice(0, 3).map((product, index) => <li key={product.productId} className="flex justify-between gap-2 text-sm"><span>{index + 1}. {product.name}</span><strong>{money(product.deliveredItemValueKsh)}</strong></li>)}</ol>
+                      ? <ol className="mt-2 space-y-3">{snapshot.popularProducts.slice(0, 3).map((product, index) => <li key={product.productId} className="flex items-start justify-between gap-2 text-sm"><span>{index + 1}. {product.name}{snapshot.profitAnalytics && <span className="block text-xs text-slate-500">{product.grossProfit?.grossProfitKsh === null || product.grossProfit?.grossProfitKsh === undefined ? 'Cost incomplete' : `Gross profit ${money(product.grossProfit.grossProfitKsh)}`}</span>}</span><strong>{money(product.deliveredItemValueKsh)}</strong></li>)}</ol>
                       : <p className="mt-2 text-xs text-slate-500">No traced delivered items in the selected week.</p>}
                     <p className="mt-2 text-xs text-slate-500">Ranked by recorded delivered item value.</p>
                   </article>
@@ -376,7 +441,7 @@ export default function MerchantInsightsPage() {
                   </article>
                 </section>
 
-                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950"><strong>Data limitations:</strong> Delivered item values come from the merchant stock trace and order-item prices. Orders without online payment verification are shown separately; they are not assumed to be cash-on-delivery or paid. Cash, M-Pesa, refunds, and fees are entered by the owner; they are not independently checked against Safaricom, PayHero, a bank, or OnBar payouts.</p>
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950"><strong>Data limitations:</strong> Delivered item values come from the merchant stock trace and order-item prices. Gross profit uses only recorded order-item unit costs and is hidden when any sold units lack cost data; it excludes operating expenses, tax, platform fees, and payout reconciliation. Orders without online payment verification are shown separately; they are not assumed to be cash-on-delivery or paid. Cash, M-Pesa, refunds, and fees are entered by the owner; they are not independently checked against Safaricom, PayHero, a bank, or OnBar payouts.</p>
               </>
             )}
       </div>
