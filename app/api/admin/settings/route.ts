@@ -6,6 +6,7 @@ import { validateBuildMyNightConfig } from '@/lib/buildMyNightConfig';
 import { getDarajaCredentials } from '@/lib/darajaPayments.server';
 import { assertPayHeroOrderPaymentConfiguration } from '@/lib/payheroOrders.server';
 import { isValidChristmasMode } from '@/lib/christmasMode';
+import { merchantBillingPlans } from '@/lib/merchantBilling';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,8 @@ const allowedSettings = new Set([
   'features',
   'ai_config',
   'payment_config',
-  'ticketing_payment_config'
+  'ticketing_payment_config',
+  'merchant_billing_config'
 ]);
 
 type SettingUpdate = {
@@ -95,6 +97,25 @@ function isSettingUpdate(value: unknown): value is SettingUpdate {
   if (update.key === 'ticketing_payment_config') {
     return (update.value.provider === 'paystack' || update.value.provider === 'payhero')
       && update.is_published === false;
+  }
+
+  if (update.key === 'merchant_billing_config') {
+    const config = update.value;
+    const planBenefits = config.planBenefits;
+    if (typeof config.supportMessage !== 'string'
+      || config.supportMessage.trim().length < 5
+      || config.supportMessage.length > 500
+      || !planBenefits || typeof planBenefits !== 'object' || Array.isArray(planBenefits)) return false;
+    const benefitRecord = planBenefits as Record<string, unknown>;
+    return merchantBillingPlans.every(plan => {
+      const benefits = benefitRecord[plan.id];
+      return Array.isArray(benefits)
+        && benefits.length >= 1
+        && benefits.length <= 30
+        && benefits.every(benefit => typeof benefit === 'string'
+          && benefit.trim().length >= 3
+          && benefit.length <= 200);
+    });
   }
 
   return true;

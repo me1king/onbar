@@ -198,6 +198,8 @@ export default function MerchantBusinessPage() {
             {token && <Link href="/merchant/insights" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Daily closeout</Link>}
             {token && <Link href="/merchant/expenses" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Expense ledger</Link>}
             {token && <Link href="/merchant/operations" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Shifts & crates</Link>}
+            {token && <Link href="/merchant/business/controls" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Stock & shared controls</Link>}
+            {token && branchComparisonEnabled && <Link href="/merchant/business/finance" className="rounded-xl border border-emerald-300/40 px-4 py-3 text-sm font-bold text-emerald-100 hover:bg-emerald-500/10">Consolidated finance</Link>}
             {token && <Link href="/merchant/procurement" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Supplier orders</Link>}
             {token && <Link href="/merchant/events" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Events & groups</Link>}
             {token && <Link href="/merchant/loyalty" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Loyalty & rewards</Link>}

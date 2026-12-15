@@ -6,6 +6,7 @@ import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 import { assertPayHeroOrderPaymentConfiguration, initializePayHeroOrderPayment } from '@/lib/payheroOrders.server';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 import { getPublicBaseUrl } from '@/lib/utils';
+import { normalizeMerchantBillingCopy } from '@/lib/merchantBilling';
 
 export const dynamic = 'force-dynamic';
 const APPLICATION_FIELDS = 'id,business_name,trading_name,business_type,status';
@@ -97,12 +98,26 @@ export async function GET(request: Request) {
   const database: SupabaseClient = createClient(configuration.url, configuration.serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
+  const { data: billingCopySetting, error: billingCopyError } = await database.from('settings')
+    .select('value')
+    .eq('key', 'merchant_billing_config')
+    .maybeSingle();
+  if (billingCopyError) return serviceUnavailable('Merchant plan descriptions could not be loaded.', billingCopyError);
+  const merchantPlanCopy = normalizeMerchantBillingCopy(billingCopySetting?.value);
   const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
   if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
   const ownedApplications = ownedResult.applications || [];
   const applicationIds = ownedApplications.map(application => application.id);
   if (applicationIds.length === 0) {
-    return NextResponse.json({ locations: [], enrollments: [], invoices: [], reviews: [], paymentAttempts: [], planAccessByLocation: {} }, {
+    return NextResponse.json({
+      locations: [],
+      enrollments: [],
+      invoices: [],
+      reviews: [],
+      paymentAttempts: [],
+      planAccessByLocation: {},
+      merchantPlanCopy
+    }, {
       headers: { 'Cache-Control': 'private, no-store, max-age=0' }
     });
   }
@@ -180,7 +195,8 @@ export async function GET(request: Request) {
     invoices,
     reviews,
     paymentAttempts,
-    planAccessByLocation
+    planAccessByLocation,
+    merchantPlanCopy
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
 

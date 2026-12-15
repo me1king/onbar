@@ -35,6 +35,7 @@ const checkout = {
   deliveryInstructions: null,
   notificationPreferences: null,
   couponCode: null,
+  merchantOfferCode: null,
   usePoints: false,
   referralCode: null,
   attributionId: null,
@@ -71,6 +72,13 @@ test('checkout fingerprints change when split payment is selected', () => {
   assert.notEqual(
     createCheckoutRequestFingerprint(checkout, 'test-secret'),
     createCheckoutRequestFingerprint({ ...checkout, splitPayment: true }, 'test-secret')
+  );
+});
+
+test('checkout fingerprints include merchant campaign attribution codes', () => {
+  assert.notEqual(
+    createCheckoutRequestFingerprint(checkout, 'test-secret'),
+    createCheckoutRequestFingerprint({ ...checkout, merchantOfferCode: 'GROWTH10' }, 'test-secret')
   );
 });
 

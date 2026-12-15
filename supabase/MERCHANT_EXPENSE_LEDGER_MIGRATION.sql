@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS public.merchant_expense_entries (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.merchant_expense_entries
+    DROP CONSTRAINT IF EXISTS merchant_expense_entries_category_check;
+ALTER TABLE public.merchant_expense_entries
+    ADD CONSTRAINT merchant_expense_entries_category_check CHECK (category IN (
+        'stock', 'rent', 'payroll', 'utilities', 'delivery', 'maintenance',
+        'marketing', 'gateway_fee', 'tax', 'refund', 'other'
+    ));
+
 CREATE INDEX IF NOT EXISTS merchant_expense_entries_location_date_idx
     ON public.merchant_expense_entries (application_id, incurred_on DESC);
 

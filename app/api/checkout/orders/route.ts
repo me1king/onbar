@@ -51,6 +51,7 @@ type CheckoutBody = {
     email: boolean;
   } | null;
   couponCode: string | null;
+  merchantOfferCode: string | null;
   usePoints: boolean;
   referralCode: string | null;
   attributionId: string | null;
@@ -167,6 +168,7 @@ function readBody(value: unknown): CheckoutBody | null {
     deliveryInstructions,
     notificationPreferences,
     couponCode,
+    merchantOfferCode,
     usePoints,
     referralCode,
     attributionId,
@@ -216,6 +218,7 @@ function readBody(value: unknown): CheckoutBody | null {
     || typeof isGift !== 'boolean'
     || (alcoholAgeConfirmed !== undefined && typeof alcoholAgeConfirmed !== 'boolean')
     || (couponCode !== null && typeof couponCode !== 'string')
+    || (merchantOfferCode !== undefined && merchantOfferCode !== null && typeof merchantOfferCode !== 'string')
     || (referralCode !== null && typeof referralCode !== 'string')
     || (attributionId !== null && typeof attributionId !== 'string')
     || (notificationPreferences !== undefined && !isRecord(notificationPreferences))
@@ -244,12 +247,13 @@ function readBody(value: unknown): CheckoutBody | null {
   const landmark = optionalText(deliveryLandmark, 240);
   const instructions = optionalText(deliveryInstructions, 500);
   const normalizedCoupon = optionalText(couponCode, 80);
+  const normalizedMerchantOfferCode = optionalText(merchantOfferCode, 40);
   const normalizedReferral = optionalText(referralCode, 80);
   const normalizedAttribution = optionalText(attributionId, 160);
   const normalizedGiftMessage = optionalText(giftMessage, 500);
   const normalizedGiftRecipient = optionalText(giftRecipient, 160);
   const normalizedGiftOccasion = optionalText(giftOccasion, 120);
-  if ([building, landmark, instructions, normalizedCoupon, normalizedReferral, normalizedAttribution,
+  if ([building, landmark, instructions, normalizedCoupon, normalizedMerchantOfferCode, normalizedReferral, normalizedAttribution,
     normalizedGiftMessage, normalizedGiftRecipient, normalizedGiftOccasion].includes(undefined)) return null;
 
   return {
@@ -269,6 +273,7 @@ function readBody(value: unknown): CheckoutBody | null {
       ? notificationPreferences as NonNullable<CheckoutBody['notificationPreferences']>
       : null,
     couponCode: normalizedCoupon as string | null,
+    merchantOfferCode: normalizedMerchantOfferCode as string | null,
     usePoints,
     referralCode: normalizedReferral as string | null,
     attributionId: normalizedAttribution as string | null,
@@ -735,6 +740,46 @@ export async function POST(request: Request) {
       }
     }
 
+    let merchantOffer: { id: string; applicationId: string } | null = null;
+    if (body.merchantOfferCode) {
+      const offerCode = body.merchantOfferCode.trim().toUpperCase();
+      const { data: matchingOffers, error: offerError } = await database.from('merchant_promoted_offers')
+        .select('id,application_id')
+        .ilike('offer_code', offerCode)
+        .eq('status', 'published')
+        .gt('expires_at', new Date().toISOString())
+        .limit(2);
+      if (offerError) {
+        console.error('[CheckoutOrder] Could not verify merchant campaign code:', offerError);
+        return NextResponse.json({
+          error: /merchant_promoted_offers|schema cache|does not exist/i.test(offerError.message)
+            ? 'Merchant campaign-code attribution is not installed yet. Apply supabase/MERCHANT_OFFER_CODE_ATTRIBUTION_MIGRATION.sql after the merchant offer migrations.'
+            : 'The merchant campaign code could not be verified. Please try again.'
+        }, { status: 503 });
+      }
+      if (!matchingOffers?.length || matchingOffers.length !== 1) {
+        return NextResponse.json({ error: 'This merchant campaign code is invalid, expired, or ambiguous.' }, { status: 400 });
+      }
+      const offer = matchingOffers[0];
+      const { data: campaignLocation, error: locationError } = await database.from('merchant_applications')
+        .select('id,status,offered_goods_pricing')
+        .eq('id', offer.application_id)
+        .maybeSingle();
+      if (locationError) {
+        console.error('[CheckoutOrder] Could not verify merchant campaign location:', locationError);
+        return NextResponse.json({ error: 'The merchant campaign could not be verified. Please try again.' }, { status: 503 });
+      }
+      const campaignProductIds = Array.isArray(campaignLocation?.offered_goods_pricing)
+        ? campaignLocation.offered_goods_pricing.map((item: { product_id?: unknown }) => Number(item.product_id))
+        : [];
+      const cartProductIds = new Set(normalizedLines.map(item => Number(item.product.id)));
+      if (campaignLocation?.status !== 'approved'
+        || !campaignProductIds.some((productId: number) => cartProductIds.has(productId))) {
+        return NextResponse.json({ error: 'Add an item from the merchant running this campaign before using its code.' }, { status: 400 });
+      }
+      merchantOffer = { id: offer.id, applicationId: offer.application_id };
+    }
+
     if (spinCampaignWin && body.usePoints) {
       return NextResponse.json({ error: 'Spin campaign codes cannot be combined with loyalty points. Turn off point redemption and try again.' }, { status: 400 });
     }
@@ -1025,6 +1070,25 @@ export async function POST(request: Request) {
             ? 'The campaign code was just used, expired, or no longer meets its minimum order. Refresh checkout and try again.'
             : 'The campaign code could not be reserved. Please contact support before trying again.'
         }, { status: /invalid|expired|already used|minimum order/i.test(redeemError.message) ? 409 : 503 });
+      }
+    }
+
+    if (merchantOffer) {
+      const { error: attributionError } = await database.from('merchant_offer_code_redemptions').insert({
+        offer_id: merchantOffer.id,
+        application_id: merchantOffer.applicationId,
+        order_id: Number(order.id),
+        user_id: userId
+      });
+      if (attributionError) {
+        const { error: cleanupError } = await database.from('orders').delete().eq('id', order.id);
+        if (cleanupError) console.error('[CheckoutOrder] Could not remove order after campaign attribution failed:', cleanupError);
+        console.error('[CheckoutOrder] Could not record merchant campaign-code attribution:', attributionError);
+        return NextResponse.json({
+          error: /merchant_offer_code_redemptions|schema cache|does not exist/i.test(attributionError.message)
+            ? 'Merchant campaign-code attribution is not installed yet. Apply supabase/MERCHANT_OFFER_CODE_ATTRIBUTION_MIGRATION.sql.'
+            : 'The campaign code could not be recorded. The order was not submitted.'
+        }, { status: 503 });
       }
     }
 

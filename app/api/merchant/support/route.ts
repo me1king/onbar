@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { findMerchantStaffMembership } from '@/lib/merchantStaff.server';
 import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
+import { normalizeMerchantBillingCopy } from '@/lib/merchantBilling';
 
 export const dynamic = 'force-dynamic';
 
@@ -79,14 +80,20 @@ export async function GET(request: Request) {
   if ('error' in access) return NextResponse.json({ error: access.error }, { status: access.status });
   const { clients, user, application } = access;
 
-  const [{ data: tickets, error: ticketsError }, { error: catalogError }, { error: orderError }] = await Promise.all([
+  const [
+    { data: tickets, error: ticketsError },
+    { error: catalogError },
+    { error: orderError },
+    { data: billingCopySetting, error: billingCopyError }
+  ] = await Promise.all([
     clients.database.from('support_tickets')
       .select('id, subject, description, category, priority, status, admin_response, created_at, updated_at')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(50),
     clients.database.from('products').select('id').limit(1),
-    clients.database.from('orders').select('id').limit(1)
+    clients.database.from('orders').select('id').limit(1),
+    clients.database.from('settings').select('value').eq('key', 'merchant_billing_config').maybeSingle()
   ]);
   if (ticketsError) {
     console.error('[MerchantSupport] Could not load merchant support tickets:', ticketsError);
@@ -95,6 +102,10 @@ export async function GET(request: Request) {
         ? 'Support tickets are not installed. Apply supabase/FINAL_ESTABLISHMENT_SQL.sql or supabase/OPERATIONAL_FEATURES_MIGRATION.sql.'
         : 'Your support requests could not be loaded.'
     }, { status: 503 });
+  }
+  if (billingCopyError) {
+    console.error('[MerchantSupport] Could not load merchant support copy:', billingCopyError);
+    return NextResponse.json({ error: 'Merchant support details could not be loaded.' }, { status: 503 });
   }
 
   const checks = [
@@ -106,6 +117,7 @@ export async function GET(request: Request) {
     serviceStatus: checks.every(check => check.status === 'operational') ? 'operational' : 'degraded',
     checks,
     tickets: tickets || [],
+    supportMessage: normalizeMerchantBillingCopy(billingCopySetting?.value).supportMessage,
     checkedAt: new Date().toISOString(),
     limitation: 'These checks cover basic catalog and order database access only. They do not verify payment, messaging, or delivery-provider uptime.'
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });

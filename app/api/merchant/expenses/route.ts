@@ -5,7 +5,7 @@ import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 
 export const dynamic = 'force-dynamic';
 
-const categories = ['stock', 'rent', 'payroll', 'utilities', 'delivery', 'maintenance', 'marketing', 'other'] as const;
+const categories = ['stock', 'rent', 'payroll', 'utilities', 'delivery', 'maintenance', 'marketing', 'gateway_fee', 'tax', 'refund', 'other'] as const;
 
 function configuration() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();

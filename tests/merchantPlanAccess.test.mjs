@@ -74,7 +74,9 @@ test('plan feature entitlements are additive and unknown plans receive no featur
     'customerMarketing',
     'expenseLedger',
     'operationsToolkit',
-    'riderTracking'
+    'riderTracking',
+    'cashFlowForecast',
+    'staffTaskLists'
   ];
   for (const feature of growthFeatures) {
     assert.equal(hasMerchantPlanFeature('starter', feature), false, `Starter must not include ${feature}`);
@@ -91,8 +93,28 @@ test('plan feature entitlements are additive and unknown plans receive no featur
   }
 });
 
+test('merchant billing copy accepts validated admin copy and falls back per missing plan', () => {
+  const { normalizeMerchantBillingCopy, DEFAULT_MERCHANT_BILLING_COPY } = loadModule('merchantBilling.ts');
+  const normalized = normalizeMerchantBillingCopy({
+    supportMessage: 'Priority triage is available during support hours.',
+    planBenefits: {
+      growth: ['Supplier invoice capture and confirmed cost updates.'],
+      starter: [],
+      multi_location: ['Branch stock transfers with an audit trail.']
+    }
+  });
+  assert.equal(normalized.supportMessage, 'Priority triage is available during support hours.');
+  assert.deepEqual(normalized.planBenefits.growth, ['Supplier invoice capture and confirmed cost updates.']);
+  assert.deepEqual(normalized.planBenefits.starter, DEFAULT_MERCHANT_BILLING_COPY.planBenefits.starter);
+  assert.deepEqual(normalized.planBenefits.multi_location, ['Branch stock transfers with an audit trail.']);
+  assert.equal(
+    normalizeMerchantBillingCopy({ supportMessage: '', planBenefits: {} }).supportMessage,
+    DEFAULT_MERCHANT_BILLING_COPY.supportMessage
+  );
+});
+
 test('gross profit is withheld when any sold units lack recorded cost', () => {
-  const { calculateMerchantGrossProfit } = require('../lib/merchantProfit.mjs');
+  const { calculateMerchantGrossProfit, calculateMerchantOperatingProfit } = require('../lib/merchantProfit.mjs');
   assert.deepEqual(calculateMerchantGrossProfit([
     { quantity: 2, revenue: 500, unitCost: 150 },
     { quantity: 1, revenue: 250, unitCost: null }
@@ -107,6 +129,12 @@ test('gross profit is withheld when any sold units lack recorded cost', () => {
   assert.equal(calculateMerchantGrossProfit([
     { quantity: 2, revenue: 500, unitCost: 150 }
   ]).grossProfitKsh, 200);
+  assert.equal(calculateMerchantOperatingProfit([
+    { quantity: 2, revenue: 500, unitCost: 150 }
+  ], 80).operatingProfitEstimateKsh, 120);
+  assert.equal(calculateMerchantOperatingProfit([
+    { quantity: 1, revenue: 200, unitCost: null }
+  ], 80).operatingProfitEstimateKsh, null);
 });
 
 test('restock suggestions use recorded delivered sales and respect saved low-stock thresholds', () => {
@@ -124,6 +152,39 @@ test('restock suggestions use recorded delivered sales and respect saved low-sto
     soldUnits30d: 30,
     suggestedUnits: 12
   }]);
+});
+
+test('cash-flow projections use the requested rolling window and exclude invalid or out-of-range records', () => {
+  const { calculateMerchantCashflowProjection } = require('../lib/merchantCashflow.mjs');
+  const forecast = calculateMerchantCashflowProjection({
+    today: '2026-12-15',
+    windowDays: 3,
+    sales: [
+      { date: '2026-12-13', deliveredSalesKsh: 1000 },
+      { date: '2026-12-14', deliveredSalesKsh: 500 },
+      { date: '2026-12-12', deliveredSalesKsh: 9000 },
+      { date: '2026-12-15', deliveredSalesKsh: -10 }
+    ],
+    expenses: [
+      { date: '2026-12-13', recordedExpensesKsh: 200 },
+      { date: '2026-12-15', recordedExpensesKsh: 100 }
+    ]
+  });
+  assert.equal(forecast.startDate, '2026-12-13');
+  assert.equal(forecast.deliveredSalesKsh, 1500);
+  assert.equal(forecast.recordedExpensesKsh, 300);
+  assert.equal(forecast.historicalNetKsh, 1200);
+  assert.equal(forecast.projectedSales30dKsh, 15000);
+  assert.equal(forecast.projectedExpenses30dKsh, 3000);
+  assert.equal(forecast.projectedNet30dKsh, 12000);
+  assert.equal(forecast.salesDays, 2);
+  assert.equal(forecast.dailySales.length, 3);
+});
+
+test('cash-flow projection rejects invalid windows and dates instead of fabricating a forecast', () => {
+  const { calculateMerchantCashflowProjection } = require('../lib/merchantCashflow.mjs');
+  assert.throws(() => calculateMerchantCashflowProjection({ today: 'not-a-date' }), /valid forecast end date/);
+  assert.throws(() => calculateMerchantCashflowProjection({ today: '2026-12-15', windowDays: 0 }), /between 1 and 90/);
 });
 
 test('merchant rider location is exposed only for verified online riders with a fresh valid point', () => {

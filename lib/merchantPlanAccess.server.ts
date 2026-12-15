@@ -36,6 +36,8 @@ export async function getMerchantPlanAccess(database: SupabaseClient, applicatio
     expenseLedger: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'expenseLedger'),
     operationsToolkit: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'operationsToolkit'),
     riderTracking: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'riderTracking'),
+    cashFlowForecast: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'cashFlowForecast'),
+    staffTaskLists: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'staffTaskLists'),
     advancedProductInsights: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'advancedProductInsights'),
     multiLocation: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'multiLocation')
   };

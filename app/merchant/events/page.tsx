@@ -45,6 +45,9 @@ type MerchantOffer = {
     postOutreachCustomers: number | null;
     postOutreachOrders: number | null;
     suppressedForPrivacy: boolean;
+    codeAttributedOrders: number | null;
+    codeAttributionSuppressed: boolean;
+    codeAttributionAvailable: boolean;
   } | null;
 };
 type PlanAccess = {
@@ -632,6 +635,17 @@ export default function MerchantEventsPage() {
                               {offer.postOutreach.suppressedForPrivacy
                                 ? <p className="mt-2 text-xs font-bold text-slate-600">Results suppressed for privacy (fewer than five consent-eligible recipients).</p>
                                 : <p className="mt-2 text-sm text-slate-700">{offer.postOutreach.postOutreachOrders ?? 0} completed order(s) across {offer.postOutreach.postOutreachCustomers ?? 0} customer(s) after outreach.</p>}
+                              {offer.offer_code && (
+                                <p className="mt-2 text-xs leading-5 text-slate-700">
+                                  Code-attributed delivered orders:{' '}
+                                  {!offer.postOutreach.codeAttributionAvailable
+                                    ? 'install the offer-code attribution migration'
+                                    : offer.postOutreach.codeAttributionSuppressed
+                                      ? 'hidden until at least five orders are recorded'
+                                      : offer.postOutreach.codeAttributedOrders ?? 0}
+                                  . A code redemption is an attribution signal, not proof the campaign caused the order.
+                                </p>
+                              )}
                             </div>
                           )}
                           {offer.status === 'draft' && (

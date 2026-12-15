@@ -27,6 +27,17 @@ type ContainerMovement = {
   reference: string | null;
   occurred_on: string;
 };
+type StaffTask = {
+  id: string;
+  application_id: string;
+  title: string;
+  task_group: 'opening' | 'closing' | 'shift_handover' | 'other';
+  assigned_to: string | null;
+  due_on: string | null;
+  is_complete: boolean;
+  completed_at: string | null;
+  created_at: string;
+};
 
 const dateForInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const localToday = () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -37,6 +48,7 @@ export default function MerchantOperationsPage() {
   const [applicationId, setApplicationId] = useState('');
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [containers, setContainers] = useState<ContainerMovement[]>([]);
+  const [tasks, setTasks] = useState<StaffTask[]>([]);
   const [shiftForm, setShiftForm] = useState({
     staffName: '',
     staffEmail: '',
@@ -54,6 +66,12 @@ export default function MerchantOperationsPage() {
     occurredOn: localToday(),
     reference: ''
   });
+  const [taskForm, setTaskForm] = useState({
+    title: '',
+    taskGroup: 'opening' as StaffTask['task_group'],
+    assignedTo: '',
+    dueOn: localToday()
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -68,6 +86,7 @@ export default function MerchantOperationsPage() {
       locations?: Location[];
       shifts?: Shift[];
       containers?: ContainerMovement[];
+      tasks?: StaffTask[];
       error?: string;
     };
     if (!response.ok) throw new Error(result.error || 'Could not load merchant operations.');
@@ -75,6 +94,7 @@ export default function MerchantOperationsPage() {
     setLocations(nextLocations);
     setShifts(result.shifts || []);
     setContainers(result.containers || []);
+    setTasks(result.tasks || []);
     setApplicationId(current => nextLocations.some(location => location.id === current)
       ? current
       : nextLocations[0]?.id || '');
@@ -105,6 +125,8 @@ export default function MerchantOperationsPage() {
     .sort((left, right) => left.starts_at.localeCompare(right.starts_at)), [applicationId, shifts]);
   const visibleContainers = useMemo(() => containers
     .filter(movement => !applicationId || movement.application_id === applicationId), [applicationId, containers]);
+  const visibleTasks = useMemo(() => tasks
+    .filter(task => !applicationId || task.application_id === applicationId), [applicationId, tasks]);
   const containerBalances = useMemo(() => calculateOutstandingContainers(visibleContainers), [visibleContainers]);
 
   async function submit(action: string, payload: object) {
@@ -121,10 +143,15 @@ export default function MerchantOperationsPage() {
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || 'Could not save this record.');
       await loadOperations(token);
-      setNotice(action === 'create-shift' ? 'Staff shift added.' : 'Container movement recorded.');
+      setNotice(action === 'create-shift' ? 'Staff shift added.'
+        : action === 'create-task' ? 'Staff task added.'
+          : action === 'complete-task' ? 'Task marked complete.'
+            : 'Container movement recorded.');
       if (action === 'create-shift') {
         setShiftForm(current => ({ ...current, staffName: '', staffEmail: '', note: '' }));
-      } else {
+      } else if (action === 'create-task') {
+        setTaskForm(current => ({ ...current, title: '', assignedTo: '' }));
+      } else if (action === 'create-container-movement') {
         setContainerForm(current => ({ ...current, quantity: '', counterparty: '', reference: '' }));
       }
     } catch (cause) {
@@ -148,6 +175,11 @@ export default function MerchantOperationsPage() {
     });
   }
 
+  function submitTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submit('create-task', taskForm);
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950 sm:px-8">
       <div className="mx-auto max-w-6xl space-y-8">
@@ -155,11 +187,12 @@ export default function MerchantOperationsPage() {
           <div>
             <p className="text-xs font-black uppercase tracking-[0.2em] text-emerald-700">Merchant operations</p>
             <h1 className="mt-2 text-3xl font-black">Shifts & returnable stock</h1>
-            <p className="mt-2 text-sm text-slate-600">Plan staff shifts and keep a dated ledger of crates, bottles, and kegs issued or returned.</p>
+            <p className="mt-2 text-sm text-slate-600">Plan shifts, assign opening and handover tasks, and keep a dated ledger of returnable containers.</p>
           </div>
           <nav className="flex flex-wrap gap-2">
             <Link href="/merchant/business" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Business locations</Link>
             <Link href="/merchant/insights" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Daily closeout</Link>
+            <Link href="/merchant/finance" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Cash-flow forecast</Link>
             <Link href="/merchant/expenses" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Expense ledger</Link>
             <Link href="/merchant/learning" className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold">Learning guides</Link>
           </nav>
@@ -238,6 +271,62 @@ export default function MerchantOperationsPage() {
                     </div>
                     <button disabled={saving} className="h-11 rounded-lg bg-slate-900 px-5 font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Record movement'}</button>
                   </form>
+                </section>
+
+                <section className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
+                  <form onSubmit={submitTask} className="grid content-start gap-4 rounded-2xl border border-slate-200 bg-white p-6">
+                    <div>
+                      <h2 className="text-lg font-black">Add a shift task</h2>
+                      <p className="mt-1 text-sm text-slate-600">Create an opening, closing, or handover check and assign it to a staff member.</p>
+                    </div>
+                    <label className="grid gap-1 text-sm font-bold">Task
+                      <input required minLength={2} maxLength={160} value={taskForm.title} onChange={event => setTaskForm({ ...taskForm, title: event.target.value })} placeholder="e.g. Count the till and note variance" className="h-10 rounded-lg border border-slate-300 px-3" />
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="grid gap-1 text-sm font-bold">Checklist
+                        <select value={taskForm.taskGroup} onChange={event => setTaskForm({ ...taskForm, taskGroup: event.target.value as StaffTask['task_group'] })} className="h-10 rounded-lg border border-slate-300 px-2">
+                          <option value="opening">Opening</option>
+                          <option value="closing">Closing</option>
+                          <option value="shift_handover">Shift handover</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </label>
+                      <label className="grid gap-1 text-sm font-bold">Due date
+                        <input type="date" value={taskForm.dueOn} onChange={event => setTaskForm({ ...taskForm, dueOn: event.target.value })} className="h-10 rounded-lg border border-slate-300 px-2" />
+                      </label>
+                    </div>
+                    <label className="grid gap-1 text-sm font-bold">Assign to (optional)
+                      <input maxLength={120} value={taskForm.assignedTo} onChange={event => setTaskForm({ ...taskForm, assignedTo: event.target.value })} placeholder="Staff name" className="h-10 rounded-lg border border-slate-300 px-3" />
+                    </label>
+                    <button disabled={saving} className="h-11 rounded-lg bg-emerald-700 px-5 font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Add task'}</button>
+                  </form>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-lg font-black">Shift checklist</h2>
+                        <p className="mt-1 text-sm text-slate-600">Completion time and the verified account are recorded for follow-up.</p>
+                      </div>
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">{visibleTasks.filter(task => !task.is_complete).length} open</span>
+                    </div>
+                    <div className="mt-4 divide-y divide-slate-100">
+                      {visibleTasks.slice(0, 100).map(task => (
+                        <article key={task.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                          <div>
+                            <p className={`font-bold ${task.is_complete ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{task.title}</p>
+                            <p className="mt-1 text-xs capitalize text-slate-500">{task.task_group.replace('_', ' ')}{task.assigned_to ? ` · ${task.assigned_to}` : ''}{task.due_on ? ` · Due ${task.due_on}` : ''}</p>
+                            {task.is_complete && task.completed_at && <p className="mt-1 text-xs text-emerald-700">Completed {new Date(task.completed_at).toLocaleString()}</p>}
+                          </div>
+                          {!task.is_complete && (
+                            <button type="button" disabled={saving} onClick={() => void submit('complete-task', { taskId: task.id })} className="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-50">
+                              Mark complete
+                            </button>
+                          )}
+                        </article>
+                      ))}
+                      {!visibleTasks.length && <p className="py-4 text-sm text-slate-500">No shift tasks yet. Add a checklist item for this location.</p>}
+                    </div>
+                  </div>
                 </section>
 
                 <section className="grid gap-6 lg:grid-cols-2">

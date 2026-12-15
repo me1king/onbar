@@ -29,6 +29,29 @@ type Quote = {
   invoice_reference: string | null;
   invoice_total_ksh: number | null;
 };
+type Product = { id: number; name: string };
+type StockBatch = { id: string; product_id: number; lot_code: string; unit_cost_ksh: number | null };
+type ProductCost = { product_id: number; unit_cost_ksh: number; cost_unit: string; updated_at: string };
+type SupplierInvoice = {
+  id: string;
+  quote_id: string;
+  original_filename: string;
+  content_type: string;
+  file_size_bytes: number;
+  invoice_reference: string;
+  invoice_total_ksh: number;
+  status: 'uploaded' | 'confirmed';
+  created_at: string;
+  confirmed_at: string | null;
+};
+type InvoiceLineInput = {
+  productId: string;
+  batchId: string;
+  description: string;
+  quantity: string;
+  unit: string;
+  unitCostKsh: string;
+};
 type Invite = { quoteId: string; supplierName: string; supplierEmail: string; url: string };
 type RestockSuggestion = {
   productId: number;
@@ -45,12 +68,29 @@ const money = (amount: number) => new Intl.NumberFormat('en-KE', {
   maximumFractionDigits: 2
 }).format(amount);
 
+const emptyInvoiceLine = (): InvoiceLineInput => ({
+  productId: '',
+  batchId: '',
+  description: '',
+  quantity: '1',
+  unit: 'each',
+  unitCostKsh: ''
+});
+
 export default function MerchantProcurementPage() {
   const [token, setToken] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
   const [applicationId, setApplicationId] = useState('');
   const [requests, setRequests] = useState<ProcurementRequest[]>([]);
   const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [invoices, setInvoices] = useState<SupplierInvoice[]>([]);
+  const [invoiceProducts, setInvoiceProducts] = useState<Product[]>([]);
+  const [invoiceBatches, setInvoiceBatches] = useState<StockBatch[]>([]);
+  const [productCosts, setProductCosts] = useState<ProductCost[]>([]);
+  const [invoiceDrafts, setInvoiceDrafts] = useState<Record<string, InvoiceLineInput[]>>({});
+  const [invoiceReviewConfirmed, setInvoiceReviewConfirmed] = useState<Record<string, boolean>>({});
+  const [invoiceError, setInvoiceError] = useState('');
+  const [uploadingQuoteId, setUploadingQuoteId] = useState('');
   const [restockSuggestions, setRestockSuggestions] = useState<RestockSuggestion[]>([]);
   const [restockError, setRestockError] = useState('');
   const [title, setTitle] = useState('');
@@ -97,6 +137,31 @@ export default function MerchantProcurementPage() {
     setQuotes(result.quotes || []);
     setRestockSuggestions(result.restockSuggestions || []);
     setRestockError(result.restockSuggestionsError || '');
+    try {
+      const invoiceResponse = await fetch(`/api/merchant/procurement/invoices?applicationId=${encodeURIComponent(currentId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+      const invoiceResult = await invoiceResponse.json() as {
+        invoices?: SupplierInvoice[];
+        products?: Product[];
+        batches?: StockBatch[];
+        costs?: ProductCost[];
+        error?: string;
+      };
+      if (!invoiceResponse.ok) throw new Error(invoiceResult.error || 'Invoice capture is unavailable.');
+      setInvoices(invoiceResult.invoices || []);
+      setInvoiceProducts(invoiceResult.products || []);
+      setInvoiceBatches(invoiceResult.batches || []);
+      setProductCosts(invoiceResult.costs || []);
+      setInvoiceError('');
+    } catch (cause) {
+      setInvoices([]);
+      setInvoiceProducts([]);
+      setInvoiceBatches([]);
+      setProductCosts([]);
+      setInvoiceError(cause instanceof Error ? cause.message : 'Invoice capture is unavailable.');
+    }
   }, [applicationId]);
 
   useEffect(() => {
@@ -186,6 +251,75 @@ export default function MerchantProcurementPage() {
       setNotice('Private supplier link copied.');
     } catch {
       setError('Copy was blocked by the browser. Select and copy the supplier link.');
+    }
+  }
+
+  async function uploadInvoice(event: FormEvent<HTMLFormElement>, quoteId: string) {
+    event.preventDefault();
+    if (!token || !applicationId) return;
+    setUploadingQuoteId(quoteId);
+    setError('');
+    setNotice('');
+    try {
+      const form = new FormData(event.currentTarget);
+      form.set('applicationId', applicationId);
+      form.set('quoteId', quoteId);
+      const response = await fetch('/api/merchant/procurement/invoices', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not save this private invoice.');
+      await load(token, applicationId);
+      setNotice('Invoice stored privately. Match actual invoice line costs to catalog products before syncing.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save this private invoice.');
+    } finally {
+      setUploadingQuoteId('');
+    }
+  }
+
+  async function viewInvoice(invoiceId: string) {
+    if (!token || !applicationId) return;
+    try {
+      const response = await fetch(`/api/merchant/procurement/invoices?applicationId=${encodeURIComponent(applicationId)}&invoiceId=${encodeURIComponent(invoiceId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      const result = await response.json() as { url?: string; error?: string };
+      if (!response.ok || !result.url) throw new Error(result.error || 'Could not open the private invoice.');
+      window.open(result.url, '_blank', 'noopener,noreferrer');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not open the private invoice.');
+    }
+  }
+
+  async function confirmInvoiceCosts(invoiceId: string) {
+    if (!token || !applicationId) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const lines = (invoiceDrafts[invoiceId] || []).map(line => ({
+        ...line,
+        productId: Number(line.productId),
+        quantity: Number(line.quantity),
+        unitCostKsh: Number(line.unitCostKsh)
+      }));
+      const response = await fetch('/api/merchant/procurement/invoices', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'confirm-costs', applicationId, invoiceId, lines })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not confirm invoice costs.');
+      await load(token, applicationId);
+      setNotice('Verified item costs were synced to this location and the selected stock lots. The source invoice and before/after changes are retained for audit.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not confirm invoice costs.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -309,6 +443,7 @@ export default function MerchantProcurementPage() {
 
                 <section className="space-y-4">
                   <h2 className="text-xl font-black">Purchase request history</h2>
+                  {invoiceError && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{invoiceError}</p>}
                   {requests.length === 0 ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-600">No supplier requests yet.</p>
                     : requests.map(request => (
                       <article key={request.id} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
@@ -334,6 +469,124 @@ export default function MerchantProcurementPage() {
                                 <button disabled={saving} onClick={() => void action({ action: 'confirm-received', quoteId: quote.id })}
                                   className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-bold text-emerald-800 disabled:opacity-50">Confirm delivery received</button>
                               )}
+                              {quote.status === 'received' && !invoices.some(invoice => invoice.quote_id === quote.id) && (
+                                <form onSubmit={event => void uploadInvoice(event, quote.id)} className="space-y-2 border-t border-slate-200 pt-3">
+                                  <p className="text-sm font-bold">Capture supplier invoice privately</p>
+                                  <input required name="invoiceReference" maxLength={120} placeholder="Invoice reference"
+                                    aria-label="Invoice reference" className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                                  <input required name="invoiceTotalKsh" type="number" min="0" max="1000000000" step="0.01"
+                                    placeholder="Full invoice total (KES)" aria-label="Full invoice total in KES"
+                                    className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" />
+                                  <input required name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"
+                                    aria-label="Supplier invoice document" className="w-full text-sm" />
+                                  <p className="text-xs text-slate-500">PDF, JPEG, PNG, or WebP · max 10 MB. Stored in private storage and opened only through a short-lived, authenticated link.</p>
+                                  <button disabled={uploadingQuoteId === quote.id} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+                                    {uploadingQuoteId === quote.id ? 'Uploading privately…' : 'Save invoice'}
+                                  </button>
+                                </form>
+                              )}
+                              {invoices.filter(invoice => invoice.quote_id === quote.id).map(invoice => {
+                                const lines = invoiceDrafts[invoice.id] || [emptyInvoiceLine()];
+                                return (
+                                  <section key={invoice.id} className="space-y-3 border-t border-slate-200 pt-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div>
+                                        <p className="font-bold">Invoice {invoice.invoice_reference}</p>
+                                        <p className="text-xs text-slate-500">{invoice.original_filename} · {money(Number(invoice.invoice_total_ksh))} · {invoice.status}</p>
+                                      </div>
+                                      <button type="button" onClick={() => void viewInvoice(invoice.id)}
+                                        className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">Open private copy</button>
+                                    </div>
+                                    {invoice.status === 'confirmed' ? (
+                                      <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
+                                        Confirmed {invoice.confirmed_at ? new Date(invoice.confirmed_at).toLocaleString() : ''}. Costs shown in the location record were entered as per-unit line costs from this invoice.
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-3 rounded-lg bg-slate-50 p-3">
+                                        <div>
+                                          <p className="text-sm font-bold">Verify invoice lines before syncing</p>
+                                          <p className="text-xs text-slate-600">Choose the exact catalog item and enter its printed unit cost. The invoice total is never divided or used to invent a product cost. Optionally select the matching received lot.</p>
+                                        </div>
+                                        {lines.map((line, index) => {
+                                          const selectedProductId = Number(line.productId);
+                                          const currentCost = productCosts.find(cost => cost.product_id === selectedProductId);
+                                          return (
+                                            <div key={index} className="grid gap-2 rounded-lg bg-white p-3">
+                                              <select required aria-label="Matched catalog product" value={line.productId}
+                                                onChange={event => {
+                                                  const productId = event.target.value;
+                                                  const product = invoiceProducts.find(item => String(item.id) === productId);
+                                                  setInvoiceDrafts(current => ({
+                                                    ...current,
+                                                    [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index
+                                                      ? { ...row, productId, description: row.description || product?.name || '' }
+                                                      : row)
+                                                  }));
+                                                }}
+                                                className="h-10 rounded-lg border border-slate-300 px-2 text-sm">
+                                                <option value="">Match catalog product</option>
+                                                {invoiceProducts.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+                                              </select>
+                                              <input required maxLength={120} aria-label="Description printed on invoice" placeholder="Description printed on invoice"
+                                                value={line.description} onChange={event => setInvoiceDrafts(current => ({
+                                                  ...current,
+                                                  [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index ? { ...row, description: event.target.value } : row)
+                                                }))} className="h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+                                              <div className="grid gap-2 sm:grid-cols-3">
+                                                <input required type="number" min="0.001" max="1000000" step="0.001" aria-label="Invoice item quantity"
+                                                  value={line.quantity} onChange={event => setInvoiceDrafts(current => ({
+                                                    ...current,
+                                                    [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index ? { ...row, quantity: event.target.value } : row)
+                                                  }))} className="h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+                                                <input required maxLength={30} aria-label="Invoice item unit" placeholder="Unit (e.g. bottles)"
+                                                  value={line.unit} onChange={event => setInvoiceDrafts(current => ({
+                                                    ...current,
+                                                    [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index ? { ...row, unit: event.target.value } : row)
+                                                  }))} className="h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+                                                <input required type="number" min="0.01" max="100000000" step="0.01" aria-label="Printed per-unit cost in KES"
+                                                  placeholder="Printed unit cost (KES)" value={line.unitCostKsh} onChange={event => setInvoiceDrafts(current => ({
+                                                    ...current,
+                                                    [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index ? { ...row, unitCostKsh: event.target.value } : row)
+                                                  }))} className="h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+                                              </div>
+                                              {currentCost && <p className="text-xs text-slate-600">Current recorded item cost: {money(Number(currentCost.unit_cost_ksh))} / {currentCost.cost_unit}</p>}
+                                              <select aria-label="Optional received stock lot" value={line.batchId}
+                                                onChange={event => setInvoiceDrafts(current => ({
+                                                  ...current,
+                                                  [invoice.id]: (current[invoice.id] || [emptyInvoiceLine()]).map((row, rowIndex) => rowIndex === index ? { ...row, batchId: event.target.value } : row)
+                                                }))} className="h-10 rounded-lg border border-slate-300 px-2 text-sm">
+                                                <option value="">Do not change a specific stock lot</option>
+                                                {invoiceBatches.filter(batch => batch.product_id === selectedProductId).map(batch => (
+                                                  <option key={batch.id} value={batch.id}>{batch.lot_code}{batch.unit_cost_ksh == null ? '' : ` · current ${money(Number(batch.unit_cost_ksh))}`}</option>
+                                                ))}
+                                              </select>
+                                              {lines.length > 1 && <button type="button" onClick={() => setInvoiceDrafts(current => ({
+                                                ...current,
+                                                [invoice.id]: lines.filter((_, rowIndex) => rowIndex !== index)
+                                              }))} className="justify-self-start text-xs font-bold text-rose-700">Remove line</button>}
+                                            </div>
+                                          );
+                                        })}
+                                        <button type="button" disabled={lines.length >= 100} onClick={() => setInvoiceDrafts(current => ({
+                                          ...current,
+                                          [invoice.id]: [...(current[invoice.id] || [emptyInvoiceLine()]), emptyInvoiceLine()]
+                                        }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">Add invoice line</button>
+                                        <label className="flex items-start gap-2 text-sm">
+                                          <input type="checkbox" checked={invoiceReviewConfirmed[invoice.id] || false}
+                                            onChange={event => setInvoiceReviewConfirmed(current => ({ ...current, [invoice.id]: event.target.checked }))}
+                                            className="mt-1" />
+                                          <span>I checked every selected product and per-unit cost against the uploaded invoice. I understand this will update this location’s current item cost and any selected lot, and create an audit record.</span>
+                                        </label>
+                                        <button type="button" disabled={saving || !invoiceReviewConfirmed[invoice.id] || invoiceProducts.length === 0}
+                                          onClick={() => void confirmInvoiceCosts(invoice.id)}
+                                          className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-black text-white disabled:opacity-50">
+                                          {saving ? 'Syncing verified costs…' : 'Confirm and sync costs'}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </section>
+                                );
+                              })}
                             </div>
                           ))}
                         </div>

@@ -7,10 +7,13 @@ import { marketSupabase } from '@/lib/marketSupabaseClient';
 import { supabase } from '@/lib/supabaseClient';
 import {
   calculateMerchantMonthlyPrice,
+  DEFAULT_MERCHANT_BILLING_COPY,
   getExpectedMerchantPilotReviews,
   merchantBillingPlans,
   MERCHANT_REVIEW_INTERVAL_DAYS,
   MERCHANT_TRIAL_DAYS,
+  normalizeMerchantBillingCopy,
+  type MerchantBillingCopy,
   type MerchantBillingPlanId
 } from '@/lib/merchantBilling';
 
@@ -90,9 +93,18 @@ interface BillingData {
   reviews: MerchantWeeklyReview[];
   paymentAttempts: MerchantPaymentAttempt[];
   planAccessByLocation: Record<string, MerchantPlanAccess>;
+  merchantPlanCopy: MerchantBillingCopy;
 }
 
-const emptyData: BillingData = { locations: [], enrollments: [], invoices: [], reviews: [], paymentAttempts: [], planAccessByLocation: {} };
+const emptyData: BillingData = {
+  locations: [],
+  enrollments: [],
+  invoices: [],
+  reviews: [],
+  paymentAttempts: [],
+  planAccessByLocation: {},
+  merchantPlanCopy: DEFAULT_MERCHANT_BILLING_COPY
+};
 const currency = new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 });
 const merchantFeatures: Record<string, { label: string; href: string }> = {
   staffManagement: { label: 'Staff roles and access controls', href: '/merchant/team' },
@@ -102,6 +114,8 @@ const merchantFeatures: Record<string, { label: string; href: string }> = {
   customerMarketing: { label: 'Customer groups and in-app offers', href: '/merchant/events' },
   expenseLedger: { label: 'Expense ledger', href: '/merchant/expenses' },
   operationsToolkit: { label: 'Staff shifts and returnable stock', href: '/merchant/operations' },
+  cashFlowForecast: { label: '30-day cash-flow forecast', href: '/merchant/finance' },
+  staffTaskLists: { label: 'Shift checklists and task completion', href: '/merchant/operations' },
   riderTracking: { label: 'Active-delivery rider location', href: '/merchant/network?section=orders' },
   advancedProductInsights: { label: 'Product-view insights and personalized offers', href: '/merchant/dashboard#customer-insights' },
   multiLocation: { label: 'Multi-location management', href: '/merchant/business' }
@@ -278,7 +292,8 @@ export default function MerchantBillingPage() {
               invoices: result.invoices || [],
               reviews: result.reviews || [],
               paymentAttempts: result.paymentAttempts || [],
-              planAccessByLocation: result.planAccessByLocation || {}
+              planAccessByLocation: result.planAccessByLocation || {},
+              merchantPlanCopy: normalizeMerchantBillingCopy(result.merchantPlanCopy)
             };
             if (nextData.locations.length || nextData.enrollments.length || token === tokens[tokens.length - 1]) {
               if (active) {
@@ -371,7 +386,8 @@ export default function MerchantBillingPage() {
         invoices: billing.invoices || [],
         reviews: billing.reviews || [],
         paymentAttempts: billing.paymentAttempts || [],
-        planAccessByLocation: billing.planAccessByLocation || {}
+        planAccessByLocation: billing.planAccessByLocation || {},
+        merchantPlanCopy: normalizeMerchantBillingCopy(billing.merchantPlanCopy)
       });
       setMessage(action === 'accept_offer'
         ? 'Offer accepted. Your free trial starts when OnlineBar activates it; your start and end dates will appear here.'
@@ -461,7 +477,8 @@ export default function MerchantBillingPage() {
           invoices: billing.invoices || [],
           reviews: billing.reviews || [],
           paymentAttempts: billing.paymentAttempts || [],
-          planAccessByLocation: billing.planAccessByLocation || {}
+          planAccessByLocation: billing.planAccessByLocation || {},
+          merchantPlanCopy: normalizeMerchantBillingCopy(billing.merchantPlanCopy)
         };
         setData(nextData);
         if (nextData.invoices.some(current => current.id === invoice.id && current.status === 'paid')) {
@@ -563,7 +580,7 @@ export default function MerchantBillingPage() {
                 </p>
                 <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">One month prepaid · access after verified payment</p>
                 <ul className="mt-4 space-y-3">
-                  {plan.benefits.map(benefit => (
+                  {data.merchantPlanCopy.planBenefits[plan.id].map(benefit => (
                     <li key={benefit} className="flex gap-2 text-sm leading-5 text-slate-700">
                       <BadgeCheck size={16} className="mt-0.5 shrink-0 text-emerald-700" />{benefit}
                     </li>
@@ -629,7 +646,7 @@ export default function MerchantBillingPage() {
               })}
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-500">
-              Live rider location is not available in the merchant portal yet. Rider tracking requires a separate rider opt-in and privacy safeguards.
+              Rider tracking is Growth and Multi-location only. It shows a fresh, rounded position for your active deliveries; route history is not retained.
             </p>
           </section>
         )}

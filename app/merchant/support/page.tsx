@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity, ArrowLeft, LifeBuoy, RefreshCw, Send } from 'lucide-react';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { DEFAULT_MERCHANT_BILLING_COPY } from '@/lib/merchantBilling';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
 type SupportTicket = {
@@ -24,6 +25,7 @@ type SupportSnapshot = {
   tickets: SupportTicket[];
   checkedAt: string;
   limitation: string;
+  supportMessage: string;
 };
 
 const categories = ['Orders and payouts', 'Catalog and stock', 'Delivery', 'Account and onboarding', 'Other'];
@@ -160,7 +162,7 @@ export default function MerchantSupportPage() {
               <div className="grid gap-5 lg:grid-cols-[.9fr_1.1fr]">
                 <form onSubmit={submitTicket} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="flex items-center gap-3"><LifeBuoy className="text-emerald-700" size={22} /><div><h2 className="text-lg font-black">Report an issue</h2><p className="text-xs text-slate-500">Your request is linked to your signed-in account and business.</p></div></div>
-                  <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">Requests from active paid subscriptions are marked for priority triage. No response-time guarantee is currently configured.</p>
+                  <p className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">{snapshot?.supportMessage || DEFAULT_MERCHANT_BILLING_COPY.supportMessage}</p>
                   <label className="grid gap-1.5 text-sm font-bold">Topic
                     <select value={form.category} onChange={event => setForm(current => ({ ...current, category: event.target.value }))} className="h-11 rounded-lg border border-slate-300 bg-white px-3">{categories.map(category => <option key={category}>{category}</option>)}</select>
                   </label>

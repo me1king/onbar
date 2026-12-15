@@ -43,7 +43,7 @@ function errorMessage(error: unknown) {
 }
 
 function missingMigration(error: unknown) {
-  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|email_subject|email_message|whatsapp_message|creative_image_url|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_offer_post_outreach_snapshot|cohort_type|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
+  return /merchant_customer_groups|merchant_promoted_events|merchant_promoted_offers|merchant_promoted_offer_deliveries|merchant_offer_code_redemptions|merchant_offer_code_attribution_snapshot|email_subject|email_message|whatsapp_message|creative_image_url|count_merchant_event_audience|publish_merchant_promoted_event|publish_merchant_promoted_offer|merchant_customer_behavior_snapshot|merchant_offer_post_outreach_snapshot|cohort_type|merchant_pilot_enrollments|merchant_pilot_invoices|schema cache|does not exist/i
     .test(errorMessage(error));
 }
 
@@ -156,6 +156,23 @@ export async function GET(request: Request) {
     p_application_id: selectedLocation.id
   });
   if (outcomesError) return unavailable(outcomesError);
+  const { data: codeAttribution, error: attributionError } = await account.database.rpc(
+    'merchant_offer_code_attribution_snapshot',
+    { p_application_id: selectedLocation.id }
+  );
+  const codeAttributionUnavailable = Boolean(attributionError && /merchant_offer_code_redemptions|merchant_offer_code_attribution_snapshot|schema cache|does not exist/i.test(attributionError.message || ''));
+  if (attributionError && !codeAttributionUnavailable) return unavailable(attributionError);
+  const codeAttributionByOfferId = new Map<string, {
+    deliveredAttributedOrders: number | null;
+    suppressedForPrivacy: boolean;
+  }>((codeAttribution || []).map((attribution: {
+    offer_id: string;
+    delivered_attributed_orders: number | null;
+    suppressed_for_privacy: boolean;
+  }) => [attribution.offer_id, {
+    deliveredAttributedOrders: attribution.delivered_attributed_orders,
+    suppressedForPrivacy: attribution.suppressed_for_privacy
+  }] as const));
   const outcomeByOfferId = new Map((offerOutcomes || []).map((outcome: {
     offer_id: string;
     eligible_recipients: number | null;
@@ -171,7 +188,17 @@ export async function GET(request: Request) {
   const offers = (offersResult.data || []).map(offer => ({
     ...offer,
     recipient_count: Number(offer.recipient_count || 0) >= 5 ? Number(offer.recipient_count) : null,
-    postOutreach: outcomeByOfferId.get(offer.id) || null
+    postOutreach: {
+      ...(outcomeByOfferId.get(offer.id) || {
+        eligibleRecipients: null,
+        postOutreachCustomers: null,
+        postOutreachOrders: null,
+        suppressedForPrivacy: true
+      }),
+      codeAttributedOrders: codeAttributionByOfferId.get(offer.id)?.deliveredAttributedOrders ?? null,
+      codeAttributionSuppressed: codeAttributionByOfferId.get(offer.id)?.suppressedForPrivacy ?? true,
+      codeAttributionAvailable: !codeAttributionUnavailable
+    }
   }));
   const events = (eventsResult.data || []).map(event => ({
     ...event,
@@ -190,6 +217,7 @@ export async function GET(request: Request) {
     groups,
     events,
     offers,
+    codeAttributionAvailable: !codeAttributionUnavailable,
     optedInCustomerCount: Number(everyoneCount || 0) >= 5 ? Number(everyoneCount) : null,
     customerBehavior: safeBehavior,
     planAccess
@@ -337,11 +365,23 @@ export async function POST(request: Request) {
       if (error) return unavailable(error);
       if (!group) return NextResponse.json({ error: 'Choose a customer group belonging to this location.' }, { status: 400 });
     }
+    const normalizedOfferCode = offerCode.toUpperCase();
+    if (normalizedOfferCode) {
+      let duplicateQuery = account.database.from('merchant_promoted_offers')
+        .select('id')
+        .ilike('offer_code', normalizedOfferCode)
+        .neq('status', 'cancelled')
+        .limit(1);
+      if (body.action === 'update-offer') duplicateQuery = duplicateQuery.neq('id', body.offerId as string);
+      const { data: duplicate, error: duplicateError } = await duplicateQuery.maybeSingle();
+      if (duplicateError) return unavailable(duplicateError);
+      if (duplicate) return NextResponse.json({ error: 'That campaign code is already assigned to another offer.' }, { status: 409 });
+    }
     const draft = {
       audience_group_id: audienceGroupId,
       title,
       message,
-      offer_code: offerCode || null,
+      offer_code: normalizedOfferCode || null,
       terms: terms || null,
       expires_at: expiresAt.toISOString(),
       email_subject: emailSubjectInput || title,

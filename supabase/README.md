@@ -56,13 +56,13 @@ enabling this flow in production.
 
 Growth and Multi-location access is enforced by the merchant APIs for staff
 management, supplier procurement, customer insights and in-app marketing,
-expense tracking, and the operations toolkit. Multi-location also has a
-separate location entitlement. These features require an active trial or a
-paid subscription period; a plan label alone does not grant access. Rider live
-location is not currently a merchant subscription feature. Multi-location
-subscriptions permit branch invitations only while active and cap the business
-at three approved locations; larger rollouts need an administrator-approved
-commercial arrangement. Merchants can review
+expense tracking, the operations toolkit, rider tracking, and cash-flow
+forecasts. These features require an active trial or paid subscription period;
+a plan label alone does not grant access. Rider tracking returns only a fresh,
+rounded location for a merchant's active delivery and does not retain route
+history. Multi-location subscriptions permit branch invitations only while
+active and cap the business at three approved locations; larger rollouts need
+an administrator-approved commercial arrangement. Merchants can review
 standard plan prices, included features, their accepted offer terms, trial end
 date, post-trial monthly amount, invoices, and submit weekly pilot feedback at
 `/merchant/billing`. The standard options are Starter at KES 2,500/month,
@@ -208,9 +208,35 @@ checks.
 
 Apply `MERCHANT_EXPENSE_LEDGER_MIGRATION.sql` to enable the owner-only expense
 ledger at `/merchant/expenses`. It stores merchant-entered operating expenses
-and exports them as CSV for accounting workflows. The export is not a tax
+and exports them as CSV for accounting workflows. Expense categories include
+payment fees, taxes, and refunds when the merchant records them. Reapply this
+migration to update the category constraint on existing installations. The export is not a tax
 submission or eTIMS-certified report; KRA/eTIMS integration requires a verified
 provider connection and merchant tax configuration.
+
+Growth and Multi-location merchants can use `/merchant/finance` for a 30-day
+run-rate estimate based on location-traced delivered sales and recorded
+expenses, plus a recorded operating-profit estimate when every sold unit has a
+verified cost. Apply `MERCHANT_OPERATIONS_MIGRATION.sql`,
+`MERCHANT_EXPENSE_LEDGER_MIGRATION.sql`,
+`MERCHANT_PILOT_BILLING_MIGRATION.sql`, and
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, and the documented
+`MERCHANT_SUPPLIER_INVOICE_COSTS_MIGRATION.sql` prerequisites. Missing unit
+costs withhold the operating-profit estimate. It is not audited net profit:
+unrecorded costs, refunds, fees, tax, and future changes are excluded; stock
+expense entries are excluded from operating profit to avoid double-counting
+invoice-synced cost of goods.
+
+Multi-location owners can open `/merchant/business/finance` to consolidate the
+same 30-day recorded sales, costs, and expenses across approved branches. Apply
+`MERCHANT_BUSINESS_BRANCHES_MIGRATION.sql` and
+`MERCHANT_MULTI_LOCATION_CONTROLS_MIGRATION.sql` after the branch controls'
+documented inventory, subscription, smart stock-alert, and supplier invoice
+cost prerequisites. Transfers retain invoice-synced batch costs. Approved
+shared price and stock-target controls update the matching offer and stock-alert
+setting at currently approved branches; later branches need their own approval.
+The consolidated view requires an
+active Multi-location plan and does not present missing costs as profit.
 
 ## Admin accounting and product profitability
 
@@ -247,6 +273,11 @@ scheduling and returnable crate/bottle/keg movement records at
 Container balances are a manual ledger and should be reconciled with supplier
 statements; the app does not settle deposits or charge customers.
 
+After that migration, apply `MERCHANT_STAFF_TASKS_MIGRATION.sql` to add
+location-scoped opening, closing, and shift-handover checklists to
+`/merchant/operations`. Owners can assign tasks and record completion; task
+completion is associated with the verified account that marked it done.
+
 ## Supplier procurement
 
 After `MERCHANT_OPERATIONS_MIGRATION.sql`, apply
@@ -255,7 +286,29 @@ purchase requests, compare itemized supplier quotes, award one, record supplier
 acceptance and delivery, and retain invoice references from
 `/merchant/procurement`. Supplier invitations are private bearer links; the
 merchant must deliver them directly to the intended supplier. The app does not
-send supplier email or store invoice files.
+send supplier email.
+
+For private invoice capture and carefully verified product costs, first apply
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql` and the merchant billing
+migrations in the order documented above, along with
+`MERCHANT_OPERATIONS_MIGRATION.sql` and
+`MERCHANT_SUPPLIER_PROCUREMENT_MIGRATION.sql`; then apply
+`MERCHANT_SUPPLIER_INVOICE_COSTS_MIGRATION.sql`. This final migration adds a
+private `merchant-supplier-invoices` storage bucket, merchant/location-specific
+item costs, optional batch costs with their units, and append-only cost audit
+records. The merchant must confirm an order as received before attaching one
+PDF/JPEG/PNG/WebP invoice (maximum 10 MB) to it. Files are uploaded by the
+authenticated server flow, are never public, and can only be opened using a
+short-lived signed URL after the same account, location, and active Growth or
+Multi-location entitlement checks.
+
+Merchants manually match invoice lines to products in that location's approved
+catalog and enter the printed per-unit amount and unit; invoice totals are
+never divided or used to infer product costs. A separate confirmation updates
+only that location's recorded product cost and, if selected, a matching
+location/product stock lot. It does not change the global catalog product cost,
+stock quantity, or invent unit conversions. The source invoice, matched lines,
+actor, time, and before/after item and batch cost values are retained for audit.
 
 ## Merchant events and consented customer groups
 
@@ -287,6 +340,19 @@ continues to require both marketing consent flags and a completed order at that
 location. Offer outcome metrics count same-location orders placed after an
 offer was published and are labeled as association, not causal lift. Aggregate
 results are suppressed below five customers.
+
+For exact campaign-code tracking, apply
+`MERCHANT_OFFER_CODE_ATTRIBUTION_MIGRATION.sql` only after completing the
+offer migration chain above, including `FINAL_ESTABLISHMENT_SQL.sql`,
+`MERCHANT_OPERATIONS_MIGRATION.sql`, and `MERCHANT_PROMOTED_OFFERS_MIGRATION.sql`.
+If its prerequisite check fails, the error now names the missing tables; apply
+the corresponding prerequisite migrations, then rerun the attribution
+migration. Customers can enter a merchant code separately from discount
+coupons; the code does not change the price. Checkout records a code only when
+the cart includes a product offered by that approved merchant. The merchant
+dashboard counts matching delivered orders, suppresses results below five, and
+labels code use as an attribution signal rather than proof that the offer
+caused the order.
 
 For editable email and WhatsApp offer previews, also apply
 `MERCHANT_PROMOTED_OFFER_CREATIVE_MIGRATION.sql` after

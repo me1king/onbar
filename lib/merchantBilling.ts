@@ -17,7 +17,10 @@ export const merchantBillingPlans = [
       'Low-stock reminders',
       'Basic sales and order reports',
       'Daily closeout and weekly operations scorecard',
-      'Priority support triage while paid (no response-time guarantee)'
+      'Priority support triage while paid',
+      'Approved catalog and bulk inventory CSV import',
+      'Verified customer rating and complaint trend summaries',
+      'Basic catalog/order service checks and merchant support status'
     ]
   },
   {
@@ -30,10 +33,16 @@ export const merchantBillingPlans = [
       'Staff roles and access controls',
       'Owner-only staff access and role change history',
       'Supplier purchase requests and quote tracking',
+      'Private supplier invoice capture and manually confirmed per-unit cost syncing with an audit trail',
       'Restock estimates from recent delivered sales and saved stock thresholds',
+      '30-day cash-flow run-rate forecast from traced delivered sales and recorded expenses',
+      'Opening, closing, and shift handover task checklists',
       'Aggregate customer activity and repeat-order insights',
       'Cost-aware product gross-profit reporting',
+      'Recorded operating-profit estimates when every sold unit has a verified cost; unrecorded fees, taxes, and refunds are excluded',
       'Downloadable sales and gross-profit CSV reports',
+      'Cost-floor markdown suggestions and minimum-margin pricing controls',
+      'Consent-based campaign associations plus delivered-order counts tied to merchant offer codes; not proof of causal lift',
       'Active-delivery rider location (latest point only)',
       'Purchase-history and recency customer groups',
       'In-app event and offer messages to opted-in customers',
@@ -49,13 +58,53 @@ export const merchantBillingPlans = [
       'Everything in Growth',
       'Manage up to 3 approved locations',
       'Shared owner oversight across branches',
-      'Compare delivered orders and sales across branches',
+      'Auditable stock transfers and shared price/stock proposals with explicit approval',
+      'Compare delivered orders and sales across branches, with location-specific operations and forecasts',
+      'Consolidated recorded cash-flow and operating-profit estimates across approved branches; incomplete product costs are withheld',
       'Consent-based product-view, scroll, and price-range insights with personalized in-app offers'
     ]
   }
 ] as const;
 
 export type MerchantBillingPlanId = (typeof merchantBillingPlans)[number]['id'];
+export const DEFAULT_MERCHANT_SUPPORT_MESSAGE =
+  'Requests from active paid subscriptions are marked for priority triage. Response timing depends on the issue and support availability.';
+
+export type MerchantBillingCopy = {
+  supportMessage: string;
+  planBenefits: Record<MerchantBillingPlanId, string[]>;
+};
+
+export const DEFAULT_MERCHANT_BILLING_COPY: MerchantBillingCopy = {
+  supportMessage: DEFAULT_MERCHANT_SUPPORT_MESSAGE,
+  planBenefits: {
+    starter: [...merchantBillingPlans[0].benefits],
+    growth: [...merchantBillingPlans[1].benefits],
+    multi_location: [...merchantBillingPlans[2].benefits]
+  }
+};
+
+export function normalizeMerchantBillingCopy(value: unknown): MerchantBillingCopy {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_MERCHANT_BILLING_COPY;
+  const record = value as Record<string, unknown>;
+  const benefits = record.planBenefits && typeof record.planBenefits === 'object' && !Array.isArray(record.planBenefits)
+    ? record.planBenefits as Record<string, unknown>
+    : {};
+  const planBenefits = Object.fromEntries(merchantBillingPlans.map(plan => {
+    const saved = benefits[plan.id];
+    const lines = Array.isArray(saved)
+      ? saved.filter((line): line is string => typeof line === 'string').map(line => line.trim()).filter(Boolean).slice(0, 30)
+      : [];
+    return [plan.id, lines.length ? lines : [...plan.benefits]];
+  })) as MerchantBillingCopy['planBenefits'];
+  return {
+    supportMessage: typeof record.supportMessage === 'string' && record.supportMessage.trim()
+      ? record.supportMessage.trim().slice(0, 500)
+      : DEFAULT_MERCHANT_SUPPORT_MESSAGE,
+    planBenefits
+  };
+}
+
 export const merchantPlanFeatures = {
   staffManagement: 'growth',
   supplierProcurement: 'growth',
@@ -65,6 +114,8 @@ export const merchantPlanFeatures = {
   expenseLedger: 'growth',
   operationsToolkit: 'growth',
   riderTracking: 'growth',
+  cashFlowForecast: 'growth',
+  staffTaskLists: 'growth',
   advancedProductInsights: 'multi_location',
   multiLocation: 'multi_location'
 } as const;

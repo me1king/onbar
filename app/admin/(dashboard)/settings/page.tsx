@@ -60,6 +60,12 @@ import {
     normalizeBuildMyNightConfig,
     validateBuildMyNightConfig
 } from '@/lib/buildMyNightConfig';
+import {
+    DEFAULT_MERCHANT_BILLING_COPY,
+    merchantBillingPlans,
+    normalizeMerchantBillingCopy,
+    type MerchantBillingPlanId
+} from '@/lib/merchantBilling';
 
 const DEFAULTS = {
     contact: { whatsapp: "254769345599", email: "support@onlinebar.co.ke", address: "Nairobi, Kenya" },
@@ -142,7 +148,7 @@ const THEME_PRESETS = {
     }
 } as const;
 
-type TabId = 'identity' | 'homepage' | 'promotions' | 'theme' | 'seo' | 'ops' | 'catalog' | 'ai' | 'onboarding' | 'integrations' | 'features' | 'advanced';
+type TabId = 'identity' | 'homepage' | 'promotions' | 'theme' | 'seo' | 'ops' | 'catalog' | 'ai' | 'onboarding' | 'integrations' | 'features' | 'merchantPlans' | 'advanced';
 type OnlinePaymentProvider = 'paystack' | 'payhero' | 'daraja';
 type TicketingPaymentProvider = 'paystack' | 'payhero';
 
@@ -206,6 +212,7 @@ export default function AdminSettingsPage() {
     const [darajaBusy, setDarajaBusy] = useState(false);
     const [darajaMessage, setDarajaMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
     const [onboarding, setOnboarding] = useState(DEFAULTS.onboarding_config);
+    const [merchantBillingCopy, setMerchantBillingCopy] = useState(DEFAULT_MERCHANT_BILLING_COPY);
     const [features, setFeatures] = useState<{
         ai_concierge_enabled: boolean;
         dynamic_pricing_enabled: boolean;
@@ -306,6 +313,7 @@ export default function AdminSettingsPage() {
                         setMessage({ type: 'error', text: 'Planner settings are invalid. Review and save the managed planner controls before publishing.' });
                     }
                     if (item.key === 'onboarding_config') setOnboarding(item.value as typeof DEFAULTS.onboarding_config);
+                    if (item.key === 'merchant_billing_config') setMerchantBillingCopy(normalizeMerchantBillingCopy(item.value));
                     if (item.key === 'payment_config') {
                         const provider = item.value.online_provider;
                         const savedProvider: OnlinePaymentProvider =
@@ -678,6 +686,7 @@ export default function AdminSettingsPage() {
                             else if (activeTab === 'ai') handleSave('ai_config', aiConfig, true);
                             else if (activeTab === 'onboarding') handleSave('onboarding_config', onboarding, true);
                             else if (activeTab === 'features') handleSave('features', features, true);
+                            else if (activeTab === 'merchantPlans') handleSave('merchant_billing_config', merchantBillingCopy, true);
                             else if (activeTab === 'advanced') handleSave('theme_config', theme, true);
                         }}
                         className="rounded-xl h-12 px-6 bg-primary text-white font-black uppercase text-[10px] tracking-widest hover:bg-primary/90 transition-all active:scale-95 shadow-xl shadow-primary/20"
@@ -715,6 +724,7 @@ export default function AdminSettingsPage() {
                     { id: 'onboarding', label: 'Onboarding', icon: UserPlus },
                     { id: 'integrations', label: 'Integrations', icon: Code },
                     { id: 'features', label: 'Features', icon: Zap },
+                    { id: 'merchantPlans', label: 'Merchant plans', icon: DollarSign },
                     { id: 'advanced', label: 'Advanced', icon: Code },
                 ].map(tab => (
                     <button
@@ -1545,6 +1555,63 @@ export default function AdminSettingsPage() {
                                 </div>
                             </Card>
 
+                        </div>
+                    )}
+
+                    {/* AI NODE TAB */}
+                    {activeTab === 'merchantPlans' && (
+                        <div className="space-y-8 animate-in fade-in slide-in-from-left-4 duration-500 text-left">
+                            <Card className="rounded-[3rem] border border-slate-100 p-8 bg-white shadow-sm space-y-5 text-left">
+                                <div>
+                                    <h2 className="text-xl font-black text-foreground uppercase">Merchant support wording</h2>
+                                    <p className="mt-2 text-sm leading-6 text-slate-600">
+                                        This message appears on the merchant support page. Edit it to match the service OnlineBar can currently deliver; do not promise a response time unless support can reliably meet it.
+                                    </p>
+                                </div>
+                                <textarea
+                                    value={merchantBillingCopy.supportMessage}
+                                    onChange={event => setMerchantBillingCopy(current => ({
+                                        ...current,
+                                        supportMessage: event.target.value
+                                    }))}
+                                    rows={3}
+                                    maxLength={500}
+                                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-900"
+                                />
+                                <p className="text-xs text-slate-500">{merchantBillingCopy.supportMessage.length}/500 characters</p>
+                            </Card>
+
+                            <Card className="rounded-[3rem] border border-slate-100 p-8 bg-white shadow-sm space-y-8 text-left">
+                                <div>
+                                    <h2 className="text-xl font-black text-foreground uppercase">Merchant plan benefits</h2>
+                                    <p className="mt-2 text-sm leading-6 text-slate-600">
+                                        One benefit per line. These descriptions are shown to merchants on the subscription page; changing the copy does not enable a feature or change plan pricing.
+                                    </p>
+                                </div>
+                                {merchantBillingPlans.map(plan => (
+                                    <label key={plan.id} className="block space-y-2">
+                                        <span className="text-xs font-black uppercase tracking-wide text-slate-700">
+                                            {plan.name} · KES {plan.monthlyPriceKes.toLocaleString('en-KE')}/month
+                                        </span>
+                                        <textarea
+                                            value={merchantBillingCopy.planBenefits[plan.id].join('\n')}
+                                            onChange={event => {
+                                                const benefits = event.target.value.split(/\r?\n/).slice(0, 30);
+                                                setMerchantBillingCopy(current => ({
+                                                    ...current,
+                                                    planBenefits: {
+                                                        ...current.planBenefits,
+                                                        [plan.id as MerchantBillingPlanId]: benefits
+                                                    }
+                                                }));
+                                            }}
+                                            rows={Math.min(12, Math.max(5, merchantBillingCopy.planBenefits[plan.id].length))}
+                                            maxLength={6500}
+                                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-900"
+                                        />
+                                    </label>
+                                ))}
+                            </Card>
                         </div>
                     )}
 

@@ -129,6 +129,10 @@ function CheckoutContent() {
   const [couponCode, setCouponCode] = useState("");
   const [activeCoupon, setActiveCoupon] = useState<Coupon | null>(null);
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+  const [merchantOfferCode, setMerchantOfferCode] = useState('');
+  const [validatedMerchantOffer, setValidatedMerchantOffer] = useState<{ code: string; title: string } | null>(null);
+  const [merchantOfferError, setMerchantOfferError] = useState('');
+  const [isValidatingMerchantOffer, setIsValidatingMerchantOffer] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -700,7 +704,33 @@ function CheckoutContent() {
       setIsValidatingCoupon(false);
   };
 
+  const handleApplyMerchantOfferCode = async () => {
+    const code = merchantOfferCode.trim().toUpperCase();
+    if (!code) return;
+    setIsValidatingMerchantOffer(true);
+    setMerchantOfferError('');
+    setValidatedMerchantOffer(null);
+    try {
+      const response = await fetch('/api/merchant/offer-codes/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const result = await response.json() as { offer?: { code: string; title: string }; error?: string };
+      if (!response.ok || !result.offer) throw new Error(result.error || 'That campaign code could not be verified.');
+      setValidatedMerchantOffer(result.offer);
+    } catch (error) {
+      setMerchantOfferError(error instanceof Error ? error.message : 'That campaign code could not be verified.');
+    } finally {
+      setIsValidatingMerchantOffer(false);
+    }
+  };
+
   const handlePlaceOrder = async () => {
+    if (merchantOfferCode.trim() && !validatedMerchantOffer) {
+      setCheckoutStatus({ type: 'error', message: 'Verify the merchant campaign code or clear it before placing your order.' });
+      return;
+    }
     if (isSystemLockdown) {
         setCheckoutStatus({
             type: "error",
@@ -842,6 +872,7 @@ function CheckoutContent() {
               deliveryLandmark: deliveryLandmark.trim() || null,
               deliveryInstructions: deliveryInstructions.trim() || null,
               couponCode: activeCoupon?.code || null,
+              merchantOfferCode: validatedMerchantOffer?.code || null,
               usePoints,
               referralCode,
               attributionId: sessionStorage.getItem('ob_attribution_id'),
@@ -1745,6 +1776,39 @@ function CheckoutContent() {
                       </div>
                   </div>
               )}
+
+              <div className="border-t border-slate-100 pt-4">
+                <label htmlFor="merchant-offer-code" className="mb-2 block px-1 text-[9px] font-black uppercase tracking-widest text-slate-400">
+                  Merchant campaign code
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    id="merchant-offer-code"
+                    value={merchantOfferCode}
+                    onChange={event => {
+                      setMerchantOfferCode(event.target.value.toUpperCase());
+                      setValidatedMerchantOffer(null);
+                      setMerchantOfferError('');
+                    }}
+                    placeholder="CAMPAIGN CODE"
+                    maxLength={40}
+                    disabled={isPlacingOrder || placedOrderId !== null}
+                    className="h-12 rounded-2xl border-slate-100 bg-white text-xs font-black uppercase tracking-widest"
+                  />
+                  <Button
+                    type="button"
+                    onClick={() => void handleApplyMerchantOfferCode()}
+                    disabled={isValidatingMerchantOffer || isPlacingOrder || placedOrderId !== null}
+                    variant="outline"
+                    className="h-12 rounded-2xl px-6 text-[10px] font-black uppercase"
+                  >
+                    {isValidatingMerchantOffer ? 'Checking…' : 'Verify'}
+                  </Button>
+                </div>
+                {validatedMerchantOffer && <p role="status" className="mt-2 text-xs font-semibold text-emerald-700">{validatedMerchantOffer.title} verified. It records a completed-order attribution only; it does not apply a discount.</p>}
+                {merchantOfferError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{merchantOfferError}</p>}
+                <p className="mt-2 px-1 text-[10px] leading-4 text-slate-500">Campaign codes are separate from coupons. Attribution is counted only after the merchant confirms delivery and does not prove the campaign caused the purchase.</p>
+              </div>
 
               {cartContainsAlcohol && (
                 <label

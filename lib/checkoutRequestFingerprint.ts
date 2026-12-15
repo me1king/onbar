@@ -33,6 +33,7 @@ export type CheckoutFingerprintInput = {
     email: boolean;
   } | null;
   couponCode: string | null;
+  merchantOfferCode: string | null;
   usePoints: boolean;
   referralCode: string | null;
   attributionId: string | null;

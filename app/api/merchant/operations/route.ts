@@ -35,10 +35,10 @@ async function getAccount(request: Request) {
 
 function migrationResponse(error: { code?: string; message?: string }) {
   console.error('[MerchantOperations] Merchant operations request failed:', error);
-  const missing = /merchant_staff_shifts|merchant_container_movements|schema cache|does not exist/i.test(error.message || '');
+  const missing = /merchant_staff_shifts|merchant_container_movements|merchant_staff_tasks|schema cache|does not exist/i.test(error.message || '');
   return NextResponse.json({
     error: missing
-      ? 'Staff schedules and returnable-container tracking are not installed. Apply supabase/MERCHANT_OPERATIONS_TOOLKIT_MIGRATION.sql.'
+      ? 'Staff schedules and returnable-container tracking are not installed. Apply supabase/MERCHANT_OPERATIONS_TOOLKIT_MIGRATION.sql and supabase/MERCHANT_STAFF_TASKS_MIGRATION.sql.'
       : 'Merchant operational records could not be loaded.'
   }, { status: 503 });
 }
@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     headers: { 'Cache-Control': 'private, no-store, max-age=0' }
   });
 
-  const [shiftsResult, containersResult] = await Promise.all([
+  const [shiftsResult, containersResult, tasksResult] = await Promise.all([
     account.database.from('merchant_staff_shifts')
       .select('id,application_id,staff_name,staff_email,role_title,starts_at,ends_at,note,created_at')
       .in('application_id', ids)
@@ -97,13 +97,21 @@ export async function GET(request: Request) {
       .select('id,application_id,container_type,movement_type,quantity,counterparty,deposit_per_unit_ksh,reference,occurred_on,created_at')
       .in('application_id', ids)
       .order('occurred_on', { ascending: false })
+      .limit(1000),
+    account.database.from('merchant_staff_tasks')
+      .select('id,application_id,title,task_group,assigned_to,due_on,is_complete,completed_at,created_at')
+      .in('application_id', ids)
+      .order('created_at', { ascending: false })
       .limit(1000)
   ]);
-  if (shiftsResult.error || containersResult.error) return migrationResponse(shiftsResult.error || containersResult.error!);
+  if (shiftsResult.error || containersResult.error || tasksResult.error) {
+    return migrationResponse(shiftsResult.error || containersResult.error || tasksResult.error!);
+  }
   return NextResponse.json({
     locations: entitledLocations,
     shifts: shiftsResult.data || [],
-    containers: containersResult.data || []
+    containers: containersResult.data || [],
+    tasks: tasksResult.data || []
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
 
@@ -137,6 +145,56 @@ export async function POST(request: Request) {
   }
   if (!planAccess.features.operationsToolkit) {
     return NextResponse.json({ error: 'Merchant operations tools require an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
+  if (['create-task', 'complete-task'].includes(String(body.action)) && !planAccess.features.staffTaskLists) {
+    return NextResponse.json({ error: 'Staff task checklists require an active Growth or Multi-location subscription. Review plans at /merchant/billing.' }, { status: 403 });
+  }
+
+  if (body.action === 'create-task') {
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const taskGroup = typeof body.taskGroup === 'string' ? body.taskGroup : '';
+    const assignedTo = typeof body.assignedTo === 'string' ? body.assignedTo.trim() : '';
+    const dueOn = typeof body.dueOn === 'string' ? body.dueOn : '';
+    const validDueDate = !dueOn || (/^\d{4}-\d{2}-\d{2}$/.test(dueOn)
+      && !Number.isNaN(Date.parse(`${dueOn}T00:00:00.000Z`))
+      && new Date(`${dueOn}T00:00:00.000Z`).toISOString().slice(0, 10) === dueOn);
+    if (title.length < 2 || title.length > 160
+      || !['opening', 'closing', 'shift_handover', 'other'].includes(taskGroup)
+      || assignedTo.length > 120 || !validDueDate) {
+      return NextResponse.json({ error: 'Check the task title, category, optional assignee, and due date.' }, { status: 400 });
+    }
+    const { data, error } = await account.database.from('merchant_staff_tasks')
+      .insert({
+        application_id: applicationId,
+        title,
+        task_group: taskGroup,
+        assigned_to: assignedTo || null,
+        due_on: dueOn || null,
+        created_by: account.user.id
+      })
+      .select('id,application_id,title,task_group,assigned_to,due_on,is_complete,completed_at,created_at')
+      .single();
+    if (error) return migrationResponse(error);
+    return NextResponse.json({ task: data }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+  }
+
+  if (body.action === 'complete-task'
+    && typeof body.taskId === 'string'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.taskId)) {
+    const { data, error } = await account.database.from('merchant_staff_tasks')
+      .update({
+        is_complete: true,
+        completed_at: new Date().toISOString(),
+        completed_by: account.user.id
+      })
+      .eq('id', body.taskId)
+      .eq('application_id', applicationId)
+      .eq('is_complete', false)
+      .select('id')
+      .maybeSingle();
+    if (error) return migrationResponse(error);
+    if (!data) return NextResponse.json({ error: 'This task is already complete or does not belong to this business location.' }, { status: 409 });
+    return NextResponse.json({ completed: true }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   if (body.action === 'create-shift') {
