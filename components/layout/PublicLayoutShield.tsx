@@ -193,7 +193,12 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     }
 
     if (isMarket) {
-        return <main className="flex-grow">{children}</main>;
+        return (
+            <>
+                {pathname?.startsWith('/market') && <CookieConsentBanner />}
+                <main className="flex-grow">{children}</main>
+            </>
+        );
     }
 
     return (
