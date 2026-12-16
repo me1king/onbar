@@ -273,6 +273,7 @@ export default function AdminLayoutClient({
       { name: 'Finance Vault', href: '/lord/finance', icon: DollarSign, permission: 'can_view_revenue' },
       { name: 'Payout Requests', href: '/lord/payouts', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Split Payment Usage', href: '/admin/reports', icon: CreditCard, permission: 'can_view_revenue' },
+      { name: 'Paid Merchant Subscriptions', href: '/admin/merchant-payments', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Ledger Audit', href: '/lord/vault', icon: Lock, permission: 'can_view_revenue' },
     ]},
     { group: 'INTELLIGENCE', items: [

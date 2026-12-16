@@ -49,26 +49,28 @@ export default function AdminUpdatesPage() {
   async function loadUpdates() {
     setLoading(true);
     setError('');
+    const historicalReleases = featureHistory.map((release): PlatformUpdate => ({
+      id: release.id,
+      title: release.title,
+      message: release.message,
+      target_audience: release.audiences.includes('all') ? 'all' : release.audiences[0],
+      content_type: 'feature',
+      action_url: null,
+      is_active: true,
+      starts_at: `${release.date}T00:00:00Z`,
+      ends_at: null,
+      created_by: 'Repository history archive',
+      created_at: `${release.date}T12:00:00Z`,
+      updated_by: null,
+      updated_at: `${release.date}T12:00:00Z`,
+      is_history: true
+    }))
+      .sort((left, right) => new Date(platformUpdateDate(right)).getTime() - new Date(platformUpdateDate(left)).getTime());
+    setUpdates(historicalReleases);
     try {
       const response = await fetch('/api/platform-updates', { cache: 'no-store' });
       const result = await response.json() as { updates?: PlatformUpdate[]; error?: string };
       if (!response.ok) throw new Error(result.error || 'Updates could not be loaded.');
-      const historicalReleases: PlatformUpdate[] = featureHistory.map(release => ({
-        id: release.id,
-        title: release.title,
-        message: release.message,
-        target_audience: release.audiences.includes('all') ? 'all' : release.audiences[0],
-        content_type: 'feature',
-        action_url: null,
-        is_active: true,
-        starts_at: `${release.date}T00:00:00Z`,
-        ends_at: null,
-        created_by: 'Repository history archive',
-        created_at: `${release.date}T12:00:00Z`,
-        updated_by: null,
-        updated_at: `${release.date}T12:00:00Z`,
-        is_history: true
-      }));
       setUpdates([...(result.updates || []), ...historicalReleases]
         .sort((left, right) => new Date(platformUpdateDate(right)).getTime() - new Date(platformUpdateDate(left)).getTime()));
     } catch (loadError) {

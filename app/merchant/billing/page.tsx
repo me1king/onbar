@@ -462,7 +462,7 @@ export default function MerchantBillingPage() {
       });
       const result = await response.json() as { error?: string; message?: string };
       if (!response.ok) throw new Error(result.error || 'The payment prompt could not be started.');
-      setMessage(result.message || 'M-Pesa prompt sent. Complete it on your phone; waiting for provider verification.');
+      setMessage(result.message || 'M-Pesa payment prompt sent. Approve it on your phone; payment is confirmed after provider verification.');
       for (let attempt = 0; attempt < 12; attempt += 1) {
         await new Promise(resolve => window.setTimeout(resolve, 5000));
         const billingResponse = await fetch('/api/merchant/billing', {
@@ -481,14 +481,65 @@ export default function MerchantBillingPage() {
           merchantPlanCopy: normalizeMerchantBillingCopy(billing.merchantPlanCopy)
         };
         setData(nextData);
-        if (nextData.invoices.some(current => current.id === invoice.id && current.status === 'paid')) {
-          setMessage('Payment verified. Your invoice is marked paid, and plan access follows its listed coverage dates.');
+        const currentInvoice = nextData.invoices.find(current => current.id === invoice.id);
+        const currentAttempt = nextData.paymentAttempts.find(current => current.invoice_id === invoice.id);
+        if (currentInvoice?.status === 'paid') {
+          setMessage(`Payment received and verified for invoice ${currentInvoice.invoice_number}. Your receipt is saved below.`);
+          return;
+        }
+        if (currentAttempt?.status === 'failed') {
+          setMessage('PayHero reports that this payment attempt failed. No payment was confirmed. Check your M-Pesa messages before retrying.');
+          return;
+        }
+        if (currentAttempt?.status === 'review') {
+          setMessage('Payment details need OnlineBar reconciliation. Do not retry this invoice until the review is complete.');
           return;
         }
       }
-      setMessage('No payment confirmation yet. Complete the M-Pesa prompt and refresh this page later. Do not start another prompt while this payment is pending.');
+      setMessage('The M-Pesa prompt was sent, but PayHero has not confirmed the result yet. Check your phone and use “Refresh payment status” below; do not start another prompt while this one is pending.');
     } catch (paymentError) {
       setError(paymentError instanceof Error ? paymentError.message : 'The payment prompt could not be started.');
+    } finally {
+      setWorkingId(null);
+    }
+  }
+
+  async function refreshPaymentStatus(invoiceId: string) {
+    if (!accessToken) return;
+    setWorkingId(invoiceId);
+    setError('');
+    try {
+      const response = await fetch('/api/merchant/billing', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+      const billing = await response.json() as Partial<BillingData> & { error?: string };
+      if (!response.ok) throw new Error(billing.error || 'Payment status could not be refreshed.');
+      const nextData = {
+        locations: billing.locations || [],
+        enrollments: billing.enrollments || [],
+        invoices: billing.invoices || [],
+        reviews: billing.reviews || [],
+        paymentAttempts: billing.paymentAttempts || [],
+        planAccessByLocation: billing.planAccessByLocation || {},
+        merchantPlanCopy: normalizeMerchantBillingCopy(billing.merchantPlanCopy)
+      };
+      setData(nextData);
+      const invoice = nextData.invoices.find(current => current.id === invoiceId);
+      const paymentAttempt = nextData.paymentAttempts.find(current => current.invoice_id === invoiceId);
+      if (invoice?.status === 'paid') {
+        setMessage(`Payment received and verified for invoice ${invoice.invoice_number}. Your receipt is saved below.`);
+      } else if (paymentAttempt?.status === 'failed') {
+        setMessage('PayHero reports that this payment attempt failed. No payment was confirmed. Check your M-Pesa messages before retrying.');
+      } else if (paymentAttempt?.status === 'review' || paymentAttempt?.status === 'unknown') {
+        setMessage('Payment status needs OnlineBar reconciliation. Do not retry this invoice until it has been reviewed.');
+      } else if (paymentAttempt?.status === 'queued' || paymentAttempt?.status === 'initializing') {
+        setMessage('The M-Pesa prompt is still awaiting a result. Approve it on your phone and refresh again after payment.');
+      } else {
+        setMessage('No payment prompt is currently recorded for this invoice. You can start payment from the invoice below.');
+      }
+    } catch (refreshError) {
+      setError(refreshError instanceof Error ? refreshError.message : 'Payment status could not be refreshed.');
     } finally {
       setWorkingId(null);
     }
@@ -839,9 +890,14 @@ export default function MerchantBillingPage() {
                                   {invoice.payment_reference ? ` · ${invoice.payment_method?.toUpperCase()} reference ${invoice.payment_reference}` : ''}
                                 </p>
                                 {invoice.note && <p className="mt-1 text-xs text-slate-500">{invoice.note}</p>}
-                                {paymentPending && <p className="mt-1 text-xs font-semibold text-amber-800">M-Pesa prompt pending. Check the phone before attempting another payment.</p>}
-                                {paymentNeedsReview && <p className="mt-1 text-xs font-semibold text-rose-800">Payment needs OnlineBar review. Do not retry until it is reconciled.</p>}
-                                {paymentAttempt?.status === 'failed' && <p className="mt-1 text-xs font-semibold text-rose-700">The last M-Pesa attempt failed. You can try again.</p>}
+                                {invoice.status === 'paid' && (
+                                  <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+                                    Payment received and verified. {invoice.paid_at ? `Confirmed ${new Date(invoice.paid_at).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })}.` : 'Your payment is confirmed.'}
+                                  </p>
+                                )}
+                                {paymentPending && <p role="status" className="mt-1 text-xs font-semibold text-amber-800">M-Pesa prompt sent. Approve the request on your phone; do not start another payment while it is pending.</p>}
+                                {paymentNeedsReview && <p role="status" className="mt-1 text-xs font-semibold text-rose-800">Payment status needs OnlineBar review. Do not retry until it is reconciled.</p>}
+                                {paymentAttempt?.status === 'failed' && <p role="status" className="mt-1 text-xs font-semibold text-rose-700">PayHero reports that the last attempt failed. Check your M-Pesa messages before trying again.</p>}
                                 {expiredSelfServiceInvoice && invoice.status === 'pending' && <p className="mt-1 text-xs font-semibold text-rose-800">This billing period expired. Choose the plan above to create a current invoice; contact OnlineBar first if a payment is still being confirmed.</p>}
                               </div>
                               <span className={`rounded-full px-3 py-1 text-xs font-black ${invoice.status === 'paid' ? 'bg-emerald-100 text-emerald-900' : invoice.status === 'pending' && invoice.due_date < dateOnly(new Date()) ? 'bg-rose-100 text-rose-900' : invoice.status === 'pending' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>
@@ -867,6 +923,16 @@ export default function MerchantBillingPage() {
                                     Pay with M-Pesa
                                   </button>
                                 </div>
+                              )}
+                              {invoice.status === 'pending' && (paymentPending || paymentNeedsReview) && (
+                                <button
+                                  type="button"
+                                  disabled={workingId !== null}
+                                  onClick={() => void refreshPaymentStatus(invoice.id)}
+                                  className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold text-slate-700 disabled:opacity-50"
+                                >
+                                  {workingId === invoice.id ? 'Checking…' : 'Refresh payment status'}
+                                </button>
                               )}
                             </div>
                           );})}

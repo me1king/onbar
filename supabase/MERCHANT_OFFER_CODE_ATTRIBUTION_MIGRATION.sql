@@ -22,7 +22,7 @@ BEGIN
     IF coalesce(array_length(missing_relations, 1), 0) > 0 THEN
         RAISE EXCEPTION 'Merchant offer-code attribution prerequisites are missing: %',
             array_to_string(missing_relations, ', ')
-            USING HINT = 'Apply FINAL_ESTABLISHMENT_SQL.sql, MERCHANT_OPERATIONS_MIGRATION.sql, and the complete prerequisite chain for MERCHANT_PROMOTED_OFFERS_MIGRATION.sql first.';
+            USING HINT = 'Run these first, in order: FINAL_ESTABLISHMENT_SQL.sql, MERCHANT_OPERATIONS_MIGRATION.sql, OPERATIONAL_FEATURES_MIGRATION.sql, CRM_CONSENT_MESSAGING_MIGRATION.sql, MERCHANT_EVENTS_AUDIENCES_MIGRATION.sql, MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql, MERCHANT_PILOT_BILLING_MIGRATION.sql, MERCHANT_PROMOTED_OFFERS_MIGRATION.sql. Then rerun this migration.';
     END IF;
 END;
 $$;

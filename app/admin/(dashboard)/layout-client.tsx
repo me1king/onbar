@@ -199,6 +199,7 @@ export default function AdminLayoutClient({
       { name: 'Message Automation', href: '/lord/communications/automation', icon: MessageCircle, permission: 'can_manage_communications' },
       { name: 'SMS Control', href: '/lord/communications/sms', icon: MessageSquare, permission: 'can_manage_communications' },
       { name: 'Popup Manager', href: '/lord/communications/popups', icon: Bell, permission: 'can_manage_communications' },
+      { name: 'Platform Updates & Releases', href: '/lord/updates', icon: Bell, permission: 'can_manage_marketing' },
       { name: 'Support Inbox', href: '/lord/messages', icon: MessageSquare, permission: 'can_manage_communications' },
       { name: 'Support View', href: '/lord/support/view', icon: Eye, permission: 'can_manage_orders' },
       { name: 'Taste Reviews', href: '/lord/reviews', icon: Star, permission: 'can_manage_communications' },

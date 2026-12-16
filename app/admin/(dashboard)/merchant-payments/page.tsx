@@ -24,7 +24,9 @@ type PaidInvoicesResponse = {
   invoices?: PaidInvoice[];
   totalPaidKes?: number;
   invoiceCount?: number;
+  paidMerchantCount?: number;
   currentlyCoveredCount?: number;
+  registerTruncated?: boolean;
   error?: string;
 };
 
@@ -36,8 +38,11 @@ const currency = new Intl.NumberFormat('en-KE', {
 
 export default function MerchantPaymentsPage() {
   const [invoices, setInvoices] = useState<PaidInvoice[]>([]);
+  const [invoiceCount, setInvoiceCount] = useState(0);
   const [totalPaidKes, setTotalPaidKes] = useState(0);
+  const [paidMerchantCount, setPaidMerchantCount] = useState(0);
   const [currentlyCoveredCount, setCurrentlyCoveredCount] = useState(0);
+  const [registerTruncated, setRegisterTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -50,8 +55,11 @@ export default function MerchantPaymentsPage() {
         if (!response.ok) throw new Error(result.error || 'Could not load paid merchant invoices.');
         if (active) {
           setInvoices(result.invoices || []);
+          setInvoiceCount(Number(result.invoiceCount || 0));
           setTotalPaidKes(Number(result.totalPaidKes || 0));
+          setPaidMerchantCount(Number(result.paidMerchantCount || 0));
           setCurrentlyCoveredCount(Number(result.currentlyCoveredCount || 0));
+          setRegisterTruncated(Boolean(result.registerTruncated));
         }
       })
       .catch(cause => {
@@ -83,20 +91,24 @@ export default function MerchantPaymentsPage() {
           <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-500">Finance · Merchant billing</p>
           <h1 className="mt-1 text-2xl font-black text-slate-950">Paid merchant subscriptions</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-600">
-            Verified paid invoices only. Payment references are masked; pending, waived and void invoices are excluded.
+            Counts registered paid merchant subscription invoices and distinct merchant businesses, not customer orders. Payment references are masked; pending, waived and void invoices are excluded.
           </p>
         </div>
       </header>
 
       {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800">{error}</p>}
 
-      <section className="grid gap-4 sm:grid-cols-2" aria-label="Paid subscription totals">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Paid subscription totals">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Recorded paid invoices</p>
-          <p className="mt-2 text-3xl font-black text-slate-950">{loading ? '—' : invoices.length.toLocaleString()}</p>
+          <p className="mt-2 text-3xl font-black text-slate-950">{loading ? '—' : invoiceCount.toLocaleString()}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Total verified payments</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Merchants with a paid subscription</p>
+          <p className="mt-2 text-3xl font-black text-slate-950">{loading ? '—' : paidMerchantCount.toLocaleString()}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Total recorded subscription payments</p>
           <p className="mt-2 text-3xl font-black text-slate-950">{loading ? '—' : currency.format(totalPaidKes)}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -119,6 +131,11 @@ export default function MerchantPaymentsPage() {
             />
           </label>
         </div>
+        {registerTruncated && (
+          <p className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Showing the latest {invoices.length.toLocaleString()} invoices. The totals above include all verified paid invoices.
+          </p>
+        )}
         {loading ? (
           <p role="status" className="flex items-center gap-2 p-6 text-sm font-semibold text-slate-500"><Loader2 size={16} className="animate-spin" /> Loading payment register…</p>
         ) : filteredInvoices.length === 0 ? (
