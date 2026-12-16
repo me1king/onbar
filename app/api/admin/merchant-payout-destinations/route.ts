@@ -161,7 +161,11 @@ export async function POST(request: Request) {
     if (new TextEncoder().encode(rawBody).byteLength > 8192) {
       return NextResponse.json({ error: 'Payout review request is too large.' }, { status: 413 });
     }
-    body = JSON.parse(rawBody) as typeof body;
+    const parsedBody: unknown = JSON.parse(rawBody);
+    if (parsedBody === null || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+      return NextResponse.json({ error: 'Choose a valid payout review decision.' }, { status: 400 });
+    }
+    body = parsedBody as typeof body;
   } catch {
     return NextResponse.json({ error: 'Choose a valid payout review decision.' }, { status: 400 });
   }

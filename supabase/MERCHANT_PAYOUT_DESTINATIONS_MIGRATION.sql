@@ -102,9 +102,9 @@ BEGIN
   IF p_user_id IS NULL
     OR p_email IS NULL OR length(trim(p_email)) > 254
     OR p_application_id IS NULL
-    OR p_method NOT IN ('mpesa', 'bank')
-    OR p_encrypted_details !~ '^[A-Za-z0-9_-]{40,4096}$'
-    OR p_account_last_four !~ '^[A-Za-z0-9]{4}$' THEN
+    OR p_method IS NULL OR p_method NOT IN ('mpesa', 'bank')
+    OR p_encrypted_details IS NULL OR p_encrypted_details !~ '^[A-Za-z0-9_-]{40,4096}$'
+    OR p_account_last_four IS NULL OR p_account_last_four !~ '^[A-Za-z0-9]{4}$' THEN
     RAISE EXCEPTION 'Payout destination details are invalid.';
   END IF;
 
@@ -181,9 +181,10 @@ DECLARE
   clean_note TEXT := NULLIF(trim(COALESCE(p_review_note, '')), '');
 BEGIN
   IF p_destination_id IS NULL OR p_application_id IS NULL
-    OR p_status NOT IN ('verified', 'rejected')
+    OR p_status IS NULL OR p_status NOT IN ('verified', 'rejected')
     OR p_actor IS NULL OR length(trim(p_actor)) < 3 OR length(trim(p_actor)) > 254
     OR p_review_note IS NOT NULL AND length(p_review_note) > 1000
+    OR p_independently_verified IS NULL
     OR p_status = 'verified' AND p_independently_verified IS NOT TRUE
     OR p_status = 'rejected' AND length(COALESCE(clean_note, '')) < 5 THEN
     RAISE EXCEPTION 'A valid payout destination review decision is required.';
