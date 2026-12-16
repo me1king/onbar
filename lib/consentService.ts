@@ -50,8 +50,10 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
 
     const authClients = [...new Set([supabase, marketSupabase]
         .filter((client): client is NonNullable<typeof client> => client !== null))];
-    let consentClient: NonNullable<typeof supabase> | null = null;
-    let resolvedUserId = userId;
+    const authenticatedAccounts: Array<{
+        client: NonNullable<typeof supabase>;
+        userId: string;
+    }> = [];
     const authErrors: Error[] = [];
 
     for (const client of authClients) {
@@ -69,32 +71,48 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
         }
         if (!authData.user) continue;
 
-        consentClient = client;
-        resolvedUserId ||= authData.user.id;
-        break;
+        if (userId && authData.user.id !== userId) continue;
+        authenticatedAccounts.push({ client, userId: authData.user.id });
     }
 
-    if (!consentClient) {
+    if (authenticatedAccounts.length === 0) {
+        if (userId) {
+            throw new Error('The signed-in account could not be verified to sync these privacy choices.');
+        }
         if (authErrors.length) throw authErrors[authErrors.length - 1];
         return;
     }
 
     // Guest analytics consent is recorded on each opted-in session.
-    if (!resolvedUserId) return;
+    const syncErrors: Array<{ code?: string; message: string }> = [];
+    for (const account of authenticatedAccounts) {
+        const { error } = await account.client.from('user_consent').upsert({
+            user_id: account.userId,
+            anonymous_id: anonymousId,
+            ...updated,
+            consent_source: 'privacy-settings',
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'user_id' });
+        if (error) {
+            syncErrors.push(error);
+            continue;
+        }
 
-    const { error: merchantPreferenceError } = await consentClient.rpc('save_customer_merchant_personalization', {
-        p_enabled: updated.merchant_personalization,
-        p_source: 'privacy-settings'
-    });
-    if (merchantPreferenceError) throw merchantPreferenceError;
+        const { error: auditError } = await account.client.rpc('save_customer_merchant_personalization', {
+            p_enabled: updated.merchant_personalization,
+            p_source: 'privacy-settings'
+        });
+        if (auditError) {
+            console.error('[Consent] Preferences were saved to the account, but the consent audit could not be updated:', auditError);
+        }
+        return;
+    }
 
-    const { error } = await consentClient.from('user_consent').upsert({
-        user_id: resolvedUserId,
-        anonymous_id: anonymousId,
-        ...updated,
-        updated_at: new Date().toISOString()
-    }, { onConflict: 'user_id' });
-    if (error) throw error;
+    const lastError = syncErrors[syncErrors.length - 1] || authErrors[authErrors.length - 1];
+    if (lastError && ['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205'].includes(lastError.code || '')) {
+        throw new Error('Your privacy choices could not be saved because the consent database setup is incomplete. Ask the site administrator to apply the required consent migrations.');
+    }
+    throw new Error('Your privacy choices could not be saved to your account. Check your connection and try again.');
 };
 
 /**

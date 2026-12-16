@@ -95,7 +95,9 @@ export default function CookieConsentBanner() {
             await sync;
         } catch (error) {
             console.error('[Consent] Could not sync privacy preferences:', error);
-            setSaveError('Your choice is saved on this device, but could not be synced to your account.');
+            setSaveError(error instanceof Error
+                ? `Your choice is saved on this device, but could not be synced to your account. ${error.message}`
+                : 'Your choice is saved on this device, but could not be synced to your account. Check your connection and try again.');
         }
     };
 
