@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity, ArrowLeft, LifeBuoy, RefreshCw, Send } from 'lucide-react';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { supabase } from '@/lib/supabaseClient';
 import { DEFAULT_MERCHANT_BILLING_COPY } from '@/lib/merchantBilling';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
@@ -40,6 +41,7 @@ export default function MerchantSupportPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [accountMessage, setAccountMessage] = useState('');
 
   const loadSupport = useCallback(async (accessToken: string, selectedId: string) => {
     const response = await fetch(`/api/merchant/support?applicationId=${encodeURIComponent(selectedId)}`, {
@@ -67,29 +69,67 @@ export default function MerchantSupportPage() {
     setApplicationId(nextId);
     if (!nextId) {
       setSnapshot(null);
-      return;
+      return false;
     }
     await loadSupport(accessToken, nextId);
+    return true;
   }, [loadSupport]);
 
   useEffect(() => {
     let active = true;
     async function initialize() {
+      const authClients = [...new Set([supabase, marketSupabase]
+        .filter((client): client is NonNullable<typeof client> => client !== null))];
+      const tokens = new Set<string>();
+      let sessionError: Error | null = null;
       try {
-        if (!marketSupabase) throw new Error('Merchant sign-in is not configured.');
-        const { data: { session }, error: sessionError } = await marketSupabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!session?.access_token) throw new Error('Sign in with the account linked to an approved merchant location.');
-        if (active) setToken(session.access_token);
-        const linkedApplicationId = new URLSearchParams(window.location.search).get('applicationId') || '';
-        if (linkedApplicationId) {
-          const support = await loadSupport(session.access_token, linkedApplicationId);
-          if (active) {
-            setApplicationId(linkedApplicationId);
-            setLocations([{ id: linkedApplicationId, business_name: support.businessName, trading_name: null }]);
+        if (authClients.length === 0) throw new Error('Merchant sign-in is not configured.');
+        for (const client of authClients) {
+          const { data: { session }, error: clientSessionError } = await client.auth.getSession();
+          if (clientSessionError) {
+            sessionError = clientSessionError;
+            continue;
           }
-        } else {
-          await loadSnapshot(session.access_token);
+          if (session?.access_token) tokens.add(session.access_token);
+        }
+        if (tokens.size === 0) {
+          if (active) setAccountMessage('Sign in with the verified account used for your approved merchant business.');
+          return;
+        }
+
+        const linkedApplicationId = new URLSearchParams(window.location.search).get('applicationId') || '';
+        let lastRequestError: Error | null = null;
+        let checkedAccount = false;
+        for (const accessToken of tokens) {
+          if (active) setToken(accessToken);
+          try {
+            if (linkedApplicationId) {
+              const support = await loadSupport(accessToken, linkedApplicationId);
+              checkedAccount = true;
+              if (active) {
+                setApplicationId(linkedApplicationId);
+                setLocations([{ id: linkedApplicationId, business_name: support.businessName, trading_name: null }]);
+              }
+              return;
+            }
+            if (await loadSnapshot(accessToken)) {
+              checkedAccount = true;
+              return;
+            }
+            checkedAccount = true;
+          } catch (cause) {
+            lastRequestError = cause instanceof Error ? cause : new Error('Merchant support could not be loaded.');
+          }
+        }
+
+        if (active) {
+          if (checkedAccount) {
+            setAccountMessage('No approved merchant business is linked to this sign-in yet. If you have applied, use the same verified email as your application and wait for approval.');
+          } else if (lastRequestError) {
+            setError(lastRequestError.message);
+          } else if (sessionError) {
+            setError(sessionError.message);
+          }
         }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : 'Merchant support could not be loaded.');
@@ -138,7 +178,21 @@ export default function MerchantSupportPage() {
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{message}</p>}
         {loading ? <p className="rounded-2xl bg-white p-6 text-sm text-slate-500">Loading merchant support…</p>
-          : locations.length === 0 ? <p className="rounded-2xl bg-white p-8 text-slate-600">No approved business location is linked to this account.</p>
+          : locations.length === 0 ? (
+            <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-slate-700">
+              <div>
+                <h2 className="font-black">Merchant business not linked</h2>
+                <p className="mt-2 text-sm leading-6">
+                  {accountMessage || 'No approved merchant business is linked to this account.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3 text-sm font-bold">
+                <Link href="/merchant/portal/login" className="rounded-lg bg-emerald-700 px-4 py-2 text-white">Sign in to merchant account</Link>
+                <Link href="/merchant/business" className="rounded-lg border border-slate-300 px-4 py-2">Check merchant application</Link>
+                <Link href="/merchant/onboarding" className="rounded-lg border border-slate-300 px-4 py-2">Apply to join OnBar</Link>
+              </div>
+            </section>
+          )
             : <>
               <label className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm font-bold">Business location
                 <select disabled={locations.length === 1} value={applicationId} onChange={event => void loadSnapshot(token, event.target.value).catch(cause => setError(cause instanceof Error ? cause.message : 'Merchant support records could not be loaded.'))} className="h-11 rounded-lg border border-slate-300 bg-white px-3 disabled:bg-slate-100">

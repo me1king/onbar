@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { marketSupabase } from './marketSupabaseClient';
 
 /**
  * ONLINE BAR: CONSENT ENGINE
@@ -47,22 +48,47 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
         window.dispatchEvent(new Event('ob-consent-updated'));
     }
 
-    if (!supabase) return;
+    const authClients = [...new Set([supabase, marketSupabase]
+        .filter((client): client is NonNullable<typeof client> => client !== null))];
+    let consentClient: NonNullable<typeof supabase> | null = null;
+    let resolvedUserId = userId;
+    const authErrors: Error[] = [];
 
-    const { data: authData, error: authError } = await supabase.auth.getUser();
-    if (authError) throw authError;
-    const resolvedUserId = userId || authData.user?.id;
+    for (const client of authClients) {
+        const { data: sessionData, error: sessionError } = await client.auth.getSession();
+        if (sessionError) {
+            authErrors.push(sessionError);
+            continue;
+        }
+        if (!sessionData.session?.access_token) continue;
+
+        const { data: authData, error: authError } = await client.auth.getUser(sessionData.session.access_token);
+        if (authError) {
+            authErrors.push(authError);
+            continue;
+        }
+        if (!authData.user) continue;
+
+        consentClient = client;
+        resolvedUserId ||= authData.user.id;
+        break;
+    }
+
+    if (!consentClient) {
+        if (authErrors.length) throw authErrors[authErrors.length - 1];
+        return;
+    }
 
     // Guest analytics consent is recorded on each opted-in session.
     if (!resolvedUserId) return;
 
-    const { error: merchantPreferenceError } = await supabase.rpc('save_customer_merchant_personalization', {
+    const { error: merchantPreferenceError } = await consentClient.rpc('save_customer_merchant_personalization', {
         p_enabled: updated.merchant_personalization,
         p_source: 'privacy-settings'
     });
     if (merchantPreferenceError) throw merchantPreferenceError;
 
-    const { error } = await supabase.from('user_consent').upsert({
+    const { error } = await consentClient.from('user_consent').upsert({
         user_id: resolvedUserId,
         anonymous_id: anonymousId,
         ...updated,
