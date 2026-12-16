@@ -1,5 +1,6 @@
 import 'server-only';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
+import { classifyPayHeroPaymentStatus } from '@/lib/paymentReconciliation.mjs';
 
 const PAYHERO_API = 'https://backend.payhero.co.ke/api/v2';
 
@@ -86,7 +87,7 @@ export async function initializePayHeroOrderPayment(input: {
     throw new Error(`PayHero returned an invalid response (${response.status}).`);
   }
   const result = normalizePayHeroResponse(payload, response.status);
-  if (!response.ok || result.success !== true || result.status !== 'QUEUED'
+  if (!response.ok || result.success !== true || classifyPayHeroPaymentStatus(result.status) !== 'pending'
       || !result.reference?.trim() || !result.CheckoutRequestID?.trim()) {
     throw new Error(`PayHero could not confirm the M-Pesa request (${response.status}).`);
   }

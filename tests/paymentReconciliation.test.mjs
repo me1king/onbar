@@ -24,6 +24,8 @@ const validPayment = {
 test('PayHero status classification only marks known terminal states', () => {
   assert.equal(classifyPayHeroPaymentStatus('QUEUED'), 'pending');
   assert.equal(classifyPayHeroPaymentStatus('PENDING'), 'pending');
+  assert.equal(classifyPayHeroPaymentStatus('queued'), 'pending');
+  assert.equal(classifyPayHeroPaymentStatus('Pending'), 'pending');
   assert.equal(classifyPayHeroPaymentStatus('FAILED'), 'failed');
   assert.equal(classifyPayHeroPaymentStatus('SUCCESS'), 'success');
   assert.equal(classifyPayHeroPaymentStatus('CANCELLED'), 'review');
@@ -66,6 +68,29 @@ test('merchant subscription payment needs a matching successful callback and Pay
   assert.equal(isVerifiedMerchantSubscriptionPayment({
     ...input,
     transaction: { ...input.transaction, externalReference: 'OBP-other' }
+  }), false);
+  assert.equal(isVerifiedMerchantSubscriptionPayment({
+    ...input,
+    transaction: {
+      ...input.transaction,
+      checkoutRequestId: undefined,
+      externalReference: undefined,
+      amount: undefined,
+      currency: undefined
+    }
+  }), true);
+  assert.equal(isVerifiedMerchantSubscriptionPayment({
+    ...input,
+    transaction: { ...input.transaction, currency: 'USD' }
+  }), false);
+  assert.equal(isVerifiedMerchantSubscriptionPayment({
+    ...input,
+    transaction: { ...input.transaction, amount: 2501 }
+  }), false);
+  assert.equal(isVerifiedMerchantSubscriptionPayment({
+    ...input,
+    expectedAmountKsh: 0,
+    callbackAmountKsh: 0
   }), false);
 });
 
