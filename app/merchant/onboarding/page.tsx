@@ -1440,7 +1440,7 @@ export default function MerchantOnboarding() {
                 );
               })}
               <div className="rounded-xl bg-amber-50 p-4 text-xs leading-5 text-amber-900">
-                Payout details are collected only after verification through an approved settlement workflow. Submitting an application does not activate a merchant account or publish products.
+                Add payout details after your business is approved in Merchant → Payments and settlement. Finance must independently verify the recipient before any manual settlement; submitting an application does not activate a merchant account or publish products.
               </div>
               <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-4 text-xs leading-5 text-slate-600">
                 <input type="checkbox" checked={privacyAcknowledged} onChange={event => setPrivacyAcknowledged(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-primary" />

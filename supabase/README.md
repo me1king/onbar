@@ -16,6 +16,24 @@ shop has stock, a per-unit payout price, or delivered-order records. Those
 records are not proof of settlement; confirm payout with Market Operations.
 No checklist-specific migration is required.
 
+## Online Bar merchant payout destinations
+
+After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
+`MERCHANT_PAYOUT_DESTINATIONS_MIGRATION.sql`. Configure the server-only
+`PAYMENT_CREDENTIAL_ENCRYPTION_KEY` as a base64-encoded random 32-byte key
+(the same key can be used by the existing encrypted payment-credential
+storage). Approved merchant owners can submit an M-Pesa wallet or bank
+destination from **Merchant → Order-to-payout reconciliation**. Destination
+details are encrypted at rest; direct database access is service-role-only.
+Only admins with payout permission can view full account details or review a
+destination. A change returns the destination to pending review and appends an
+audit event. Finance must independently verify the recipient and destination.
+This only records where a future manual settlement should go: it does not
+calculate an amount, create a payable, initiate a transfer, or confirm funds
+were sent. Automated merchant disbursements and a verified payout ledger still
+require a separately configured provider integration.
+
 ## Merchant pilot offers and billing
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and

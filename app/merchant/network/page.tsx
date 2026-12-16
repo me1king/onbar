@@ -535,7 +535,8 @@ function MerchantPaymentsPanel({
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm leading-6 text-amber-100">
-        Payments are not yet connected to a verified merchant payout ledger or M-Pesa disbursement. The delivered item values below are taken from this merchant&apos;s order records; they are not earnings, a balance owed, or a payout promise.
+      Merchant payout destinations can be saved and independently reviewed, but automated disbursement and a verified payout ledger are not connected. The delivered item values below are taken from this merchant&apos;s order records; they are not earnings, a balance owed, or a payout promise.
+      <Link href="/merchant/reconciliation#payout-destination" className="ml-1 font-black underline underline-offset-2">Manage payout destination and reconciliation</Link>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <article className="rounded-xl border border-white/10 bg-[#1a1b1e] p-4">
@@ -605,7 +606,7 @@ function MerchantPaymentsPanel({
         {latestRequest
           ? <p className="mt-2 text-sm text-zinc-300">Your statement request was recorded for OnBar Finance on {dateTime(latestRequest.created_at)}. This is a request only; it does not create or confirm a payout.</p>
           : <p className="mt-2 text-sm text-zinc-400">A statement request will be recorded in this merchant account and visible in the Admin merchant audit history.</p>}
-        <p className="mt-3 text-xs leading-5 text-zinc-500">Payout destination setup, verification, fees, payout schedule, refunds, and settlement amounts require finance configuration and are not enabled here.</p>
+        <p className="mt-3 text-xs leading-5 text-zinc-500">Payout destination setup and review are available in Order-to-payout reconciliation. Fees, payout schedule, refunds, settlement amounts, and actual disbursement still require finance configuration and are not enabled here.</p>
       </section>
     </div>
   );

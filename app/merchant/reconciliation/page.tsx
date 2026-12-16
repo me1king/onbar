@@ -5,6 +5,20 @@ import Link from 'next/link';
 import { marketSupabase } from '@/lib/marketSupabaseClient';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
+type PayoutDestination = {
+  id: string;
+  method: 'mpesa' | 'bank';
+  payeeName: string;
+  mpesaPhone?: string;
+  bankName?: string;
+  branchName?: string;
+  accountNumber?: string;
+  accountLastFour: string;
+  status: 'pending_review' | 'verified' | 'rejected';
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+};
 type ReconciliationOrder = {
   orderId: number;
   deliveredAt: string;
@@ -55,25 +69,65 @@ export default function MerchantReconciliationPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [applicationId, setApplicationId] = useState('');
   const [orders, setOrders] = useState<ReconciliationOrder[]>([]);
+  const [payoutDestination, setPayoutDestination] = useState<PayoutDestination | null>(null);
+  const [payoutMethod, setPayoutMethod] = useState<'mpesa' | 'bank'>('mpesa');
+  const [payeeName, setPayeeName] = useState('');
+  const [mpesaPhone, setMpesaPhone] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [payoutLoading, setPayoutLoading] = useState(false);
+  const [savingPayout, setSavingPayout] = useState(false);
+  const [payoutError, setPayoutError] = useState('');
+  const [payoutMessage, setPayoutMessage] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const loadOrders = useCallback(async (accessToken: string, id: string) => {
-    const response = await fetch(`/api/merchant/reconciliation?applicationId=${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store'
-    });
-    const result = await response.json() as {
-      locations?: Location[];
-      orders?: ReconciliationOrder[];
-      truncated?: boolean;
-      error?: string;
-    };
-    if (!response.ok) throw new Error(result.error || 'Could not load reconciliation records.');
-    setOrders(result.orders || []);
-    setTruncated(result.truncated === true);
-    if (result.locations) setLocations(result.locations);
+    setPayoutLoading(true);
+    try {
+      const response = await fetch(`/api/merchant/reconciliation?applicationId=${encodeURIComponent(id)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+      const result = await response.json() as {
+        locations?: Location[];
+        orders?: ReconciliationOrder[];
+        truncated?: boolean;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(result.error || 'Could not load reconciliation records.');
+      setOrders(result.orders || []);
+      setTruncated(result.truncated === true);
+      if (result.locations) setLocations(result.locations);
+      try {
+        const payoutResponse = await fetch(`/api/merchant/payout-destination?applicationId=${encodeURIComponent(id)}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store'
+        });
+        const payoutResult = await payoutResponse.json() as {
+          destination?: PayoutDestination | null;
+          error?: string;
+        };
+        if (!payoutResponse.ok) throw new Error(payoutResult.error || 'Payout destination could not be loaded.');
+        const destination = payoutResult.destination || null;
+        setPayoutDestination(destination);
+        setPayoutMethod(destination?.method || 'mpesa');
+        setPayeeName(destination?.payeeName || '');
+        setMpesaPhone(destination?.mpesaPhone || '');
+        setBankName(destination?.bankName || '');
+        setBranchName(destination?.branchName || '');
+        setAccountNumber(destination?.accountNumber || '');
+        setPayoutError('');
+        setPayoutMessage('');
+      } catch (payoutLoadError) {
+        setPayoutDestination(null);
+        setPayoutError(payoutLoadError instanceof Error ? payoutLoadError.message : 'Payout destination could not be loaded.');
+      }
+    } finally {
+      setPayoutLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -119,6 +173,7 @@ export default function MerchantReconciliationPage() {
   async function changeLocation(id: string) {
     setApplicationId(id);
     setOrders([]);
+    setPayoutDestination(null);
     setError('');
     setLoading(true);
     try {
@@ -127,6 +182,45 @@ export default function MerchantReconciliationPage() {
       setError(cause instanceof Error ? cause.message : 'Could not load this location’s records.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function savePayoutDestination(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || !applicationId) return;
+    setSavingPayout(true);
+    setPayoutError('');
+    setPayoutMessage('');
+    try {
+      const response = await fetch('/api/merchant/payout-destination', {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          applicationId,
+          method: payoutMethod,
+          payeeName,
+          ...(payoutMethod === 'mpesa'
+            ? { mpesaPhone }
+            : { bankName, branchName, accountNumber })
+        })
+      });
+      const result = await response.json() as {
+        destination?: PayoutDestination;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.destination) {
+        throw new Error(result.error || 'Payout destination could not be saved.');
+      }
+      setPayoutDestination(result.destination);
+      setPayoutMessage(result.message || 'Payout destination submitted for finance verification.');
+    } catch (cause) {
+      setPayoutError(cause instanceof Error ? cause.message : 'Payout destination could not be saved.');
+    } finally {
+      setSavingPayout(false);
     }
   }
 
@@ -154,7 +248,6 @@ export default function MerchantReconciliationPage() {
         </aside>
 
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
-
         {locations.length > 0 && (
           <label className="grid max-w-xl gap-2 text-sm font-bold">
             Approved business location
@@ -168,6 +261,139 @@ export default function MerchantReconciliationPage() {
               ))}
             </select>
           </label>
+        )}
+
+        {!loading && applicationId && (
+          <section id="payout-destination" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-black">Where should merchant payouts go?</h2>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                  Save the M-Pesa wallet or bank account for this approved location. Details are encrypted and visible only to this owner account and payout-authorized finance staff.
+                </p>
+              </div>
+              {payoutDestination && (
+                <span className={`rounded-full px-3 py-1 text-xs font-black ${
+                  payoutDestination.status === 'verified'
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : payoutDestination.status === 'rejected'
+                      ? 'bg-rose-100 text-rose-900'
+                      : 'bg-amber-100 text-amber-900'
+                }`}>
+                  {payoutDestination.status === 'verified'
+                    ? 'Destination verified'
+                    : payoutDestination.status === 'rejected'
+                      ? 'Correction requested'
+                      : 'Awaiting finance review'}
+                </span>
+              )}
+            </div>
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+              Saving details does not trigger a transfer or confirm earnings. Finance must independently verify the recipient before any manual settlement; automated payouts are not connected.
+            </p>
+            {payoutDestination?.reviewNote && (
+              <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                Finance note: {payoutDestination.reviewNote}
+              </p>
+            )}
+            {payoutError && <p role="alert" className="mt-3 text-sm font-semibold text-rose-700">{payoutError}</p>}
+            {payoutMessage && <p role="status" className="mt-3 text-sm font-semibold text-emerald-800">{payoutMessage}</p>}
+            {payoutLoading
+              ? <p role="status" className="mt-4 text-sm text-slate-500">Loading saved payout details…</p>
+              : (
+                <form onSubmit={savePayoutDestination} className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="grid gap-1 text-sm font-bold">
+                    Payout method
+                    <select
+                      value={payoutMethod}
+                      onChange={event => setPayoutMethod(event.target.value as 'mpesa' | 'bank')}
+                      className="h-11 rounded-lg border border-slate-300 bg-white px-3"
+                    >
+                      <option value="mpesa">M-Pesa wallet</option>
+                      <option value="bank">Bank transfer</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-sm font-bold">
+                    Account holder / recipient name
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={160}
+                      value={payeeName}
+                      onChange={event => setPayeeName(event.target.value)}
+                      autoComplete="name"
+                      className="h-11 rounded-lg border border-slate-300 px-3 font-normal"
+                    />
+                  </label>
+                  {payoutMethod === 'mpesa' ? (
+                    <label className="grid gap-1 text-sm font-bold sm:col-span-2">
+                      M-Pesa wallet phone number
+                      <input
+                        required
+                        type="tel"
+                        inputMode="tel"
+                        maxLength={20}
+                        value={mpesaPhone}
+                        onChange={event => setMpesaPhone(event.target.value)}
+                        placeholder="07XX XXX XXX or +2547XX XXX XXX"
+                        autoComplete="tel"
+                        className="h-11 rounded-lg border border-slate-300 px-3 font-normal"
+                      />
+                    </label>
+                  ) : (
+                    <>
+                      <label className="grid gap-1 text-sm font-bold">
+                        Bank name
+                        <input
+                          required
+                          minLength={2}
+                          maxLength={120}
+                          value={bankName}
+                          onChange={event => setBankName(event.target.value)}
+                          autoComplete="organization"
+                          className="h-11 rounded-lg border border-slate-300 px-3 font-normal"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-sm font-bold">
+                        Branch (optional)
+                        <input
+                          maxLength={120}
+                          value={branchName}
+                          onChange={event => setBranchName(event.target.value)}
+                          className="h-11 rounded-lg border border-slate-300 px-3 font-normal"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-sm font-bold sm:col-span-2">
+                        Bank account number
+                        <input
+                          required
+                          minLength={5}
+                          maxLength={40}
+                          value={accountNumber}
+                          onChange={event => setAccountNumber(event.target.value)}
+                          autoComplete="off"
+                          className="h-11 rounded-lg border border-slate-300 px-3 font-normal"
+                        />
+                      </label>
+                    </>
+                  )}
+                  {payoutDestination && (
+                    <p className="text-xs text-slate-500 sm:col-span-2">
+                      Saved destination ends in {payoutDestination.accountLastFour}. Changing details sends them for verification again.
+                    </p>
+                  )}
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={savingPayout || payoutLoading}
+                      className="inline-flex min-h-11 items-center rounded-xl bg-emerald-800 px-5 text-sm font-black text-white disabled:opacity-50"
+                    >
+                      {savingPayout ? 'Saving securely…' : payoutDestination ? 'Update payout details' : 'Save payout details'}
+                    </button>
+                  </div>
+                </form>
+              )}
+          </section>
         )}
 
         {loading ? <p role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-500">Loading delivered order evidence…</p>

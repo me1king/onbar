@@ -45,6 +45,33 @@ interface ExpiringDocument {
   expired: boolean;
 }
 
+interface AdminPayoutDestination {
+  id: string;
+  applicationId: string;
+  method: 'mpesa' | 'bank';
+  payeeName: string;
+  mpesaPhone?: string;
+  bankName?: string;
+  branchName?: string;
+  accountNumber?: string;
+  accountLastFour: string;
+  status: 'pending_review' | 'verified' | 'rejected';
+  submittedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+}
+
+interface PendingMerchantPayoutDestination {
+  id: string;
+  applicationId: string;
+  businessName: string;
+  method: 'mpesa' | 'bank';
+  accountLastFour: string;
+  status: 'pending_review';
+  submittedAt: string;
+}
+
 interface Application {
   id: string;
   merchant_code: string | null;
@@ -192,6 +219,12 @@ export default function MerchantApplicationsPage() {
   const [requestingDocumentLink, setRequestingDocumentLink] = useState(false);
   const [alcoholChecksByApplication, setAlcoholChecksByApplication] = useState<Record<string, Record<string, boolean>>>({});
   const [documentPreview, setDocumentPreview] = useState<{ name: string; url: string; contentType: string } | null>(null);
+  const [adminPayoutDestination, setAdminPayoutDestination] = useState<AdminPayoutDestination | null>(null);
+  const [payoutDestinationError, setPayoutDestinationError] = useState('');
+  const [payoutDestinationWorking, setPayoutDestinationWorking] = useState(false);
+  const [confirmedPayoutVerification, setConfirmedPayoutVerification] = useState(false);
+  const [pendingPayoutDestinations, setPendingPayoutDestinations] = useState<PendingMerchantPayoutDestination[]>([]);
+  const [payoutQueueError, setPayoutQueueError] = useState('');
 
   const fetchApplications = useCallback(async (append = false) => {
     if (append) setLoadingMoreApplications(true);
@@ -213,6 +246,24 @@ export default function MerchantApplicationsPage() {
       loadedApplicationsCount.current = offset + rows.length;
       setApplications(current => append ? [...current, ...rows] : rows);
       setTotalApplicationCount(result.totalCount || 0);
+      try {
+        const payoutResponse = await fetch('/api/admin/merchant-payout-destinations?status=pending_review', { cache: 'no-store' });
+        const payoutResult = await payoutResponse.json() as {
+          destinations?: PendingMerchantPayoutDestination[];
+          error?: string;
+        };
+        if (payoutResponse.status === 403) {
+          setPendingPayoutDestinations([]);
+          setPayoutQueueError('');
+        } else if (!payoutResponse.ok) {
+          throw new Error(payoutResult.error || 'Pending payout destination queue could not be loaded.');
+        } else {
+          setPendingPayoutDestinations(payoutResult.destinations || []);
+          setPayoutQueueError('');
+        }
+      } catch (queueError) {
+        setPayoutQueueError(queueError instanceof Error ? queueError.message : 'Pending payout destination queue could not be loaded.');
+      }
     } catch (fetchError) {
       setError(fetchError instanceof Error ? fetchError.message : 'Applications could not be loaded.');
     } finally {
@@ -232,12 +283,72 @@ export default function MerchantApplicationsPage() {
       if (!response.ok || !result.application) throw new Error(result.error || 'Application detail could not be loaded.');
       setSelected(result.application);
       setEvents(result.events || []);
+      setAdminPayoutDestination(null);
+      setPayoutDestinationError('');
+      setConfirmedPayoutVerification(false);
+      if (result.application.status === 'approved') {
+        const payoutResponse = await fetch(`/api/admin/merchant-payout-destinations?applicationId=${encodeURIComponent(id)}`, { cache: 'no-store' });
+        const payoutResult = await payoutResponse.json() as {
+          destination?: AdminPayoutDestination | null;
+          unavailableReason?: string;
+          error?: string;
+        };
+        if (payoutResponse.ok) {
+          setAdminPayoutDestination(payoutResult.destination || null);
+          if (payoutResult.unavailableReason) setPayoutDestinationError(payoutResult.unavailableReason);
+        } else {
+          setPayoutDestinationError(payoutResult.error || 'Payout destination access is unavailable.');
+        }
+      }
     } catch (fetchError) {
       setError(fetchError instanceof Error ? fetchError.message : 'Application detail could not be loaded.');
     } finally {
       setDetailLoading(false);
     }
   }, []);
+
+  const reviewPayoutDestination = async (status: 'verified' | 'rejected') => {
+    if (!selected || !adminPayoutDestination || adminPayoutDestination.status !== 'pending_review') return;
+    if (status === 'verified' && !confirmedPayoutVerification) {
+      setPayoutDestinationError('Confirm you independently verified the account holder and destination before marking it verified.');
+      return;
+    }
+    const note = status === 'rejected'
+      ? window.prompt('Explain what the merchant must correct (at least 5 characters):', '')
+      : '';
+    if (status === 'rejected' && (note === null || note.trim().length < 5)) return;
+    setPayoutDestinationWorking(true);
+    setPayoutDestinationError('');
+    setMessage(null);
+    try {
+      const response = await fetch('/api/admin/merchant-payout-destinations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          applicationId: selected.id,
+          destinationId: adminPayoutDestination.id,
+          status,
+          note: note || undefined,
+          independentlyVerified: status === 'verified' && confirmedPayoutVerification
+        })
+      });
+      const result = await response.json() as {
+        destination?: { status: AdminPayoutDestination['status'] };
+        error?: string;
+      };
+      if (!response.ok || !result.destination) {
+        throw new Error(result.error || 'Payout destination review could not be saved.');
+      }
+      setMessage(status === 'verified'
+        ? 'Payout destination verified. This does not initiate a payout.'
+        : 'Correction requested. The merchant must submit updated details for review.');
+      await fetchDetail(selected.id);
+    } catch (reviewError) {
+      setPayoutDestinationError(reviewError instanceof Error ? reviewError.message : 'Payout destination review could not be saved.');
+    } finally {
+      setPayoutDestinationWorking(false);
+    }
+  };
 
   useEffect(() => {
     const refresh = () => {
@@ -528,6 +639,34 @@ export default function MerchantApplicationsPage() {
         ) : <p className="mt-2 text-xs text-amber-900">No document expiry dates within the next 30 days are recorded.</p>}
       </Card>
 
+      {pendingPayoutDestinations.length > 0 && (
+        <Card className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-none">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-black uppercase text-emerald-950">Payout destinations awaiting finance review</h2>
+              <p className="mt-1 text-xs text-emerald-900">Confirm each recipient independently before verifying. Full details are shown only after opening a business record.</p>
+            </div>
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-black text-emerald-900">{pendingPayoutDestinations.length} pending</span>
+          </div>
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
+            {pendingPayoutDestinations.map(destination => (
+              <button
+                key={destination.id}
+                type="button"
+                onClick={() => void fetchDetail(destination.applicationId)}
+                className="rounded-xl border border-emerald-200 bg-white p-3 text-left text-sm hover:bg-emerald-100"
+              >
+                <span className="font-black">{destination.businessName}</span>
+                <span className="mt-1 block text-xs text-slate-600">
+                  {destination.method === 'mpesa' ? 'M-Pesa' : 'Bank'} · ends {destination.accountLastFour} · submitted {new Date(destination.submittedAt).toLocaleDateString('en-KE')}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
+      {payoutQueueError && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{payoutQueueError}</p>}
+
       <Card className="mb-6 flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-sm font-black uppercase tracking-wide text-slate-900">Application document uploads</h2>
@@ -771,7 +910,7 @@ export default function MerchantApplicationsPage() {
               </section>
 
               <section className="rounded-2xl border border-slate-200 bg-white p-4">
-                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">Submitted payout destination</h3>
+                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">Application-declared M-Pesa till (unverified)</h3>
                 {selected.alcohol_onboarding?.mpesaTill ? (
                   <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                     <p><span className="font-bold text-slate-500">M-Pesa till:</span> {selected.alcohol_onboarding.mpesaTill}</p>
@@ -782,6 +921,91 @@ export default function MerchantApplicationsPage() {
                   <p className="mt-2 text-sm text-slate-600">No payout destination was collected with this application. Verify payment details through the approved merchant process before settlement.</p>
                 )}
               </section>
+
+              {selected.status === 'approved' && (
+                <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wide text-emerald-950">Merchant payout destination</h3>
+                      <p className="mt-1 text-xs leading-5 text-emerald-900">Private account details are available only to admins with payout permission. Verify the destination independently before approving it.</p>
+                    </div>
+                    {adminPayoutDestination && (
+                      <span className={`rounded-full px-3 py-1 text-xs font-black ${
+                        adminPayoutDestination.status === 'verified'
+                          ? 'bg-emerald-200 text-emerald-950'
+                          : adminPayoutDestination.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-900'
+                            : 'bg-amber-100 text-amber-950'
+                      }`}>
+                        {adminPayoutDestination.status === 'verified'
+                          ? 'Destination verified'
+                          : adminPayoutDestination.status === 'rejected'
+                            ? 'Correction requested'
+                            : 'Pending review'}
+                      </span>
+                    )}
+                  </div>
+                  {payoutDestinationError && (
+                    <p role="alert" className="mt-3 rounded-lg border border-rose-200 bg-white p-3 text-sm text-rose-800">{payoutDestinationError}</p>
+                  )}
+                  {adminPayoutDestination ? (
+                    <div className="mt-4 space-y-3 rounded-xl border border-emerald-100 bg-white p-4">
+                      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                        <div><dt className="text-xs font-semibold text-slate-500">Method</dt><dd className="mt-1 font-bold">{adminPayoutDestination.method === 'mpesa' ? 'M-Pesa wallet' : 'Bank transfer'}</dd></div>
+                        <div><dt className="text-xs font-semibold text-slate-500">Recipient / account holder</dt><dd className="mt-1 font-bold">{adminPayoutDestination.payeeName}</dd></div>
+                        {adminPayoutDestination.method === 'mpesa' ? (
+                          <div><dt className="text-xs font-semibold text-slate-500">Wallet number</dt><dd className="mt-1 font-bold">{adminPayoutDestination.mpesaPhone}</dd></div>
+                        ) : (
+                          <>
+                            <div><dt className="text-xs font-semibold text-slate-500">Bank</dt><dd className="mt-1 font-bold">{adminPayoutDestination.bankName}</dd></div>
+                            <div><dt className="text-xs font-semibold text-slate-500">Branch</dt><dd className="mt-1 font-bold">{adminPayoutDestination.branchName || 'Not provided'}</dd></div>
+                            <div><dt className="text-xs font-semibold text-slate-500">Account number</dt><dd className="mt-1 font-bold">{adminPayoutDestination.accountNumber}</dd></div>
+                          </>
+                        )}
+                        <div><dt className="text-xs font-semibold text-slate-500">Submitted</dt><dd className="mt-1 font-bold">{new Date(adminPayoutDestination.submittedAt).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' })}</dd></div>
+                        {adminPayoutDestination.reviewedBy && <div><dt className="text-xs font-semibold text-slate-500">Reviewed by</dt><dd className="mt-1 font-bold">{adminPayoutDestination.reviewedBy}</dd></div>}
+                      </dl>
+                      {adminPayoutDestination.reviewNote && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">Finance note: {adminPayoutDestination.reviewNote}</p>}
+                      {adminPayoutDestination.status === 'pending_review' && (
+                        <>
+                          <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+                            <input
+                              type="checkbox"
+                              checked={confirmedPayoutVerification}
+                              onChange={event => setConfirmedPayoutVerification(event.target.checked)}
+                              className="mt-1"
+                            />
+                            <span>I independently confirmed that the named recipient and destination belong to this approved merchant using a trusted verification process.</span>
+                          </label>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              disabled={payoutDestinationWorking || !confirmedPayoutVerification}
+                              onClick={() => void reviewPayoutDestination('verified')}
+                              className="rounded-xl"
+                            >
+                              {payoutDestinationWorking && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                              Verify destination
+                            </Button>
+                            <Button
+                              type="button"
+                              disabled={payoutDestinationWorking}
+                              onClick={() => void reviewPayoutDestination('rejected')}
+                              variant="outline"
+                              className="rounded-xl text-rose-700"
+                            >
+                              Request correction
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : !payoutDestinationError ? (
+                    <p className="mt-3 rounded-xl border border-emerald-100 bg-white p-3 text-sm text-slate-600">The merchant has not submitted a payout destination for this approved location.</p>
+                  ) : null}
+                  <p className="mt-3 text-xs leading-5 text-slate-600">Verification confirms the saved destination only. It does not create a payable, authorize a transfer, or confirm that funds were sent.</p>
+                </section>
+              )}
 
               {(selected.documents_deferred || missingRequiredDocs(selected).length > 0) && ['submitted', 'under_review', 'information_requested'].includes(selected.status) && (
                 <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
