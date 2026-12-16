@@ -337,7 +337,13 @@ const statusLabels: Record<string, string> = {
   expired: 'Compliance expired',
   offer_price_updated: 'Price request submitted',
   offer_price_approved: 'Catalog price request approved',
-  offer_price_rejected: 'Catalog price request rejected'
+  offer_price_rejected: 'Catalog price request rejected',
+  merchant_payout_pending_review: 'Settlement prepared for finance review',
+  merchant_payout_approved: 'Settlement approved',
+  merchant_payout_processing: 'Manual settlement is being processed',
+  merchant_payout_paid: 'Settlement payment recorded',
+  merchant_payout_failed: 'Settlement attempt failed',
+  merchant_payout_rejected: 'Settlement request needs correction'
 };
 const documentLabels: Record<string, string> = {
   business_registration: 'Business registration',
@@ -535,8 +541,8 @@ function MerchantPaymentsPanel({
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm leading-6 text-amber-100">
-      Merchant payout destinations can be saved and independently reviewed, but automated disbursement and a verified payout ledger are not connected. The delivered item values below are taken from this merchant&apos;s order records; they are not earnings, a balance owed, or a payout promise.
-      <Link href="/merchant/reconciliation#payout-destination" className="ml-1 font-black underline underline-offset-2">Manage payout destination and reconciliation</Link>
+      Manual settlement tracking is available in reconciliation; automated disbursement is not connected. Delivered item values below are order evidence, not earnings, a balance owed, or a payout promise.
+      <Link href="/merchant/reconciliation#payout-history" className="ml-1 font-black underline underline-offset-2">View settlement history</Link>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <article className="rounded-xl border border-white/10 bg-[#1a1b1e] p-4">
@@ -868,10 +874,10 @@ function MerchantSalesOverview({
 
       <section className="rounded-2xl border border-white/10 bg-[#1a1b1e] p-5 sm:p-6">
         <h3 className="font-black text-white">Sales & payouts</h3>
-        <p className="mt-3 text-sm leading-6 text-zinc-400">Sales are calculated from the item quantities and prices recorded against this business&apos;s orders. They are order values, not verified earnings.</p>
+        <p className="mt-3 text-sm leading-6 text-zinc-400">Sales are calculated from the item quantities and prices recorded against this business&apos;s orders. Settlements use only payment-verified, delivered, merchant-traced items and finance-reviewed deductions.</p>
         <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
-          <p className="text-sm font-bold text-amber-200">Merchant payouts are not configured yet</p>
-          <p className="mt-1 text-xs leading-5 text-zinc-400">A withdrawable balance will appear only after OnBar configures the seller-share rules and connects a verified payout provider.</p>
+          <p className="text-sm font-bold text-amber-200">Manual settlement tracking is available</p>
+          <p className="mt-1 text-xs leading-5 text-zinc-400">Finance must review the agreed deductions and approve each batch. Transfers happen outside OnlineBar and are recorded here only with a real provider receipt.</p>
           {onGoToPayments && (
             <button
               type="button"
@@ -882,6 +888,9 @@ function MerchantSalesOverview({
               View delivered order records
             </button>
           )}
+          <Link href="/merchant/reconciliation#payout-history" className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-black text-amber-100 hover:bg-white/5">
+            View settlement history
+          </Link>
         </div>
       </section>
       <section className="grid gap-4 sm:grid-cols-2 xl:col-span-2">
@@ -1252,7 +1261,7 @@ function FoodMerchantTerminal({
         size: item.size
       }))
     }));
-    return shell('Payments', 'Delivered order records and finance statement requests. Recorded item values are not a payout or balance.', <>
+    return shell('Payments', 'Request finance review for eligible delivered orders; view settlement status in Order-to-payout reconciliation.', <>
       {foodOrdersError && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-200">{foodOrdersError}</p>}
       {foodOrdersLoading && <p role="status" className="rounded-xl border border-white/10 bg-[#1a1b1e] p-4 text-sm text-zinc-400">Loading delivered order records…</p>}
       <MerchantPaymentsPanel
@@ -1265,7 +1274,7 @@ function FoodMerchantTerminal({
           operation: 'request_payment_statement',
           applicationId: application.id,
           orderIds
-        }, 'Statement request recorded for OnBar Finance. It is not a payout request.')}
+        }, 'Finance request recorded. Eligible orders can be prepared for separate payout review; no transfer was initiated.')}
       />
     </>);
   }
@@ -1525,7 +1534,7 @@ function AlcoholMerchantTerminal({
         size: item.size
       }))
     }));
-    return panel('Payments and settlement', 'Delivered order records and finance statement requests. Recorded item values are not a payout or balance.',
+    return panel('Payments and settlement', 'Request finance review for eligible delivered orders. Approved settlement history appears in Order-to-payout reconciliation.',
       <MerchantPaymentsPanel
         application={application}
         orders={paymentOrders}
@@ -1536,7 +1545,7 @@ function AlcoholMerchantTerminal({
           operation: 'request_payment_statement',
           applicationId: application.id,
           orderIds
-        }, 'Statement request recorded for OnBar Finance. It is not a payout request.')}
+        }, 'Finance request recorded. Eligible orders can be prepared for separate payout review; no transfer was initiated.')}
       />);
   }
 

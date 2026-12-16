@@ -194,7 +194,13 @@ async function getApplicationWorkspace(database: SupabaseClient, application: Re
     database.from('merchant_application_events')
       .select('event_type, details, created_at')
       .eq('application_id', applicationId)
-      .in('event_type', ['submitted', 'under_review', 'information_requested', 'approved', 'rejected', 'suspended', 'expired', 'availability_updated', 'food_campaign_requested', 'alcohol_campaign_requested', 'alcohol_rules_updated', 'offer_price_updated', 'offer_price_approved', 'offer_price_rejected', 'stock_confirmed', 'payment_statement_requested'])
+      .in('event_type', [
+        'submitted', 'under_review', 'information_requested', 'approved', 'rejected', 'suspended', 'expired',
+        'availability_updated', 'food_campaign_requested', 'alcohol_campaign_requested', 'alcohol_rules_updated',
+        'offer_price_updated', 'offer_price_approved', 'offer_price_rejected', 'stock_confirmed',
+        'payment_statement_requested', 'merchant_payout_pending_review', 'merchant_payout_approved',
+        'merchant_payout_processing', 'merchant_payout_paid', 'merchant_payout_failed', 'merchant_payout_rejected'
+      ])
       .order('created_at', { ascending: false })
       .limit(100),
     database.from('merchant_product_batches')

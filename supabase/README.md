@@ -29,10 +29,23 @@ details are encrypted at rest; direct database access is service-role-only.
 Only admins with payout permission can view full account details or review a
 destination. A change returns the destination to pending review and appends an
 audit event. Finance must independently verify the recipient and destination.
-This only records where a future manual settlement should go: it does not
-calculate an amount, create a payable, initiate a transfer, or confirm funds
-were sent. Automated merchant disbursements and a verified payout ledger still
-require a separately configured provider integration.
+This destination migration only records where a future manual settlement
+should go. To enable the audited settlement queue, also apply
+`MERCHANT_SETTLEMENT_LEDGER_MIGRATION.sql`. Finance can prepare a settlement
+from an owner-submitted statement request only when its orders are
+payment-verified, delivered, and merchant-traced. The server calculates gross
+item sales and the net KSh amount; Finance must enter commission, allocated
+refunds/fees, adjustments, and their evidence according to the merchant's
+agreement. A second payout-authorized admin must approve before a manual
+transfer can be recorded. Merchants can view pending, approved, failed, and
+paid states and the recorded receipt in **Merchant → Order-to-payout
+reconciliation**. The ledger records externally executed transfers only: it
+does not initiate them. PayHero and Daraja checkout configuration is not a
+merchant-disbursement integration; automated transfers and provider callbacks
+remain unavailable until a separate disbursement provider and its production
+credentials are configured. The migration repairs a missing `batch_id` column
+on empty, partially created settlement tables; it stops with a specific error
+instead of guessing how to link existing rows if any are present.
 
 ## Merchant pilot offers and billing
 

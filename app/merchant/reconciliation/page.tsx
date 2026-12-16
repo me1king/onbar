@@ -36,6 +36,30 @@ type ReconciliationOrder = {
   feeAmountKsh: number | null;
   payoutState: 'not_recorded';
 };
+type MerchantSettlement = {
+  id: string;
+  grossSalesKsh: number;
+  commissionKsh: number;
+  allocatedRefundsKsh: number;
+  allocatedGatewayFeesKsh: number;
+  adjustmentKsh: number;
+  netAmountKsh: number;
+  status: 'pending_review' | 'approved' | 'processing' | 'paid' | 'failed' | 'rejected';
+  createdAt: string;
+  approvedAt: string | null;
+  paidAt: string | null;
+  paymentReference: string | null;
+  reviewNote: string | null;
+  orders: Array<{ orderId: number; grossSalesKsh: number }>;
+  attempts: Array<{
+    attemptNumber: number;
+    status: 'processing' | 'paid' | 'failed';
+    startedAt: string;
+    completedAt: string | null;
+    externalReference: string | null;
+    failureReason: string | null;
+  }>;
+};
 
 const money = (amount: number) => new Intl.NumberFormat('en-KE', {
   style: 'currency',
@@ -69,6 +93,9 @@ export default function MerchantReconciliationPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [applicationId, setApplicationId] = useState('');
   const [orders, setOrders] = useState<ReconciliationOrder[]>([]);
+  const [settlements, setSettlements] = useState<MerchantSettlement[]>([]);
+  const [settlementLoading, setSettlementLoading] = useState(false);
+  const [settlementError, setSettlementError] = useState('');
   const [payoutDestination, setPayoutDestination] = useState<PayoutDestination | null>(null);
   const [payoutMethod, setPayoutMethod] = useState<'mpesa' | 'bank'>('mpesa');
   const [payeeName, setPayeeName] = useState('');
@@ -83,6 +110,24 @@ export default function MerchantReconciliationPage() {
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const loadSettlements = useCallback(async (accessToken: string, id: string) => {
+    setSettlementLoading(true);
+    try {
+      const response = await fetch(`/api/merchant/settlements?applicationId=${encodeURIComponent(id)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+      const result = await response.json() as { settlements?: MerchantSettlement[]; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Settlement history could not be loaded.');
+      setSettlements(result.settlements || []);
+      setSettlementError('');
+    } catch (cause) {
+      setSettlementError(cause instanceof Error ? cause.message : 'Settlement history could not be loaded.');
+    } finally {
+      setSettlementLoading(false);
+    }
+  }, []);
 
   const loadOrders = useCallback(async (accessToken: string, id: string) => {
     setPayoutLoading(true);
@@ -125,10 +170,22 @@ export default function MerchantReconciliationPage() {
         setPayoutDestination(null);
         setPayoutError(payoutLoadError instanceof Error ? payoutLoadError.message : 'Payout destination could not be loaded.');
       }
+      await loadSettlements(accessToken, id);
     } finally {
       setPayoutLoading(false);
     }
-  }, []);
+  }, [loadSettlements]);
+
+  useEffect(() => {
+    if (!token || !applicationId) return;
+    const refresh = () => void loadSettlements(token, applicationId);
+    const interval = window.setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [applicationId, loadSettlements, token]);
 
   useEffect(() => {
     let active = true;
@@ -173,6 +230,7 @@ export default function MerchantReconciliationPage() {
   async function changeLocation(id: string) {
     setApplicationId(id);
     setOrders([]);
+    setSettlements([]);
     setPayoutDestination(null);
     setError('');
     setLoading(true);
@@ -413,6 +471,115 @@ export default function MerchantReconciliationPage() {
                     <span className="text-xs font-bold uppercase text-amber-800">Needs review</span>
                     <p className="mt-1 text-2xl font-black text-amber-950">{needsReview}</p>
                   </div>
+                </section>
+
+                <section id="payout-history" className="scroll-mt-24 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                    <div>
+                      <h2 className="font-black">Settlement history</h2>
+                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                        Finance reviews eligible delivered orders and records manual transfers here. An approved or processing batch is not confirmation of payment.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadSettlements(token, applicationId)}
+                      disabled={settlementLoading}
+                      className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold disabled:opacity-50"
+                    >
+                      {settlementLoading ? 'Refreshing…' : 'Refresh'}
+                    </button>
+                  </div>
+                  {settlementError && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 bg-rose-50 px-5 py-3">
+                      <p role="alert" className="text-sm font-semibold text-rose-800">{settlementError}</p>
+                      <button
+                        type="button"
+                        onClick={() => void loadSettlements(token, applicationId)}
+                        disabled={settlementLoading}
+                        className="text-sm font-bold text-rose-900 underline disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  {settlementLoading && settlements.length === 0
+                    ? <p role="status" className="px-5 py-6 text-sm text-slate-500">Loading settlement history…</p>
+                    : settlements.length === 0
+                      ? <p className="px-5 py-6 text-sm text-slate-500">No settlement batches have been recorded for this location yet.</p>
+                      : (
+                        <div className="divide-y divide-slate-100">
+                          {settlements.map(settlement => {
+                            const paidAttempt = [...settlement.attempts].reverse().find(attempt => attempt.status === 'paid');
+                            const receiptReference = settlement.paymentReference || paidAttempt?.externalReference || null;
+                            const statusStyle = settlement.status === 'paid'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : settlement.status === 'failed' || settlement.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-900'
+                                : settlement.status === 'pending_review'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : 'bg-sky-100 text-sky-900';
+                            const statusLabel = settlement.status === 'pending_review'
+                              ? 'Pending finance review'
+                              : settlement.status === 'approved'
+                                ? 'Approved — transfer not recorded'
+                                : settlement.status === 'processing'
+                                  ? 'Transfer in progress'
+                                  : settlement.status === 'paid'
+                                    ? 'Paid — receipt recorded'
+                                    : settlement.status === 'failed'
+                                      ? 'Transfer failed'
+                                      : 'Settlement rejected';
+                            return (
+                              <article key={settlement.id} className="space-y-4 p-5">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <h3 className="font-black">Settlement {settlement.id.slice(0, 8).toUpperCase()}</h3>
+                                    <p className="mt-1 text-xs text-slate-500">Requested {dateTime(settlement.createdAt)}</p>
+                                  </div>
+                                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusStyle}`}>{statusLabel}</span>
+                                </div>
+                                <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                                  <div className="rounded-lg bg-slate-50 p-3">
+                                    <dt className="text-xs font-semibold text-slate-500">Eligible item sales</dt>
+                                    <dd className="mt-1 font-bold">{money(settlement.grossSalesKsh)}</dd>
+                                  </div>
+                                  <div className="rounded-lg bg-slate-50 p-3">
+                                    <dt className="text-xs font-semibold text-slate-500">Commission</dt>
+                                    <dd className="mt-1 font-bold">{money(settlement.commissionKsh)}</dd>
+                                  </div>
+                                  <div className="rounded-lg bg-slate-50 p-3">
+                                    <dt className="text-xs font-semibold text-slate-500">Allocated refunds / fees</dt>
+                                    <dd className="mt-1 font-bold">{money(settlement.allocatedRefundsKsh + settlement.allocatedGatewayFeesKsh)}</dd>
+                                    <dd className="text-xs text-slate-500">Refunds {money(settlement.allocatedRefundsKsh)} · fees {money(settlement.allocatedGatewayFeesKsh)}</dd>
+                                  </div>
+                                  <div className="rounded-lg bg-emerald-50 p-3">
+                                    <dt className="text-xs font-semibold text-emerald-800">Net settlement amount</dt>
+                                    <dd className="mt-1 font-black text-emerald-950">{money(settlement.netAmountKsh)}</dd>
+                                    {settlement.adjustmentKsh !== 0 && <dd className="text-xs text-emerald-800">Adjustment {money(settlement.adjustmentKsh)}</dd>}
+                                  </div>
+                                </dl>
+                                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
+                                  <span>Orders: {settlement.orders.map(order => `#${order.orderId}`).join(', ') || 'Not listed'}</span>
+                                  {settlement.approvedAt && <span>Approved {dateTime(settlement.approvedAt)}</span>}
+                                  {settlement.paidAt && <span>Paid {dateTime(settlement.paidAt)}</span>}
+                                  {receiptReference && settlement.status === 'paid' && (
+                                    <span className="font-bold text-emerald-800">Receipt reference: {receiptReference}</span>
+                                  )}
+                                </div>
+                                {settlement.reviewNote && (
+                                  <p className={`rounded-lg px-3 py-2 text-xs leading-5 ${settlement.status === 'rejected' || settlement.status === 'failed' ? 'bg-rose-50 text-rose-900' : 'bg-slate-50 text-slate-700'}`}>
+                                    Finance note: {settlement.reviewNote}
+                                  </p>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
+                  <p className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-600">
+                    Transfers are made outside OnlineBar. A payment is confirmed only when Finance records the actual receipt reference; this page does not initiate transfers.
+                  </p>
                 </section>
 
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
