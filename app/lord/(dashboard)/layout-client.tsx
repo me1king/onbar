@@ -51,7 +51,8 @@ import {
   PackageSearch,
   UserRoundPlus,
   ClipboardList,
-  Mail
+  Mail,
+  Clapperboard
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -257,6 +258,7 @@ export default function AdminLayoutClient({
     { group: 'GROWTH', items: [
       { name: 'Tactical Camera', href: '/lord/growth/camera', icon: CameraIcon, permission: 'can_manage_marketing' },
       { name: 'Content Studio', href: '/lord/growth/content', icon: LayoutIcon, permission: 'can_manage_marketing' },
+      { name: 'Reelhouse Review Queue', href: '/lord/merchant-reel-studio', icon: Clapperboard, permission: 'can_manage_marketing' },
       { name: 'Tactical Calendar', href: '/lord/growth/calendar', icon: Calendar, permission: 'can_manage_marketing' },
       { name: 'Game Night Analytics', href: '/lord/growth/game-analytics', icon: Activity, permission: 'can_manage_marketing' },
       { name: 'Smart Autopilot', href: '/lord/growth/autopilot', icon: Bot, permission: 'can_manage_marketing' },
@@ -275,6 +277,7 @@ export default function AdminLayoutClient({
       { name: 'Payout Requests', href: '/lord/payouts', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Split Payment Usage', href: '/admin/reports', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Paid Merchant Subscriptions', href: '/admin/merchant-payments', icon: CreditCard, permission: 'can_view_revenue' },
+      { name: 'Merchant MRR Forecast', href: '/lord/merchant-revenue-forecast', icon: TrendingUp, permission: 'can_view_revenue' },
       { name: 'Ledger Audit', href: '/lord/vault', icon: Lock, permission: 'can_view_revenue' },
     ]},
     { group: 'INTELLIGENCE', items: [

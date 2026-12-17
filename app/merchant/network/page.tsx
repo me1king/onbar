@@ -2882,6 +2882,14 @@ export default function OnBarPartnerNetworkPage() {
             >
               Support & service status
             </Link>
+            {selected.application.status === 'approved' && ['owner', 'manager'].includes(staffRole) && (
+              <Link
+                href={`/merchant/reel-studio?applicationId=${encodeURIComponent(selected.application.id)}`}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold ${isFoodMerchant || isLiquorMerchant ? 'border-amber-300/40 text-amber-200 hover:bg-amber-300/10' : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'}`}
+              >
+                Reelhouse Studio
+              </Link>
+            )}
           </nav>
         )}
 

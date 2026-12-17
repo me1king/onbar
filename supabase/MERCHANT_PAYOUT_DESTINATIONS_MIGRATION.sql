@@ -36,11 +36,99 @@ CREATE TABLE IF NOT EXISTS public.merchant_payout_destinations (
   reviewed_by TEXT,
   review_note TEXT CHECK (review_note IS NULL OR char_length(review_note) <= 1000),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (
+  CONSTRAINT merchant_payout_destinations_review_state_check CHECK (
     (status = 'pending_review' AND reviewed_at IS NULL AND reviewed_by IS NULL)
     OR (status <> 'pending_review' AND reviewed_at IS NOT NULL AND reviewed_by IS NOT NULL)
   )
 );
+
+DO $$
+DECLARE
+  has_rows BOOLEAN;
+  has_status BOOLEAN;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'merchant_payout_destinations'
+      AND column_name = 'status'
+  ) INTO has_status;
+
+  IF NOT has_status THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.merchant_payout_destinations LIMIT 1)'
+      INTO has_rows;
+    IF has_rows THEN
+      RAISE EXCEPTION 'Existing public.merchant_payout_destinations contains rows but has no status column.'
+        USING HINT = 'Back up and classify existing destinations before rerunning this migration; their review state cannot be inferred safely.';
+    END IF;
+    ALTER TABLE public.merchant_payout_destinations
+      ADD COLUMN status TEXT NOT NULL DEFAULT 'pending_review'
+      CHECK (status IN ('pending_review', 'verified', 'rejected'));
+  END IF;
+
+  ALTER TABLE public.merchant_payout_destinations
+    ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+  ALTER TABLE public.merchant_payout_destinations
+    ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+  ALTER TABLE public.merchant_payout_destinations
+    ADD COLUMN IF NOT EXISTS review_note TEXT;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'merchant_payout_destinations'
+      AND column_name = 'submitted_at'
+  ) THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.merchant_payout_destinations LIMIT 1)'
+      INTO has_rows;
+    IF has_rows THEN
+      RAISE EXCEPTION 'Existing public.merchant_payout_destinations contains rows but has no submitted_at column.'
+        USING HINT = 'Back up and reconcile submission timestamps before rerunning this migration.';
+    END IF;
+    ALTER TABLE public.merchant_payout_destinations
+      ADD COLUMN submitted_at TIMESTAMPTZ NOT NULL DEFAULT now();
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'merchant_payout_destinations'
+      AND column_name = 'updated_at'
+  ) THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.merchant_payout_destinations LIMIT 1)'
+      INTO has_rows;
+    IF has_rows THEN
+      RAISE EXCEPTION 'Existing public.merchant_payout_destinations contains rows but has no updated_at column.'
+        USING HINT = 'Back up and reconcile update timestamps before rerunning this migration.';
+    END IF;
+    ALTER TABLE public.merchant_payout_destinations
+      ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.merchant_payout_destinations'::regclass
+      AND conname = 'merchant_payout_destinations_review_state_check'
+  ) THEN
+    IF EXISTS (
+      SELECT 1 FROM public.merchant_payout_destinations
+      WHERE NOT (
+        (status = 'pending_review' AND reviewed_at IS NULL AND reviewed_by IS NULL)
+        OR (status IN ('verified', 'rejected') AND reviewed_at IS NOT NULL AND reviewed_by IS NOT NULL)
+      )
+    ) THEN
+      RAISE EXCEPTION 'Existing payout destinations contain inconsistent review state.'
+        USING HINT = 'Reconcile status, reviewed_at, and reviewed_by before rerunning this migration.';
+    END IF;
+    ALTER TABLE public.merchant_payout_destinations
+      ADD CONSTRAINT merchant_payout_destinations_review_state_check CHECK (
+        (status = 'pending_review' AND reviewed_at IS NULL AND reviewed_by IS NULL)
+        OR (status IN ('verified', 'rejected') AND reviewed_at IS NOT NULL AND reviewed_by IS NOT NULL)
+      );
+  END IF;
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS merchant_payout_destinations_review_idx
   ON public.merchant_payout_destinations (status, submitted_at DESC);
