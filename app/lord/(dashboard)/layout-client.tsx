@@ -258,7 +258,7 @@ export default function AdminLayoutClient({
     { group: 'GROWTH', items: [
       { name: 'Tactical Camera', href: '/lord/growth/camera', icon: CameraIcon, permission: 'can_manage_marketing' },
       { name: 'Content Studio', href: '/lord/growth/content', icon: LayoutIcon, permission: 'can_manage_marketing' },
-      { name: 'Reelhouse Review Queue', href: '/lord/merchant-reel-studio', icon: Clapperboard, permission: 'can_manage_marketing' },
+      { name: 'Reelhouse Studio', href: '/lord/merchant-reel-studio/studio', icon: Clapperboard, permission: 'can_manage_marketing' },
       { name: 'Tactical Calendar', href: '/lord/growth/calendar', icon: Calendar, permission: 'can_manage_marketing' },
       { name: 'Game Night Analytics', href: '/lord/growth/game-analytics', icon: Activity, permission: 'can_manage_marketing' },
       { name: 'Smart Autopilot', href: '/lord/growth/autopilot', icon: Bot, permission: 'can_manage_marketing' },

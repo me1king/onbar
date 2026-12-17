@@ -138,7 +138,10 @@ export default function MerchantReelStudioAdminPage() {
               <p className="mt-1 text-xs text-slate-500">Review merchant submissions; approval is not social publishing.</p>
             </div>
           </div>
-          <button type="button" onClick={() => void loadQueue()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/lord/merchant-reel-studio/studio" className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-700"><Clapperboard size={16} /> Open Studio</Link>
+            <button type="button" onClick={() => void loadQueue()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /> Refresh</button>
+          </div>
         </div>
       </header>
 

@@ -1,8 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { findMerchantStaffMembership, verifyMerchantStaffPin } from '@/lib/merchantStaff.server';
+import { createServerSupabaseClient } from '@/lib/serverSupabase';
 
-type MerchantUser = { id: string; email: string };
+type MerchantUser = { id: string; email: string; isAdmin?: boolean };
 type MerchantClients = { auth: SupabaseClient; database: SupabaseClient };
 
 function getClients(): MerchantClients | null {
@@ -21,12 +23,27 @@ function getClients(): MerchantClients | null {
 }
 
 export async function getReelStudioAccount(request: Request) {
+  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) {
+    const session = await getAdminSession();
+    if (!session) return { response: NextResponse.json({ error: 'Sign in to open Reelhouse.' }, { status: 401 }) };
+    if (!hasAdminPermission(session, 'can_manage_marketing')) {
+      return { response: NextResponse.json({ error: 'Marketing permission is required.' }, { status: 403 }) };
+    }
+    const database = createServerSupabaseClient();
+    if (!database) {
+      return { response: NextResponse.json({ error: 'Reelhouse services are not configured.' }, { status: 503 }) };
+    }
+    const email = session.email?.trim().toLowerCase();
+    if (!email) {
+      return { response: NextResponse.json({ error: 'A named admin account is required for Reelhouse changes.' }, { status: 403 }) };
+    }
+    return { database, user: { id: '', email, isAdmin: true } as MerchantUser };
+  }
   const clients = getClients();
   if (!clients) {
     return { response: NextResponse.json({ error: 'Reelhouse services are not configured.' }, { status: 503 }) };
   }
-  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token) return { response: NextResponse.json({ error: 'Sign in to open Reelhouse.' }, { status: 401 }) };
   const { data, error } = await clients.auth.auth.getUser(token);
   const user = data.user;
   const email = user?.email && (user.email_confirmed_at || user.confirmed_at)
@@ -43,6 +60,16 @@ export async function getReelStudioApplication(
   applicationId: string,
   user: MerchantUser
 ) {
+  if (user.isAdmin) {
+    const { data: application, error } = await database
+      .from('merchant_applications')
+      .select('id,business_name,trading_name,status,account_user_id,email')
+      .eq('id', applicationId)
+      .maybeSingle();
+    if (error) throw error;
+    return { application, role: application ? 'owner' as const : null };
+  }
+
   const { data: byUser, error: userError } = await database
     .from('merchant_applications')
     .select('id,business_name,trading_name,status,account_user_id,email')

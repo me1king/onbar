@@ -36,11 +36,22 @@ export async function GET() {
   if ('response' in access) return access.response;
 
   try {
-    const { data: posts, error: postError } = await access.database.from('merchant_reel_posts')
+    const [
+      { data: posts, error: postError },
+      { data: approvedApplications, error: applicationsListError }
+    ] = await Promise.all([
+      access.database.from('merchant_reel_posts')
       .select('id,application_id,project_id,title,caption,hashtags,platforms,scheduled_at,status,created_by,submitted_at,reviewed_by,reviewed_at,review_note,created_at')
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(500),
+      access.database.from('merchant_applications')
+        .select('id,business_name,trading_name')
+        .eq('status', 'approved')
+        .order('business_name', { ascending: true })
+        .limit(500)
+    ]);
     if (postError) throw postError;
+    if (applicationsListError) throw applicationsListError;
     const postRows = posts || [];
     const applicationIds = [...new Set(postRows.map(post => post.application_id))];
     const projectIds = [...new Set(postRows.map(post => post.project_id))];
@@ -101,6 +112,7 @@ export async function GET() {
     const applicationById = new Map((applications || []).map(application => [application.id, application]));
 
     return NextResponse.json({
+      applications: approvedApplications || [],
       posts: postRows.map(post => ({
         ...post,
         application: applicationById.get(post.application_id) || null,

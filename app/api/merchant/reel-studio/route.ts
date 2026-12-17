@@ -244,7 +244,7 @@ export async function POST(request: Request) {
         return requestError('Project names must be between 1 and 160 characters.');
       }
       const validation = validateReelProject(body.projectData);
-      if (!validation.ok) return requestError(validation.error);
+      if (!validation.ok) return requestError(validation.error || 'The reel project is invalid.');
       const projectData = body.projectData as Record<string, unknown>;
       const assetError = await checkProjectAssets(account.database, application.id, projectData);
       if (assetError) return requestError(assetError, 400);
@@ -281,7 +281,9 @@ export async function POST(request: Request) {
     if (body.action === 'save_brand') {
       if (role !== 'owner') return requestError('Only the business owner can change brand settings.', 403);
       const normalized = normalizeReelBrand(body.brand);
-      if (!normalized.ok) return requestError(normalized.error);
+      if (!normalized.ok || !normalized.value) {
+        return requestError(normalized.error || 'The business brand settings are invalid.');
+      }
       if (normalized.value.logoAssetId) {
         const { data: logo, error } = await account.database.from('merchant_reel_assets')
           .select('id,asset_type')
@@ -312,7 +314,7 @@ export async function POST(request: Request) {
 
     if (body.action === 'create_post') {
       const validation = validateReelPost(body.post);
-      if (!validation.ok) return requestError(validation.error);
+      if (!validation.ok) return requestError(validation.error || 'The publishing entry is invalid.');
       const post = body.post as Record<string, unknown>;
       const { data: project, error: projectError } = await account.database.from('merchant_reel_projects')
         .select('id,project_data')
