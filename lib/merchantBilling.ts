@@ -73,6 +73,7 @@ export const DEFAULT_MERCHANT_SUPPORT_MESSAGE =
 export type MerchantBillingCopy = {
   supportMessage: string;
   planBenefits: Record<MerchantBillingPlanId, string[]>;
+  planMonthlyPricesKes: Record<MerchantBillingPlanId, number>;
 };
 
 export const DEFAULT_MERCHANT_BILLING_COPY: MerchantBillingCopy = {
@@ -81,6 +82,11 @@ export const DEFAULT_MERCHANT_BILLING_COPY: MerchantBillingCopy = {
     starter: [...merchantBillingPlans[0].benefits],
     growth: [...merchantBillingPlans[1].benefits],
     multi_location: [...merchantBillingPlans[2].benefits]
+  },
+  planMonthlyPricesKes: {
+    starter: merchantBillingPlans[0].monthlyPriceKes,
+    growth: merchantBillingPlans[1].monthlyPriceKes,
+    multi_location: merchantBillingPlans[2].monthlyPriceKes
   }
 };
 
@@ -97,11 +103,22 @@ export function normalizeMerchantBillingCopy(value: unknown): MerchantBillingCop
       : [];
     return [plan.id, lines.length ? lines : [...plan.benefits]];
   })) as MerchantBillingCopy['planBenefits'];
+  const savedPrices = record.planMonthlyPricesKes && typeof record.planMonthlyPricesKes === 'object'
+    && !Array.isArray(record.planMonthlyPricesKes)
+    ? record.planMonthlyPricesKes as Record<string, unknown>
+    : {};
+  const planMonthlyPricesKes = Object.fromEntries(merchantBillingPlans.map(plan => {
+    const saved = savedPrices[plan.id];
+    return [plan.id, typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 && saved <= 10_000_000
+      ? saved
+      : plan.monthlyPriceKes];
+  })) as MerchantBillingCopy['planMonthlyPricesKes'];
   return {
     supportMessage: typeof record.supportMessage === 'string' && record.supportMessage.trim()
       ? record.supportMessage.trim().slice(0, 500)
       : DEFAULT_MERCHANT_SUPPORT_MESSAGE,
-    planBenefits
+    planBenefits,
+    planMonthlyPricesKes
   };
 }
 

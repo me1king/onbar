@@ -38,10 +38,24 @@ async function getAccess() {
 
 function unavailable(error: DbError) {
   console.error('[MerchantSettlements] Request failed:', error);
-  if (['42P01', 'PGRST202', 'PGRST205'].includes(error.code || '')
-    || /merchant_settlement|merchant_payout_destination|schema cache/i.test(error.message || '')) {
+  if (error.code === '42703' || error.code === 'PGRST204') {
     return NextResponse.json({
-      error: 'Merchant settlement storage is not installed. Apply supabase/MERCHANT_SETTLEMENT_LEDGER_MIGRATION.sql after the payout destination migration.'
+      error: 'The Supabase settlement schema is incomplete or out of date. Re-run supabase/MERCHANT_SETTLEMENT_LEDGER_MIGRATION.sql after the payout-destination migration, then refresh this page. If it still fails, confirm the migration was run on the Supabase project used by this deployment.'
+    }, { status: 503 });
+  }
+  if (error.code === '42501') {
+    return NextResponse.json({
+      error: 'Supabase denied access to the settlement tables. Check that the server uses this project’s service-role key; do not expose that key in the browser.'
+    }, { status: 503 });
+  }
+  if (['42P01', 'PGRST202', 'PGRST205'].includes(error.code || '')) {
+    return NextResponse.json({
+      error: 'Supabase cannot find the merchant settlement tables or functions. Run supabase/MERCHANT_SETTLEMENT_LEDGER_MIGRATION.sql in the SQL Editor for the project used by this deployment, after its merchant operations, account-link, and payout-destination migrations. Then refresh the page.'
+    }, { status: 503 });
+  }
+  if (/schema cache/i.test(error.message || '')) {
+    return NextResponse.json({
+      error: 'Supabase’s API schema cache is stale. In the Supabase SQL Editor, run NOTIFY pgrst, \'reload schema\'; then refresh this page.'
     }, { status: 503 });
   }
   const message = error.message || '';

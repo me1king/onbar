@@ -3,7 +3,11 @@ import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { verifySessionCookie } from '@/lib/adminAuth';
 import { isSameOriginRequest } from '@/lib/adminAccess.server';
-import { MERCHANT_TRIAL_DAYS } from '@/lib/merchantBilling';
+import {
+  DEFAULT_MERCHANT_BILLING_COPY,
+  MERCHANT_TRIAL_DAYS,
+  normalizeMerchantBillingCopy
+} from '@/lib/merchantBilling';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +69,7 @@ export async function GET() {
   const access = await getAuthorizedDatabase();
   if ('response' in access) return access.response;
 
-  const [enrollmentsResult, invoicesResult, merchantsResult, eventsResult, reviewsResult] = await Promise.all([
+  const [enrollmentsResult, invoicesResult, merchantsResult, eventsResult, reviewsResult, billingConfigResult] = await Promise.all([
     access.database.from('merchant_pilot_enrollments').select('*').order('created_at', { ascending: false }).limit(500),
     access.database.from('merchant_pilot_invoices').select('*').order('created_at', { ascending: false }).limit(1000),
     access.database.from('merchant_applications')
@@ -73,12 +77,17 @@ export async function GET() {
       .order('business_name', { ascending: true })
       .limit(1000),
     access.database.from('merchant_pilot_events').select('*').order('created_at', { ascending: false }).limit(2000),
-    access.database.from('merchant_pilot_weekly_reviews').select('*').order('submitted_at', { ascending: false }).limit(2000)
+    access.database.from('merchant_pilot_weekly_reviews').select('*').order('submitted_at', { ascending: false }).limit(2000),
+    access.database.from('settings').select('value').eq('key', 'merchant_billing_config').maybeSingle()
   ]);
   if (enrollmentsResult.error) return errorResponse('Pilot enrollments could not be loaded', enrollmentsResult.error);
   if (invoicesResult.error) return errorResponse('Pilot invoices could not be loaded', invoicesResult.error);
   if (eventsResult.error) return errorResponse('Pilot audit events could not be loaded', eventsResult.error);
   if (reviewsResult.error) return errorResponse('Weekly merchant feedback could not be loaded', reviewsResult.error);
+  if (billingConfigResult.error) {
+    console.error('[MerchantPilotAdmin] Merchant plan pricing could not be loaded:', billingConfigResult.error);
+    return NextResponse.json({ error: 'Merchant plan pricing could not be loaded.' }, { status: 503 });
+  }
   if (merchantsResult.error) {
     console.error('[MerchantPilotAdmin] Approved merchants could not be loaded:', merchantsResult.error);
     return NextResponse.json({ error: 'Approved merchants could not be loaded.' }, { status: 503 });
@@ -89,7 +98,10 @@ export async function GET() {
     invoices: invoicesResult.data || [],
     events: eventsResult.data || [],
     reviews: reviewsResult.data || [],
-    merchants: merchantsResult.data || []
+    merchants: merchantsResult.data || [],
+    planMonthlyPricesKes: normalizeMerchantBillingCopy(
+      billingConfigResult.data?.value ?? DEFAULT_MERCHANT_BILLING_COPY
+    ).planMonthlyPricesKes
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
 

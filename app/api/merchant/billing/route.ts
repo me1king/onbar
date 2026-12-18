@@ -34,7 +34,7 @@ function serviceUnavailable(message: string, error: { code?: string; message?: s
     || /merchant_pilot_|merchant_subscription_payment_attempts|schema cache/i.test(error.message || '');
   return NextResponse.json({
     error: migrationMissing
-      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, subscription-payment, and self-service subscription migrations in order.'
+      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, subscription-payment, self-service subscription, and merchant plan pricing migrations in order.'
       : message
   }, { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
@@ -244,7 +244,7 @@ export async function POST(request: Request) {
     const application = (ownedResult.applications || []).find(item => item.id === applicationId);
     if (!application) return NextResponse.json({ error: 'That approved location is not linked to your verified owner account.' }, { status: 404 });
 
-    const { data, error } = await database.rpc('purchase_merchant_subscription', {
+    const { data, error } = await database.rpc('purchase_merchant_subscription_with_configured_price', {
       p_application_id: applicationId,
       p_plan: plan,
       p_actor_user_id: user.id

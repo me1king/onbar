@@ -107,10 +107,32 @@ test('merchant billing copy accepts validated admin copy and falls back per miss
   assert.deepEqual(normalized.planBenefits.growth, ['Supplier invoice capture and confirmed cost updates.']);
   assert.deepEqual(normalized.planBenefits.starter, DEFAULT_MERCHANT_BILLING_COPY.planBenefits.starter);
   assert.deepEqual(normalized.planBenefits.multi_location, ['Branch stock transfers with an audit trail.']);
+  assert.equal(normalized.planMonthlyPricesKes.starter, DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes.starter);
+  assert.equal(normalized.planMonthlyPricesKes.growth, DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes.growth);
   assert.equal(
     normalizeMerchantBillingCopy({ supportMessage: '', planBenefits: {} }).supportMessage,
     DEFAULT_MERCHANT_BILLING_COPY.supportMessage
   );
+});
+
+test('merchant billing price normalization accepts safe configured prices and rejects invalid values', () => {
+  const { normalizeMerchantBillingCopy, DEFAULT_MERCHANT_BILLING_COPY } = loadModule('merchantBilling.ts');
+  const normalized = normalizeMerchantBillingCopy({
+    planMonthlyPricesKes: {
+      starter: 1,
+      growth: 7350,
+      multi_location: 10_000_001
+    }
+  });
+  assert.deepEqual(normalized.planMonthlyPricesKes, {
+    starter: 1,
+    growth: 7350,
+    multi_location: DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes.multi_location
+  });
+  assert.equal(normalizeMerchantBillingCopy({
+    planMonthlyPricesKes: { starter: 0 }
+  }).planMonthlyPricesKes.starter, DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes.starter);
+  assert.equal(normalizeMerchantBillingCopy(null).planMonthlyPricesKes.growth, 5500);
 });
 
 test('gross profit is withheld when any sold units lack recorded cost', () => {

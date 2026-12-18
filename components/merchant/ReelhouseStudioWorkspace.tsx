@@ -937,7 +937,7 @@ export default function ReelhouseStudioWorkspace({ adminMode = false, applicatio
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className={`min-h-screen ${adminMode ? 'reelhouse-admin-light bg-slate-50 text-slate-900' : 'bg-slate-950 text-white'}`}>
       <header className="border-b border-white/10 bg-slate-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <div className="flex items-center gap-3">
@@ -1149,6 +1149,60 @@ export default function ReelhouseStudioWorkspace({ adminMode = false, applicatio
         {loading && !data && <div className="flex min-h-64 items-center justify-center gap-3 text-sm text-slate-300"><LoaderCircle className="animate-spin" /> Loading private Reelhouse data…</div>}
       </div>
       <footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 border-t border-white/10 px-4 py-5 text-xs text-slate-500 sm:px-6"><span><Music2 size={14} className="mr-1 inline" />Reelhouse Studio · {adminMode ? 'Admin content operations' : 'Merchant content workspace'}</span><Link href={adminMode ? '/lord/merchant-reel-studio' : '/merchant/network'} className="font-bold text-amber-300 hover:underline">Back to {adminMode ? 'review queue' : 'merchant workspace'}</Link></footer>
+      {adminMode && <style jsx global>{`
+        .reelhouse-admin-light.bg-slate-50 {
+          background-color: #f8fafc;
+          color: #0f172a;
+        }
+        .reelhouse-admin-light header,
+        .reelhouse-admin-light [class*="bg-slate-900"] {
+          background-color: #fff;
+          border-color: #e2e8f0;
+        }
+        .reelhouse-admin-light [class*="bg-slate-950"] {
+          background-color: #f8fafc;
+        }
+        .reelhouse-admin-light [class*="border-white/"] {
+          border-color: #e2e8f0;
+        }
+        .reelhouse-admin-light [class*="text-white"] {
+          color: #0f172a;
+        }
+        .reelhouse-admin-light button[class*="text-white"],
+        .reelhouse-admin-light button [class*="text-white"] {
+          color: #fff;
+        }
+        .reelhouse-admin-light [class*="text-slate-200"],
+        .reelhouse-admin-light [class*="text-slate-300"],
+        .reelhouse-admin-light [class*="text-slate-400"] {
+          color: #475569;
+        }
+        .reelhouse-admin-light [class*="text-amber-100"],
+        .reelhouse-admin-light [class*="text-amber-200"],
+        .reelhouse-admin-light [class*="text-amber-300"],
+        .reelhouse-admin-light [class*="text-amber-400"] {
+          color: #92400e;
+        }
+        .reelhouse-admin-light [class*="text-emerald-200"] {
+          color: #166534;
+        }
+        .reelhouse-admin-light [class*="text-rose-200"] {
+          color: #9f1239;
+        }
+        .reelhouse-admin-light [class*="bg-amber-300/10"],
+        .reelhouse-admin-light [class*="bg-amber-300/5"] {
+          background-color: #fffbeb;
+        }
+        .reelhouse-admin-light [class*="bg-emerald-400/10"] {
+          background-color: #f0fdf4;
+        }
+        .reelhouse-admin-light [class*="bg-rose-400/10"] {
+          background-color: #fff1f2;
+        }
+        .reelhouse-admin-light [class*="hover:bg-white/5"]:hover {
+          background-color: #f1f5f9;
+        }
+      `}</style>}
     </main>
   );
 }

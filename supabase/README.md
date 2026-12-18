@@ -47,6 +47,14 @@ credentials are configured. The migration repairs a missing `batch_id` column
 on empty, partially created settlement tables; it stops with a specific error
 instead of guessing how to link existing rows if any are present.
 
+These SQL files must be run in the Supabase SQL Editor for the same project
+configured by the deployed app; adding the files to Git does not apply them to
+the database. Apply merchant operations, account-link, payout-destination,
+and settlement-ledger migrations in that order. After successful execution,
+refresh the admin settlement page. If Supabase reports that a table or column
+is missing, verify the project URL matches the deployment and rerun the latest
+ledger migration; do not manually create partial settlement tables.
+
 ## Merchant pilot offers and billing
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and

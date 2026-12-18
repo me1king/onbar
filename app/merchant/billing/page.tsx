@@ -417,8 +417,9 @@ export default function MerchantBillingPage() {
       return;
     }
     const plan = merchantBillingPlans.find(item => item.id === planId);
+    const monthlyPriceKes = data.merchantPlanCopy.planMonthlyPricesKes[planId];
     if (!plan || !window.confirm(
-      `Subscribe ${selectedLocation.trading_name || selectedLocation.business_name} to ${plan.name} for ${money(plan.monthlyPriceKes)} for the first month? This is a one-month payment; it will not renew or debit automatically. Premium access starts after PayHero confirms payment.`
+      `Subscribe ${selectedLocation.trading_name || selectedLocation.business_name} to ${plan.name} for ${money(monthlyPriceKes)} for the first month? This is a one-month payment; it will not renew or debit automatically. Premium access starts after PayHero confirms payment.`
     )) return;
 
     setWorkingId(`plan-${planId}`);
@@ -626,7 +627,7 @@ export default function MerchantBillingPage() {
                   {index === 1 && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[10px] font-black uppercase text-emerald-900">Popular</span>}
                 </div>
                 <p className="mt-5">
-                  <span className="text-3xl font-black">{money(plan.monthlyPriceKes)}</span>
+                  <span className="text-3xl font-black">{money(data.merchantPlanCopy.planMonthlyPricesKes[plan.id])}</span>
                   <span className="text-sm font-semibold text-slate-500"> / month</span>
                 </p>
                 <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">One month prepaid · access after verified payment</p>

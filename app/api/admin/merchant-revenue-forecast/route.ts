@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
-import { merchantBillingPlans, calculateMerchantMonthlyPrice } from '@/lib/merchantBilling';
+import {
+  merchantBillingPlans,
+  calculateMerchantMonthlyPrice,
+  normalizeMerchantBillingCopy
+} from '@/lib/merchantBilling';
 import { todayInKenya } from '@/lib/merchantCloseout';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +37,13 @@ export async function GET() {
   }
 
   try {
+    const { data: billingConfig, error: billingConfigError } = await database.from('settings')
+      .select('value')
+      .eq('key', 'merchant_billing_config')
+      .maybeSingle();
+    if (billingConfigError) return unavailable(billingConfigError);
+    const planMonthlyPricesKes = normalizeMerchantBillingCopy(billingConfig?.value).planMonthlyPricesKes;
+
     const activeEnrollments: Array<{
       id: string;
       application_id: string;
@@ -73,7 +84,7 @@ export async function GET() {
       planName: plan.name,
       activeMerchants: 0,
       contractedMrrKes: 0,
-      listPriceKes: plan.monthlyPriceKes
+      listPriceKes: planMonthlyPricesKes[plan.id]
     }]));
     let activeContractedMrrKes = 0;
     for (const enrollment of eligibleEnrollments) {
@@ -149,7 +160,7 @@ export async function GET() {
       planOptions: merchantBillingPlans.map(plan => ({
         id: plan.id,
         name: plan.name,
-        monthlyPriceKes: plan.monthlyPriceKes
+        monthlyPriceKes: planMonthlyPricesKes[plan.id]
       })),
       definitions: {
         activeContractedMrr: 'Monthly fees from active enrollments at their recorded price and discount, for approved businesses.',

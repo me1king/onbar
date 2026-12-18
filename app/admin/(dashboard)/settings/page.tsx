@@ -1585,31 +1585,57 @@ export default function AdminSettingsPage() {
                                 <div>
                                     <h2 className="text-xl font-black text-foreground uppercase">Merchant plan benefits</h2>
                                     <p className="mt-2 text-sm leading-6 text-slate-600">
-                                        One benefit per line. These descriptions are shown to merchants on the subscription page; changing the copy does not enable a feature or change plan pricing.
+                                        Set the monthly list price and edit the benefits shown on the merchant subscription page. Price changes apply to new self-service subscriptions; existing offers, invoices, and subscriptions keep their recorded terms.
                                     </p>
                                 </div>
                                 {merchantBillingPlans.map(plan => (
-                                    <label key={plan.id} className="block space-y-2">
-                                        <span className="text-xs font-black uppercase tracking-wide text-slate-700">
-                                            {plan.name} · KES {plan.monthlyPriceKes.toLocaleString('en-KE')}/month
-                                        </span>
-                                        <textarea
-                                            value={merchantBillingCopy.planBenefits[plan.id].join('\n')}
-                                            onChange={event => {
-                                                const benefits = event.target.value.split(/\r?\n/).slice(0, 30);
-                                                setMerchantBillingCopy(current => ({
-                                                    ...current,
-                                                    planBenefits: {
-                                                        ...current.planBenefits,
-                                                        [plan.id as MerchantBillingPlanId]: benefits
-                                                    }
-                                                }));
-                                            }}
-                                            rows={Math.min(12, Math.max(5, merchantBillingCopy.planBenefits[plan.id].length))}
-                                            maxLength={6500}
-                                            className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-900"
-                                        />
-                                    </label>
+                                    <div key={plan.id} className="space-y-4 rounded-2xl border border-slate-100 p-5">
+                                        <label className="block max-w-xs space-y-2">
+                                            <span className="text-xs font-black uppercase tracking-wide text-slate-700">
+                                                {plan.name} monthly price (KES)
+                                            </span>
+                                            <Input
+                                                required
+                                                type="number"
+                                                min={1}
+                                                max={10_000_000}
+                                                step={1}
+                                                value={merchantBillingCopy.planMonthlyPricesKes[plan.id]}
+                                                onChange={event => {
+                                                    const price = event.target.value === '' ? 0 : Number(event.target.value);
+                                                    setMerchantBillingCopy(current => ({
+                                                        ...current,
+                                                        planMonthlyPricesKes: {
+                                                            ...current.planMonthlyPricesKes,
+                                                            [plan.id]: price
+                                                        }
+                                                    }));
+                                                }}
+                                                className="h-11 rounded-xl border-slate-200 bg-slate-50"
+                                            />
+                                        </label>
+                                        <label className="block space-y-2">
+                                            <span className="text-xs font-black uppercase tracking-wide text-slate-700">
+                                                {plan.name} benefits · KES {merchantBillingCopy.planMonthlyPricesKes[plan.id].toLocaleString('en-KE')}/month
+                                            </span>
+                                            <textarea
+                                                value={merchantBillingCopy.planBenefits[plan.id].join('\n')}
+                                                onChange={event => {
+                                                    const benefits = event.target.value.split(/\r?\n/).slice(0, 30);
+                                                    setMerchantBillingCopy(current => ({
+                                                        ...current,
+                                                        planBenefits: {
+                                                            ...current.planBenefits,
+                                                            [plan.id as MerchantBillingPlanId]: benefits
+                                                        }
+                                                    }));
+                                                }}
+                                                rows={Math.min(12, Math.max(5, merchantBillingCopy.planBenefits[plan.id].length))}
+                                                maxLength={6500}
+                                                className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-900"
+                                            />
+                                        </label>
+                                    </div>
                                 ))}
                             </Card>
                         </div>

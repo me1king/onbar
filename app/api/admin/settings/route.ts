@@ -102,11 +102,15 @@ function isSettingUpdate(value: unknown): value is SettingUpdate {
   if (update.key === 'merchant_billing_config') {
     const config = update.value;
     const planBenefits = config.planBenefits;
+    const planMonthlyPricesKes = config.planMonthlyPricesKes;
+    const hasPlanPrices = planMonthlyPricesKes !== undefined;
     if (typeof config.supportMessage !== 'string'
       || config.supportMessage.trim().length < 5
       || config.supportMessage.length > 500
-      || !planBenefits || typeof planBenefits !== 'object' || Array.isArray(planBenefits)) return false;
+      || !planBenefits || typeof planBenefits !== 'object' || Array.isArray(planBenefits)
+      || (hasPlanPrices && (!planMonthlyPricesKes || typeof planMonthlyPricesKes !== 'object' || Array.isArray(planMonthlyPricesKes)))) return false;
     const benefitRecord = planBenefits as Record<string, unknown>;
+    const priceRecord = hasPlanPrices ? planMonthlyPricesKes as Record<string, unknown> : {};
     return merchantBillingPlans.every(plan => {
       const benefits = benefitRecord[plan.id];
       return Array.isArray(benefits)
@@ -114,7 +118,12 @@ function isSettingUpdate(value: unknown): value is SettingUpdate {
         && benefits.length <= 30
         && benefits.every(benefit => typeof benefit === 'string'
           && benefit.trim().length >= 3
-          && benefit.length <= 200);
+          && benefit.length <= 200)
+        && (!hasPlanPrices
+          || typeof priceRecord[plan.id] === 'number'
+            && Number.isSafeInteger(priceRecord[plan.id])
+            && (priceRecord[plan.id] as number) >= 1
+            && (priceRecord[plan.id] as number) <= 10_000_000);
     });
   }
 

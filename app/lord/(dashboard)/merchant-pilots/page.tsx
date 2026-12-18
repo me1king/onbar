@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
   calculateMerchantMonthlyPrice,
+  DEFAULT_MERCHANT_BILLING_COPY,
   getMerchantBillingPlan,
   getExpectedMerchantPilotReviews,
   MERCHANT_REVIEW_INTERVAL_DAYS,
@@ -96,6 +97,7 @@ interface PilotData {
   events: PilotEvent[];
   reviews: PilotWeeklyReview[];
   merchants: PilotMerchant[];
+  planMonthlyPricesKes: Record<Plan, number>;
 }
 
 const statusLabels: Record<PilotStatus, string> = {
@@ -163,14 +165,21 @@ function eventSummary(event: PilotEvent) {
 }
 
 export default function MerchantPilotsPage() {
-  const [data, setData] = useState<PilotData>({ enrollments: [], invoices: [], events: [], reviews: [], merchants: [] });
+  const [data, setData] = useState<PilotData>({
+    enrollments: [],
+    invoices: [],
+    events: [],
+    reviews: [],
+    merchants: [],
+    planMonthlyPricesKes: DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes
+  });
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [applicationId, setApplicationId] = useState('');
   const [plan, setPlan] = useState<Plan>('starter');
-  const [monthlyFeeKes, setMonthlyFeeKes] = useState(2500);
+  const [monthlyFeeKes, setMonthlyFeeKes] = useState<number | null>(null);
   const [onboardingFeeKes, setOnboardingFeeKes] = useState(0);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [offerNote, setOfferNote] = useState('');
@@ -190,7 +199,8 @@ export default function MerchantPilotsPage() {
         invoices: result.invoices || [],
         events: result.events || [],
         reviews: result.reviews || [],
-        merchants: result.merchants || []
+        merchants: result.merchants || [],
+        planMonthlyPricesKes: result.planMonthlyPricesKes || DEFAULT_MERCHANT_BILLING_COPY.planMonthlyPricesKes
       });
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Pilot records could not be loaded.');
@@ -251,7 +261,7 @@ export default function MerchantPilotsPage() {
       action: 'create_offer',
       applicationId,
       plan,
-      monthlyFeeKes,
+      monthlyFeeKes: monthlyFeeKes ?? data.planMonthlyPricesKes[plan],
       onboardingFeeKes,
       monthlyDiscountPercent: discountPercent,
       trialDays: MERCHANT_TRIAL_DAYS,
@@ -389,7 +399,7 @@ export default function MerchantPilotsPage() {
             <select value={plan} onChange={event => {
               const nextPlan = event.target.value as Plan;
               setPlan(nextPlan);
-              setMonthlyFeeKes(getMerchantBillingPlan(nextPlan)?.monthlyPriceKes || 2500);
+              setMonthlyFeeKes(null);
             }} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900">
               {merchantBillingPlans.map(item => <option key={item.id} value={item.id}>{item.name} · {item.locationAllowance}</option>)}
             </select>
@@ -399,7 +409,7 @@ export default function MerchantPilotsPage() {
           </label>
           <label className="text-xs font-bold text-slate-600">
             Monthly price (KES)
-            <input required type="number" min="0" max="10000000" step="1" value={monthlyFeeKes} onChange={event => setMonthlyFeeKes(Number(event.target.value))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm text-slate-900" />
+            <input required type="number" min="0" max="10000000" step="1" value={monthlyFeeKes ?? data.planMonthlyPricesKes[plan]} onChange={event => setMonthlyFeeKes(event.target.value === '' ? 0 : Number(event.target.value))} className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm text-slate-900" />
           </label>
           <label className="text-xs font-bold text-slate-600">
             Onboarding fee (KES)
