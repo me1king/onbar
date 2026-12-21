@@ -64,6 +64,15 @@ function validateEngravingFields(product: ProductPayload) {
     return null;
 }
 
+function validateProductDescription(product: ProductPayload) {
+    const description = product.description;
+    if (description === undefined || description === null) return null;
+    if (typeof description !== 'string' || description.length > 500) {
+        return 'Product descriptions must be text of 500 characters or fewer.';
+    }
+    return null;
+}
+
 export async function GET(request: Request) {
     const access = await getAuthorizedDatabase();
     if ('response' in access) return access.response;
@@ -168,6 +177,9 @@ async function saveProduct(database: SupabaseClient, id: number | null, product:
         const missingColumn = message.match(/Could not find the '([^']+)' column of 'products'/i)
             || message.match(/column products\.([a-z_]+) does not exist/i);
         if (missingColumn?.[1] && missingColumn[1] in payload) {
+            if (missingColumn[1] === 'description') {
+                throw new Error('Product descriptions are not available in this database yet. Apply supabase/ANALYTICS_PRODUCT_DESCRIPTIONS_MIGRATION.sql, then retry.');
+            }
             if (['engraving_enabled', 'engraving_fee', 'gift_packaging_fee'].includes(missingColumn[1])) {
                 throw new Error('Engraving settings are not installed yet. Run supabase/ENGRAVING_PRODUCTION_MIGRATION.sql, then retry.');
             }
@@ -272,6 +284,8 @@ export async function POST(request: Request) {
     if (!isProductPayload(body.product) || typeof body.product.name !== 'string' || !body.product.name.trim()) {
         return NextResponse.json({ error: 'A product name and valid product payload are required.' }, { status: 400 });
     }
+    const descriptionValidationError = validateProductDescription(body.product);
+    if (descriptionValidationError) return NextResponse.json({ error: descriptionValidationError }, { status: 400 });
     const engravingValidationError = validateEngravingFields(body.product);
     if (engravingValidationError) return NextResponse.json({ error: engravingValidationError }, { status: 400 });
 
@@ -299,6 +313,8 @@ export async function PATCH(request: Request) {
     if (!Number.isSafeInteger(body.id) || Number(body.id) < 1 || !isProductPayload(body.product)) {
         return NextResponse.json({ error: 'A valid product ID and payload are required.' }, { status: 400 });
     }
+    const descriptionValidationError = validateProductDescription(body.product);
+    if (descriptionValidationError) return NextResponse.json({ error: descriptionValidationError }, { status: 400 });
     const engravingValidationError = validateEngravingFields(body.product);
     if (engravingValidationError) return NextResponse.json({ error: engravingValidationError }, { status: 400 });
 

@@ -1,16 +1,17 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
     BarChart3,
     Activity as Zap,
     Download,
     Sparkles,
     Loader2,
+    RefreshCw,
     DollarSign,
     Truck,
     Flame,
-    MessageSquare,
     MousePointer2,
     Bot
 } from 'lucide-react';
@@ -18,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn, formatPrice } from '@/lib/utils';
 
-type AnalyticsTabId = 'overview' | 'roi' | 'performance' | 'ab_testing' | 'dispatch' | 'kitchen' | 'stock' | 'support' | 'ux_heatmaps' | 'ai_insights';
+type AnalyticsTabId = 'overview' | 'roi' | 'performance' | 'ab_testing' | 'dispatch' | 'kitchen' | 'stock' | 'ux_heatmaps' | 'ai_insights';
 
 interface HeatmapClick {
     x: number;
@@ -36,24 +37,37 @@ interface HeatmapResponse {
     error?: string;
 }
 
+interface TopProduct {
+    id: number;
+    name: string;
+    description: string | null;
+    shortDescription: string | null;
+    category: string | null;
+    imageUrl: string | null;
+    unitsSold: number;
+    revenue: number;
+}
+
 export default function AdminAnalyticsPage() {
     const [activeTab, setActiveTab] = React.useState<AnalyticsTabId>('overview');
     const [loading, setLoading] = React.useState(true);
+    const [dashboardRefresh, setDashboardRefresh] = React.useState(0);
+    const [databaseStatus, setDatabaseStatus] = React.useState<'loading' | 'connected' | 'unavailable'>('loading');
     const [error, setError] = React.useState<string | null>(null);
+    const [topProducts, setTopProducts] = React.useState<TopProduct[]>([]);
+    const [productSalesAvailable, setProductSalesAvailable] = React.useState(false);
     const [liveStats, setLiveStats] = React.useState<{
         totalRevenue: number | null;
         activeUsers: number | null;
         conversionRate: string | null;
         avgOrderValue: number | null;
         inventoryValue: number | null;
-        supportTickets: number | null;
     }>({
         totalRevenue: null,
         activeUsers: null,
         conversionRate: null,
         avgOrderValue: null,
         inventoryValue: null,
-        supportTickets: null
     });
     const [kdsStats, setKdsStats] = React.useState<{
         activeRunners: number | null;
@@ -155,6 +169,8 @@ export default function AdminAnalyticsPage() {
                 const response = await fetch('/api/admin/analytics/dashboard', { cache: 'no-store' });
                 const result = await response.json() as {
                     stats?: typeof liveStats & typeof kdsStats;
+                    topProducts?: TopProduct[];
+                    productSalesAvailable?: boolean;
                     problems?: string[];
                     error?: string;
                 };
@@ -168,25 +184,29 @@ export default function AdminAnalyticsPage() {
                     conversionRate: stats.conversionRate,
                     avgOrderValue: stats.avgOrderValue,
                     inventoryValue: stats.inventoryValue,
-                    supportTickets: stats.supportTickets
                 });
                 setKdsStats({
                     activeRunners: stats.activeRunners,
                     preparingOrders: stats.preparingOrders,
                     totalSignals: stats.totalSignals
                 });
+                setTopProducts(result.topProducts || []);
+                setProductSalesAvailable(result.productSalesAvailable === true);
+                setDatabaseStatus('connected');
                 setError((result.problems || []).join(' · '));
             } catch (err) {
                 if (!active) return;
                 console.error("Analytics fetch error:", err);
+                setDatabaseStatus('unavailable');
                 setError(err instanceof Error ? err.message : 'Unable to load analytics.');
+                setTopProducts([]);
+                setProductSalesAvailable(false);
                 setLiveStats({
                     totalRevenue: null,
                     activeUsers: null,
                     conversionRate: null,
                     avgOrderValue: null,
                     inventoryValue: null,
-                    supportTickets: null
                 });
                 setKdsStats({ activeRunners: null, preparingOrders: null, totalSignals: null });
             } finally {
@@ -195,27 +215,38 @@ export default function AdminAnalyticsPage() {
         }
         fetchData();
         return () => { active = false; };
-    }, []);
+    }, [dashboardRefresh]);
 
     const handleDownloadReport = () => {
-        const headers = ['Metric', 'Value'];
-        const rows = [
+        const rows: Array<Array<string | number | null>> = [
+            ['Metric', 'Value'],
             ['Completed Order Revenue (All Time)', liveStats.totalRevenue],
             ['Registered Members', liveStats.activeUsers],
             ['Conversion Rate', liveStats.conversionRate],
             ['Average Order Value', liveStats.avgOrderValue],
             ['Listed-Price Stock Value', liveStats.inventoryValue],
-            ['Support Tickets', liveStats.supportTickets]
+            [],
+            ['Product sales availability', productSalesAvailable ? 'Available' : 'Unavailable'],
+            ['Product', 'Description', 'Category', 'Units sold', 'Revenue'],
+            ...topProducts.map(product => [
+                product.name,
+                product.shortDescription || product.description || '',
+                product.category || '',
+                product.unitsSold,
+                product.revenue
+            ])
         ];
-        const csvContent = "data:text/csv;charset=utf-8," + [headers, ...rows]
-            .map(row => row.map(value => value == null ? 'Unavailable' : String(value)).join(","))
-            .join("\n");
+        const csv = rows
+            .map(row => row.map(value => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))
+            .join('\n');
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
         const link = document.createElement("a");
-        link.setAttribute("href", encodeURI(csvContent));
+        link.setAttribute("href", url);
         link.setAttribute("download", `BAR_OS_Analytics_Report_${new Date().toISOString().split('T')[0]}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     if (loading) return (
@@ -238,9 +269,22 @@ export default function AdminAnalyticsPage() {
                     <p className="text-muted-foreground text-sm font-medium mt-1">Store totals use completed orders; unavailable metrics are labeled rather than estimated.</p>
                 </div>
                 <div className="flex gap-2">
-                    <div className="bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm text-[9px] font-black uppercase text-slate-500">
-                        Built-in · all-time totals
+                    <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm text-[9px] font-black uppercase text-slate-500">
+                        <span className={cn(
+                            'h-2 w-2 rounded-full',
+                            databaseStatus === 'connected' ? 'bg-emerald-500' : databaseStatus === 'unavailable' ? 'bg-rose-500' : 'bg-amber-400 animate-pulse'
+                        )} />
+                        Supabase · {databaseStatus === 'connected' ? 'Connected' : databaseStatus === 'unavailable' ? 'Unavailable' : 'Connecting'}
                     </div>
+                    <Button
+                        onClick={() => setDashboardRefresh(current => current + 1)}
+                        variant="outline"
+                        disabled={loading}
+                        className="rounded-xl h-11 px-4 border-slate-200 bg-white font-black uppercase text-[9px] tracking-widest shadow-sm"
+                    >
+                        <RefreshCw className={cn('h-3.5 w-3.5 mr-2', loading && 'animate-spin')} />
+                        Refresh
+                    </Button>
                     <a
                         href="https://vercel.com/dashboard"
                         target="_blank"
@@ -261,7 +305,7 @@ export default function AdminAnalyticsPage() {
 
             {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">{error}</p>}
 
-            {/* 10 ANALYTICS TABS NAVIGATION BAR */}
+            {/* 9 ANALYTICS TABS NAVIGATION BAR */}
             <div className="flex gap-2 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-md overflow-x-auto no-scrollbar max-w-full">
                 {[
                     { id: 'overview', label: '1. Executive Overview', icon: Sparkles },
@@ -271,9 +315,8 @@ export default function AdminAnalyticsPage() {
                     { id: 'dispatch', label: '5. Dispatch Fleet', icon: Truck },
                     { id: 'kitchen', label: '6. Kitchen KDS', icon: Flame },
                     { id: 'stock', label: '7. Stock Radar', icon: BarChart3 },
-                    { id: 'support', label: '8. Support Tickets', icon: MessageSquare },
-                    { id: 'ux_heatmaps', label: '9. UX Events', icon: MousePointer2 },
-                    { id: 'ai_insights', label: '10. Store Summary', icon: Bot },
+                    { id: 'ux_heatmaps', label: '8. UX Events', icon: MousePointer2 },
+                    { id: 'ai_insights', label: '9. Store Summary', icon: Bot },
                 ].map(tab => (
                     <button
                         key={tab.id}
@@ -497,17 +540,56 @@ export default function AdminAnalyticsPage() {
                             <span className="text-2xl font-black text-emerald-600">{displayPrice(liveStats.inventoryValue)} Listed-Price Stock Value</span>
                         </div>
                     </Card>
-                </div>
-            )}
-
-            {/* TAB 8: SUPPORT TICKETS */}
-            {activeTab === 'support' && (
-                <div className="space-y-8 text-left animate-in fade-in duration-500">
-                    <Card className="p-8 rounded-[3.5rem] bg-white border border-slate-200/80 shadow-md space-y-6">
-                        <div className="flex justify-between items-center border-b border-slate-100 pb-4">
-                            <h3 className="text-2xl font-black uppercase tracking-tight text-foreground">Support & Complaint Analytics</h3>
-                            <span className="text-2xl font-black text-foreground">{displayCount(liveStats.supportTickets)} Tracked Support Tickets</span>
+                    <Card className="overflow-hidden rounded-2xl sm:rounded-[2.5rem] bg-white border border-slate-200/80 shadow-md">
+                        <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-8">
+                            <div>
+                                <h3 className="text-lg font-black uppercase tracking-tight text-foreground">Best-selling products</h3>
+                                <p className="mt-1 text-xs text-slate-500">Completed-order units and revenue, joined to product descriptions in Supabase.</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">All time · top 10 by revenue</span>
+                                <Link href="/lord/forge" className="text-xs font-bold text-primary hover:underline">Manage product descriptions ↗</Link>
+                            </div>
                         </div>
+                        {!productSalesAvailable ? (
+                            <p role="status" className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900 sm:m-8">
+                                Product sales could not be loaded from Supabase. Check the analytics error above and database permissions/schema, then refresh.
+                            </p>
+                        ) : topProducts.length === 0 ? (
+                            <p className="p-8 text-center text-sm font-medium text-slate-500">No completed product sales are recorded yet.</p>
+                        ) : (
+                            <div className="divide-y divide-slate-100">
+                                {topProducts.map(product => {
+                                    const description = product.shortDescription?.trim() || product.description?.trim();
+                                    return (
+                                        <div key={product.id} className="grid gap-3 p-5 sm:grid-cols-[minmax(0,1fr)_8rem_9rem] sm:items-center sm:px-8">
+                                            <div className="min-w-0">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <h4 className="font-black text-foreground">{product.name}</h4>
+                                                    {product.category && (
+                                                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wide text-slate-600">{product.category}</span>
+                                                    )}
+                                                </div>
+                                                <p className={cn(
+                                                    'mt-1 line-clamp-3 break-words text-sm leading-relaxed',
+                                                    description ? 'text-slate-600' : 'italic text-amber-700'
+                                                )}>
+                                                    {description || 'No description saved for this product yet.'}
+                                                </p>
+                                            </div>
+                                            <p className="text-xs font-semibold text-slate-600">
+                                                <span className="block text-[9px] font-black uppercase tracking-widest text-slate-400">Units sold</span>
+                                                {displayCount(product.unitsSold)}
+                                            </p>
+                                            <p className="text-sm font-black text-primary sm:text-right">
+                                                <span className="block text-[9px] font-black uppercase tracking-widest text-slate-400">Sales revenue</span>
+                                                {displayPrice(product.revenue)}
+                                            </p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
                     </Card>
                 </div>
             )}
@@ -648,7 +730,6 @@ export default function AdminAnalyticsPage() {
                                 <li>Registered member profiles: {displayCount(liveStats.activeUsers)}.</li>
                                 <li>Average completed-order value: {displayPrice(liveStats.avgOrderValue)}; conversion rate: {liveStats.conversionRate ?? 'Unavailable'}.</li>
                                 <li>Listed-price stock value (not cost valuation): {displayPrice(liveStats.inventoryValue)}.</li>
-                                <li>Support tickets recorded: {displayCount(liveStats.supportTickets)}.</li>
                             </ul>
                         </div>
                     </Card>

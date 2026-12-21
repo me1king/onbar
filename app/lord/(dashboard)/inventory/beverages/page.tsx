@@ -47,6 +47,7 @@ interface BeverageNode {
     is_bite?: boolean;
     is_snack?: boolean;
     is_souvenir?: boolean;
+    description?: string | null;
     image_url?: string;
     image?: string;
 }
@@ -69,6 +70,7 @@ export default function BeverageCommandAdmin() {
         name: '',
         brand: 'BAR OS Originals',
         category: 'Soft Drinks',
+        description: '',
         size_label: '500ml',
         price: '',
         stock: '',
@@ -165,6 +167,7 @@ export default function BeverageCommandAdmin() {
                 name: form.name.trim(),
                 brand: form.brand.trim() || 'BAR OS',
                 category: form.category,
+                description: form.description.trim(),
                 sub_category: form.category,
                 price,
                 stock,
@@ -197,6 +200,7 @@ export default function BeverageCommandAdmin() {
                 name: '',
                 brand: 'BAR OS Originals',
                 category: 'Soft Drinks',
+                description: '',
                 size_label: '500ml',
                 price: '',
                 stock: '',
@@ -455,6 +459,9 @@ export default function BeverageCommandAdmin() {
                                             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                                                 {bev.brand || 'BAR OS'} &bull; {bev.category} &bull; Size: <span className="text-foreground font-black">{bev.size_label || '500ml'}</span> &bull; Stock: <span className="text-foreground font-black">{bev.stock ?? 50} units</span>
                                             </p>
+                                            {bev.description?.trim() && (
+                                                <p className="max-w-2xl text-xs leading-relaxed text-slate-600">{bev.description}</p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center justify-start gap-3 sm:justify-end">
@@ -595,6 +602,17 @@ export default function BeverageCommandAdmin() {
                                             </select>
                                         </Field>
                                     </div>
+                                    <Field label="Product description" hint="Optional · describe this product for the storefront and analytics. Up to 500 characters.">
+                                        <Textarea
+                                            maxLength={500}
+                                            value={form.description}
+                                            onChange={event => setForm({ ...form, description: event.target.value })}
+                                            placeholder="Describe the taste, style, origin, or standout features..."
+                                            className="min-h-24 resize-y rounded-xl border-slate-200 bg-slate-50/80 p-3 text-sm shadow-none focus-visible:border-orange-300 focus-visible:ring-4 focus-visible:ring-orange-100"
+                                            rows={4}
+                                        />
+                                        <p className="text-right text-[10px] font-medium text-slate-400">{form.description.length}/500</p>
+                                    </Field>
                                 </div>
 
                                 <div className="space-y-4">
@@ -710,6 +728,7 @@ export default function BeverageCommandAdmin() {
                                         <div>
                                             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{form.brand || 'Your brand'}{form.size_label ? ` · ${form.size_label}` : ''}</p>
                                             <h5 className="mt-1 min-h-12 text-lg font-black leading-tight text-slate-900">{form.name.trim() || 'Your beverage name'}</h5>
+                                            {form.description.trim() && <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-600">{form.description}</p>}
                                         </div>
                                         <div className="flex items-end justify-between border-t border-slate-100 pt-3">
                                             <div>
