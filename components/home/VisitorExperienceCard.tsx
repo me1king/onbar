@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Gamepad2, Gift, PartyPopper, Sparkles, Utensils } from 'lucide-react';
+import { ArrowRight, Gift, PartyPopper, Sparkles, Utensils } from 'lucide-react';
 import { chooseVisitorExperience, type VisitorExperienceSignals } from '@/lib/visitorExperience';
 
 const experienceContent = {
@@ -13,14 +13,6 @@ const experienceContent = {
     href: '/build-the-night',
     action: 'Plan a party',
     icon: PartyPopper
-  },
-  'game-night': {
-    label: 'Game Night',
-    headline: 'Make tonight a game night.',
-    detail: 'Pick a group game and get the prompts going. Drinking is optional.',
-    href: '/games',
-    action: 'See the games',
-    icon: Gamepad2
   },
   snacks: {
     label: 'Snacks',
@@ -52,9 +44,7 @@ function getSignals(): VisitorExperienceSignals {
   const params = new URLSearchParams(window.location.search);
   const campaign = `${params.get('utm_campaign') || ''} ${params.get('utm_content') || ''} ${params.get('ref') || ''}`.toLowerCase();
   const sourceValue = `${params.get('utm_source') || ''} ${params.get('source') || ''}`.toLowerCase();
-  const source: VisitorExperienceSignals['source'] = /game|match/.test(campaign)
-    ? 'game-night'
-    : /snack|munch/.test(campaign) || (/facebook|instagram|meta/.test(sourceValue) && /snack|munch/.test(campaign))
+  const source: VisitorExperienceSignals['source'] = /snack|munch/.test(campaign) || (/facebook|instagram|meta/.test(sourceValue) && /snack|munch/.test(campaign))
       ? 'snacks'
       : /gift|souvenir/.test(campaign)
         ? 'gifts'

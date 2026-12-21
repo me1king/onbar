@@ -204,7 +204,6 @@ export default function EmailCommandCenter() {
           <div className="mt-4 flex flex-wrap gap-2">
             <Link className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline" href="/lord/communications/automation">Edit automations <ExternalLink size={12} /></Link>
             <Link className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline" href="/lord/broadcast">Create opted-in offer <ExternalLink size={12} /></Link>
-            <Link className="inline-flex items-center gap-1 text-xs font-bold text-amber-800 hover:underline" href="/lord/ticketing/email-preview">Ticket email templates <ExternalLink size={12} /></Link>
           </div>
         </Card>
 

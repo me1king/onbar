@@ -1,5 +1,5 @@
-import SpinBottlePromptManager from '@/components/admin/SpinBottlePromptManager';
+import { redirect } from 'next/navigation';
 
-export default function SpinGamePromptsPage() {
-  return <SpinBottlePromptManager />;
+export default function RetiredSpinGamePromptsPage(): never {
+  redirect('/lord/marketing');
 }

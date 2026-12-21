@@ -1,5 +1,5 @@
-import SpinCampaignManager from '@/components/admin/SpinCampaignManager';
+import { redirect } from 'next/navigation';
 
-export default function SpinCampaignPage() {
-  return <SpinCampaignManager />;
+export default function RetiredSpinCampaignPage(): never {
+  redirect('/lord/marketing');
 }

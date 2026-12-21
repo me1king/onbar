@@ -63,7 +63,7 @@ export async function PUT(request: Request) {
     }
   }
   if (!body.active && releaseAt) {
-    return NextResponse.json({ error: 'A release time can only be set while the ticketing-only gate is active.' }, { status: 400 });
+    return NextResponse.json({ error: 'A release time can only be set while the public-site launch gate is active.' }, { status: 400 });
   }
 
   const database = createServerSupabaseClient();

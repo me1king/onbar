@@ -21,7 +21,6 @@ import {
   ShieldAlert as SecurityIcon,
   Wine,
   Cookie,
-  Ticket,
   Bot,
   Flame,
   History as HistoryIcon,
@@ -176,7 +175,6 @@ export default function AdminLayoutClient({
     ]},
     { group: 'OPERATIONS', items: [
       { name: 'Operations Control Room', href: '/lord/operations', icon: Activity, minRole: 'viewer' },
-      { name: 'Ticketing', href: '/lord/ticketing', icon: Ticket, minRole: 'admin' },
       { name: 'Assign Riders', href: '/admin/dispatch', icon: Truck, permission: 'can_manage_orders' },
       { name: 'Delivery Flow', href: '/admin/delivery', icon: Truck, permission: 'can_manage_orders' },
       { name: 'Delivery Zone Map', href: '/lord/delivery-zones', icon: MapPin, permission: 'can_manage_settings' },
@@ -209,7 +207,6 @@ export default function AdminLayoutClient({
       { name: 'Tactical Camera', href: '/lord/growth/camera', icon: CameraIcon, permission: 'can_manage_marketing' },
       { name: 'Content Studio', href: '/lord/growth/content', icon: LayoutIcon, permission: 'can_manage_marketing' },
       { name: 'Tactical Calendar', href: '/lord/growth/calendar', icon: Calendar, permission: 'can_manage_marketing' },
-      { name: 'Game Night Analytics', href: '/lord/growth/game-analytics', icon: Activity, permission: 'can_manage_marketing' },
       { name: 'Smart Autopilot', href: '/lord/growth/autopilot', icon: Bot, permission: 'can_manage_marketing' },
       { name: 'Social Nodes', href: '/lord/growth/accounts', icon: Globe, permission: 'can_manage_marketing' },
       { name: 'Marketing Hub', href: '/lord/marketing', icon: TrendingUp, permission: 'can_manage_marketing' },
@@ -217,8 +214,6 @@ export default function AdminLayoutClient({
       { name: 'AI Ad Agency', href: '/lord/marketing/ai-agency', icon: Target, permission: 'can_manage_marketing' },
       { name: 'Affiliates', href: '/lord/affiliates', icon: Users, permission: 'can_manage_affiliates' },
       { name: 'Drink Deals', href: '/lord/coupons', icon: Tag, permission: 'can_manage_marketing' },
-      { name: 'Spin Campaign', href: '/lord/spin-campaign', icon: Trophy, permission: 'can_manage_marketing' },
-      { name: 'Spin Game Prompts', href: '/lord/spin-game-prompts', icon: Trophy, permission: 'can_manage_marketing' },
     ]},
     { group: 'FINANCE', items: [
       { name: 'Finance Vault', href: '/lord/finance', icon: DollarSign, permission: 'can_view_revenue' },

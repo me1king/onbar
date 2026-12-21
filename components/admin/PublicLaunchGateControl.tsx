@@ -76,7 +76,7 @@ export default function PublicLaunchGateControl() {
       setError('Choose a future date and time for the public launch.');
       return;
     }
-    void save({ active: true, releaseAt: releaseAt.toISOString() }, 'Countdown scheduled. Ticketing stays open, and the rest of the public site opens automatically at the selected time.');
+    void save({ active: true, releaseAt: releaseAt.toISOString() }, 'Countdown scheduled. The public site opens automatically at the selected time.');
   }
 
   return (
@@ -86,21 +86,21 @@ export default function PublicLaunchGateControl() {
           <p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-violet-700">
             <LockKeyhole size={14} /> Public site access
           </p>
-          <h2 id="public-launch-gate-title" className="mt-2 text-xl font-black text-slate-950">Ticketing-only launch gate</h2>
+          <h2 id="public-launch-gate-title" className="mt-2 text-xl font-black text-slate-950">Public-site launch gate</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            When enabled, visitors can use ticketing while other public pages and storefront APIs stay closed. Admin and ticketing payment/email flows remain available.
+            When enabled, public pages and storefront APIs stay closed until release. Admin access and essential payment callbacks remain available.
           </p>
           <p role={error ? 'alert' : 'status'} className={`mt-3 text-xs font-semibold ${error ? 'text-rose-700' : 'text-emerald-700'}`}>
             {error || notice || (loading ? 'Loading launch status…' : isLocked
               ? gate?.releaseAt
-                ? `Ticketing-only mode is on. The site is scheduled to open ${new Date(gate.releaseAt).toLocaleString()}.`
-                : 'Ticketing-only mode is on until you release the public site.'
+                ? `The public site is scheduled to open ${new Date(gate.releaseAt).toLocaleString()}.`
+                : 'The public site is closed until you release it.'
               : 'The full public site is open.')}
           </p>
         </div>
         <div className="w-full max-w-xl space-y-3">
           <label htmlFor="public-launch-release-time" className="block text-xs font-bold text-slate-700">
-            Schedule the rest of the site to open
+            Schedule the public site to open
             <input
               id="public-launch-release-time"
               type="datetime-local"
@@ -122,11 +122,11 @@ export default function PublicLaunchGateControl() {
             </button>
             <button
               type="button"
-              onClick={() => void save({ active: true, releaseAt: null }, 'Ticketing-only mode is on until you release the public site.')}
+              onClick={() => void save({ active: true, releaseAt: null }, 'The public site is closed until you release it.')}
               disabled={loading || saving}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 text-xs font-black text-violet-900 hover:bg-violet-100 disabled:opacity-50"
             >
-              <LockKeyhole size={15} /> Keep ticketing only
+              <LockKeyhole size={15} /> Keep site closed
             </button>
             <button
               type="button"

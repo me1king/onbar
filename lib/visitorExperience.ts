@@ -1,17 +1,16 @@
-export type VisitorExperienceId = 'build-night' | 'game-night' | 'snacks' | 'souvenirs' | 'home';
+export type VisitorExperienceId = 'build-night' | 'snacks' | 'souvenirs' | 'home';
 export type VisitorExperienceSignals = {
-  source: 'direct' | 'game-night' | 'snacks' | 'gifts' | 'whisky';
+  source: 'direct' | 'snacks' | 'gifts' | 'whisky';
   time: 'morning' | 'afternoon' | 'evening' | 'late';
   day: 'weekday' | 'weekend' | 'sunday';
   returning: boolean;
 };
 
-const experienceOrder: VisitorExperienceId[] = ['build-night', 'game-night', 'snacks', 'souvenirs'];
+const experienceOrder: VisitorExperienceId[] = ['build-night', 'snacks', 'souvenirs'];
 
 export function chooseVisitorExperience(signals: VisitorExperienceSignals) {
   const scores: Record<VisitorExperienceId, number> = {
     'build-night': 0,
-    'game-night': 0,
     snacks: 0,
     souvenirs: 0,
     home: 0
@@ -22,14 +21,12 @@ export function chooseVisitorExperience(signals: VisitorExperienceSignals) {
     reasons.push(reason);
   };
 
-  if (signals.source === 'game-night') add('game-night', 5, 'You came from a Game Night link.');
   if (signals.source === 'snacks') add('snacks', 5, 'You came from a snacks link.');
   if (signals.source === 'gifts') add('souvenirs', 5, 'You came from a gifts link.');
   if (signals.source === 'whisky') add('build-night', 3, 'You came from a party-planning link.');
 
   if (signals.time === 'evening' || signals.time === 'late') {
     add('build-night', 2, 'It is a good time to plan an evening in.');
-    add('game-night', 2, 'Game Night is a good fit for tonight.');
   } else if (signals.time === 'afternoon') {
     add('snacks', 2, 'Afternoon is a good time to sort snacks.');
   } else if (signals.time === 'morning') {
@@ -39,9 +36,7 @@ export function chooseVisitorExperience(signals: VisitorExperienceSignals) {
 
   if (signals.day === 'weekend') {
     add('build-night', 3, 'It is the weekend.');
-    add('game-night', 4, 'Game Night is popular on weekends.');
   } else if (signals.day === 'sunday') {
-    add('game-night', 1, 'A relaxed Sunday suits a game.');
     add('snacks', 1, 'Snacks go well with a Sunday hangout.');
   } else {
     add('snacks', 1, 'A quick snack stop suits a weekday.');

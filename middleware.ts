@@ -4,8 +4,8 @@ import { verifySessionCookie } from '@/lib/adminAuth';
 import { canAccessRoute } from '@/lib/engines/identityEngine';
 import { isPublicSiteLocked, parsePublicLaunchGate } from '@/lib/publicLaunchGate';
 
-const ticketingPublicPaths = [
-  '/tickets',
+const launchGateExemptPaths = [
+  '/tickets/confirmation',
   '/merchant/onboarding',
   '/merchant/documents',
   '/api/merchant-applications',
@@ -13,10 +13,12 @@ const ticketingPublicPaths = [
   '/rider',
   '/api/rider',
   '/api/mpesa/rider-delivery-callback',
-  '/scanner',
   '/launch-countdown',
   '/api/settings',
-  '/api/ticketing',
+  '/api/ticketing/wallet',
+  '/api/ticketing/email',
+  '/api/ticketing/message',
+  '/api/ticketing/theme',
   '/api/payhero/ticketing',
   '/api/paystack/webhook',
   '/api/webhooks',
@@ -27,8 +29,36 @@ const ticketingPublicPaths = [
   '/api/admin'
 ];
 
-function isTicketingOrAdminPath(pathname: string) {
-  return ticketingPublicPaths.some(path => pathname === path || pathname.startsWith(`${path}/`))
+const retiredApiPaths = [
+  '/api/games',
+  '/api/admin/game-night',
+  '/api/admin/ticketing',
+  '/api/admin/spin-the-bottle-prompts',
+  '/api/spin-campaign',
+  '/api/ticketing/checkout',
+  '/api/ticketing/promotions/validate',
+  '/api/ticketing/scanner'
+];
+
+const retiredPageRedirects = [
+  { path: '/games', destination: '/shop' },
+  { path: '/card-games', destination: '/shop' },
+  { path: '/tickets', destination: '/shop', except: '/tickets/confirmation' },
+  { path: '/scanner', destination: '/lord' },
+  { path: '/admin/ticketing', destination: '/lord' },
+  { path: '/lord/ticketing', destination: '/lord' },
+  { path: '/admin/spin-campaign', destination: '/lord/marketing' },
+  { path: '/lord/spin-campaign', destination: '/lord/marketing' },
+  { path: '/lord/spin-game-prompts', destination: '/lord/marketing' },
+  { path: '/lord/growth/game-analytics', destination: '/lord/analytics' }
+];
+
+function matchesPath(pathname: string, path: string) {
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
+function isLaunchGateExemptPath(pathname: string) {
+  return launchGateExemptPaths.some(path => matchesPath(pathname, path))
     || pathname === '/lord'
     || pathname.startsWith('/lord/')
     || pathname === '/admin'
@@ -87,13 +117,27 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(canonicalUrl, 308);
   }
 
+  if (retiredApiPaths.some(path => matchesPath(pathname, path))) {
+    return NextResponse.json(
+      { error: 'This feature is no longer available.' },
+      { status: 410, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const retiredPage = retiredPageRedirects.find(({ path, except }) =>
+    matchesPath(pathname, path) && pathname !== except
+  );
+  if (retiredPage) {
+    return NextResponse.redirect(new URL(retiredPage.destination, request.url), 307);
+  }
+
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     const destination = request.nextUrl.clone();
     destination.pathname = `/lord${pathname.slice('/admin'.length)}`;
     return NextResponse.redirect(destination, 308);
   }
 
-  if (!isTicketingOrAdminPath(pathname) && !isPublicAssetPath(pathname)) {
+  if (!isLaunchGateExemptPath(pathname) && !isPublicAssetPath(pathname)) {
     let locked = false;
     try {
       locked = isPublicSiteLocked(await readPublicLaunchGate());
@@ -104,7 +148,7 @@ export async function middleware(request: NextRequest) {
     if (locked) {
       if (pathname === '/api' || pathname.startsWith('/api/')) {
         return NextResponse.json(
-          { error: 'The public site is temporarily unavailable while ticketing remains open.' },
+          { error: 'The public site is temporarily unavailable before its scheduled launch.' },
           { status: 503, headers: { 'Cache-Control': 'no-store' } }
         );
       }
