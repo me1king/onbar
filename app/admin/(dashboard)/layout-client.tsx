@@ -162,6 +162,7 @@ export default function AdminLayoutClient({
       { name: 'Cellar Hub', href: '/lord/upload', icon: Wine, permission: 'can_manage_inventory' },
       { name: 'Extras Studio', href: '/lord/upload?category=extras', icon: PackageSearch, permission: 'can_manage_inventory' },
       { name: 'Beverage Vault', href: '/lord/inventory/beverages', icon: Coffee, permission: 'can_manage_inventory' },
+      { name: 'Quiz Merchandising', href: '/lord/drink-quiz', icon: Target, permission: 'can_manage_inventory' },
       { name: 'Product Forge', href: '/lord/forge', icon: Zap, permission: 'can_manage_inventory' },
       { name: 'Bite Command', href: '/lord/bites', icon: Utensils, permission: 'can_manage_inventory' },
       { name: 'Kitchen Control', href: '/lord/kitchen', icon: Flame, permission: 'can_manage_kitchen' },

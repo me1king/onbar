@@ -75,6 +75,7 @@ export interface Product {
   // Bite Command Props
   is_bite?: boolean;
   is_snack?: boolean;
+  is_souvenir?: boolean;
   prep_time?: number;
   is_available_now?: boolean;
   operating_hours?: { start: string; end: string };

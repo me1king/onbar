@@ -9,9 +9,14 @@ const source = readFileSync(new URL('../lib/drinkQuiz.ts', import.meta.url), 'ut
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText;
-const module = { exports: {} };
-new Function('module', 'exports', compiled)(module, module.exports);
-const { isValidDrinkQuizAnswers, recommendDrinkQuizProducts } = module.exports;
+const compiledModule = { exports: {} };
+new Function('module', 'exports', compiled)(compiledModule, compiledModule.exports);
+const {
+  DRINK_QUIZ_VISIBLE_QUESTIONS,
+  isClearlyNonAlcoholicProduct,
+  isValidDrinkQuizAnswers,
+  recommendDrinkQuizProducts
+} = compiledModule.exports;
 
 const answers = {
   occasion: 'A night in',
@@ -29,6 +34,18 @@ test('validates every answer against the quiz choices', () => {
   assert.equal(isValidDrinkQuizAnswers(answers), true);
   assert.equal(isValidDrinkQuizAnswers({ ...answers, strength: 'Any strength' }), false);
   assert.equal(isValidDrinkQuizAnswers({ ...answers, occasion: undefined }), false);
+});
+
+test('keeps the customer flow to six core questions with valid neutral defaults', () => {
+  assert.deepEqual(DRINK_QUIZ_VISIBLE_QUESTIONS.map(question => question.key), [
+    'occasion', 'strength', 'drinkType', 'taste', 'snack', 'budget'
+  ]);
+  assert.equal(isValidDrinkQuizAnswers({
+    ...answers,
+    partySize: 'No preference',
+    adventure: 'No preference',
+    tomorrow: 'No preference'
+  }), true);
 });
 
 test('matches available drinks and snacks within the selected budget', () => {
@@ -72,4 +89,98 @@ test('excludes unavailable variants and products that exceed budget or strength'
   ], answers);
 
   assert.deepEqual(picks, []);
+});
+
+test('puts admin-curated matches first and preserves budget and live stock checks', () => {
+  const wineAnswers = {
+    ...answers,
+    strength: 'Strong (over 15% ABV)',
+    drinkType: 'Wine or bubbles',
+    taste: 'No preference',
+    tomorrow: 'No, I have time to unwind'
+  };
+  const picks = recommendDrinkQuizProducts([
+    {
+      id: 11, name: 'Amarula Cream Liqueur 17% ABV', category: 'Spirits',
+      price: 1800, stock: 5, is_available_now: true
+    },
+    {
+      id: 12, name: 'South African wine 13% ABV', category: 'Wine',
+      price: 1200, stock: 5, is_available_now: true
+    },
+    {
+      id: 13, name: 'Featured out of stock wine 16% ABV', category: 'Wine',
+      price: 1000, stock: 0, is_available_now: true
+    }
+  ], wineAnswers, [
+    { product_id: 11, answer_key: 'drinkType', answer_value: 'Wine or bubbles', priority: 1, ad_label: 'Taste of South Africa' },
+    { product_id: 13, answer_key: 'drinkType', answer_value: 'Wine or bubbles', priority: 1, ad_label: 'Out of stock' }
+  ]);
+
+  assert.equal(picks[0].product.id, 11);
+  assert.equal(picks[0].adLabel, 'Taste of South Africa');
+  assert.equal(picks.some(pick => pick.product.id === 13), false);
+  assert.ok(picks.reduce((total, pick) => total + pick.price, 0) <= 3000);
+});
+
+test('curated rules cannot bypass the non-alcoholic answer', () => {
+  const noAlcoholAnswers = { ...answers, strength: 'No alcohol', drinkType: 'Surprise me' };
+  const picks = recommendDrinkQuizProducts([
+    {
+      id: 21, name: 'Predator Energy Drink', category: 'Soft Drinks',
+      price: 250, stock: 6, is_available_now: true
+    },
+    {
+      id: 22, name: 'Whisky 40% ABV', category: 'Spirits',
+      price: 1500, stock: 6, is_available_now: true
+    }
+  ], noAlcoholAnswers, [
+    { product_id: 21, answer_key: 'strength', answer_value: 'No alcohol', priority: 1, ad_label: 'Energy choice' },
+    { product_id: 22, answer_key: 'strength', answer_value: 'No alcohol', priority: 1, ad_label: 'Unsafe override' }
+  ]);
+
+  assert.deepEqual(picks.map(pick => pick.product.id), [21]);
+});
+
+test('curated products can override weak text matching but not hard strength exclusions', () => {
+  const wineAnswers = {
+    ...answers,
+    drinkType: 'Wine or bubbles',
+    strength: 'Light (up to 5% ABV)',
+    taste: 'No preference',
+    tomorrow: 'No, I have time to unwind'
+  };
+  const picks = recommendDrinkQuizProducts([
+    {
+      id: 31, name: 'South African Reserve', category: 'Imported',
+      price: 1800, stock: 5, is_available_now: true
+    },
+    {
+      id: 32, name: 'Strong Whisky 40% ABV', category: 'Spirits',
+      price: 1500, stock: 5, is_available_now: true
+    }
+  ], wineAnswers, [
+    { product_id: 31, answer_key: 'drinkType', answer_value: 'Wine or bubbles', priority: 1, ad_label: 'Curated wine' },
+    { product_id: 32, answer_key: 'drinkType', answer_value: 'Wine or bubbles', priority: 1, ad_label: 'Invalid strength' }
+  ]);
+
+  assert.deepEqual(picks.map(pick => pick.product.id), [31]);
+});
+
+test('excludes products requested for swaps from subsequent matches', () => {
+  const picks = recommendDrinkQuizProducts([
+    { id: 41, name: 'Crisp lager 4.5% ABV', category: 'Beer', price: 1400, stock: 5, is_available_now: true },
+    { id: 42, name: 'Fresh lager 4.2% ABV', category: 'Beer', price: 1500, stock: 5, is_available_now: true },
+    { id: 43, name: 'Strong stout 8% ABV', category: 'Beer', price: 900, stock: 5, is_available_now: true }
+  ], answers, [], [41]);
+
+  assert.equal(picks.some(pick => pick.product.id === 41), false);
+  assert.equal(picks[0]?.product.id, 42);
+});
+
+test('treats explicitly alcohol-free items as safe, but rejects products with non-zero ABV', () => {
+  assert.equal(isClearlyNonAlcoholicProduct({ id: 51, name: 'Coke Zero', price: 100 }), true);
+  assert.equal(isClearlyNonAlcoholicProduct({ id: 52, name: 'Alcohol-free beer', price: 1000 }), true);
+  assert.equal(isClearlyNonAlcoholicProduct({ id: 53, name: 'Alcohol-free beer 0.5% ABV', price: 1000 }), false);
+  assert.equal(isClearlyNonAlcoholicProduct({ id: 54, name: 'Amarula Cream Liqueur 17% ABV', price: 1800 }), false);
 });

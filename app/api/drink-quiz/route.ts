@@ -1,11 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'crypto';
 import { NextResponse } from 'next/server';
 import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
 import { sendTransactionalEmail, getTransactionalEmailConfig } from '@/lib/jmsurfMail.server';
 import {
   isValidDrinkQuizAnswers,
   recommendDrinkQuizProducts,
-  type DrinkQuizProduct
+  type DrinkQuizProduct,
+  type DrinkQuizProductRule
 } from '@/lib/drinkQuiz';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
@@ -19,6 +21,22 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[character] || character);
+}
+
+function readAttribution(value: unknown) {
+  if (value === undefined) return { source: 'Direct', campaign: 'Direct', content: '' };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const source = typeof record.source === 'string' ? record.source.trim() : null;
+  const campaign = typeof record.campaign === 'string' ? record.campaign.trim() : null;
+  const content = typeof record.content === 'string' ? record.content.trim() : null;
+  if (source === null || campaign === null || content === null
+    || source.length > 100 || campaign.length > 120 || content.length > 120) return null;
+  return {
+    source: source || 'Direct',
+    campaign: campaign || 'Direct',
+    content
+  };
 }
 
 function getServiceDatabase() {
@@ -87,7 +105,26 @@ export async function POST(request: Request) {
   if (!isValidDrinkQuizAnswers(body.answers)) {
     return NextResponse.json({ error: 'Please answer each drink finder question using the available choices.' }, { status: 400 });
   }
+  const excludeProductIds = body.excludeProductIds === undefined ? [] : body.excludeProductIds;
+  if (!Array.isArray(excludeProductIds) || excludeProductIds.length > 500
+    || !excludeProductIds.every(id => Number.isSafeInteger(id) && Number(id) > 0)) {
+    return NextResponse.json({ error: 'Product swaps must contain valid product IDs.' }, { status: 400 });
+  }
+  const requestedQuizSessionId = body.quizSessionId;
+  if (requestedQuizSessionId !== undefined
+    && (typeof requestedQuizSessionId !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedQuizSessionId))) {
+    return NextResponse.json({ error: 'The quiz session identifier is invalid.' }, { status: 400 });
+  }
+  if (body.sendEmail !== undefined && typeof body.sendEmail !== 'boolean') {
+    return NextResponse.json({ error: 'The email delivery preference is invalid.' }, { status: 400 });
+  }
+  const attribution = readAttribution(body.attribution);
+  if (!attribution) {
+    return NextResponse.json({ error: 'Quiz campaign attribution is invalid.' }, { status: 400 });
+  }
   const consent = body.marketingConsent === true;
+  const shouldSendEmail = consent && body.sendEmail !== false;
   const email = consent && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const firstName = consent && typeof body.firstName === 'string' ? body.firstName.trim().slice(0, 80) : '';
   if (consent && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320 || !firstName)) {
@@ -124,9 +161,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'The live catalogue could not be checked. Please retry.' }, { status: 503 });
   }
 
+  const { data: ruleRows, error: rulesError } = await database
+    .from('drink_quiz_product_rules')
+    .select('product_id,answer_key,answer_value,priority,ad_label');
+  const missingRulesMigration = Boolean(rulesError
+    && (rulesError.code === '42P01' || rulesError.code === 'PGRST205'));
+  if (rulesError && !missingRulesMigration) {
+    console.error('[DrinkQuiz] Could not load curated product rules:', rulesError.message);
+    return NextResponse.json({ error: 'Drink finder merchandising rules could not be loaded. Please try again.' }, { status: 503 });
+  }
+  if (missingRulesMigration) {
+    console.warn('[DrinkQuiz] Curated product rules are unavailable; apply supabase/DRINK_QUIZ_MERCHANDISING_MIGRATION.sql.');
+  }
+  const rules = (ruleRows || []) as DrinkQuizProductRule[];
   const recommendations = recommendDrinkQuizProducts(
     (catalog || []).filter(isStorefrontProductVisible),
-    body.answers
+    body.answers,
+    rules,
+    excludeProductIds as number[]
   );
   let emailSent = false;
   let profileSaved = false;
@@ -143,7 +195,10 @@ export async function POST(request: Request) {
       p_email: email,
       p_first_name: firstName,
       p_answers: body.answers,
-      p_recommendations: picks
+      p_recommendations: picks,
+      p_source: attribution.source,
+      p_campaign: attribution.campaign,
+      p_content: attribution.content
     });
     if (saveError) {
       console.error('[DrinkQuiz] Could not save consented profile:', saveError.message);
@@ -152,7 +207,7 @@ export async function POST(request: Request) {
     profileSaved = true;
 
     const emailConfig = getTransactionalEmailConfig();
-    if (recommendations.length && emailConfig.configured) {
+    if (shouldSendEmail && recommendations.length && emailConfig.configured) {
       const origin = getPublicBaseUrl();
       const unsubscribeUrl = `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`;
       const picksHtml = recommendations.map(pick =>
@@ -177,6 +232,8 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
+    quizSessionId: requestedQuizSessionId || randomUUID(),
+    merchandisingAvailable: !missingRulesMigration,
     recommendations: recommendations.map(pick => ({
       product: {
         id: pick.product.id,
@@ -194,7 +251,9 @@ export async function POST(request: Request) {
       size: pick.size || '',
       price: pick.price,
       kind: pick.kind,
-      reason: pick.reason
+      reason: pick.reason,
+      adLabel: pick.adLabel || '',
+      adPriority: pick.adPriority ?? null
     })),
     profileSaved,
     emailSent

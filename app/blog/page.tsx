@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Badge } from '@/components/ui/badge';
 import { Calendar, User, ArrowRight, BookOpen, RefreshCw } from 'lucide-react';
 
@@ -12,7 +11,6 @@ interface BlogPost {
   title: string;
   slug: string;
   excerpt: string;
-  image_url: string;
   author: string;
   created_at: string;
 }
@@ -32,7 +30,7 @@ export default function BlogListPage() {
       try {
         const { data, error } = await supabase
           .from('blog_posts')
-          .select('*')
+          .select('id,title,slug,excerpt,author,created_at')
           .eq('is_published', true)
           .order('created_at', { ascending: false });
         if (error) throw error;
@@ -91,17 +89,6 @@ export default function BlogListPage() {
             {posts.map((post) => (
               <Link key={post.id} href={`/blog/${post.slug}`} className="group block">
                 <article className="space-y-6">
-                  <div className="aspect-[16/10] rounded-[2.5rem] bg-slate-50 overflow-hidden border border-slate-100 shadow-sm relative group-hover:shadow-2xl transition-all duration-500 group-hover:-translate-y-2">
-                      <Image
-                        src={post.image_url || '/images/NoImage.avif'}
-                        alt={post.title}
-                        fill
-                        className="object-cover transform group-hover:scale-110 transition-transform duration-700"
-                      />
-                      <div className="absolute top-6 left-6 bg-white/90 backdrop-blur-md px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest border border-white/50">
-                          Drink Tips
-                      </div>
-                  </div>
                   <div className="px-2 space-y-3">
                     <div className="flex items-center gap-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
                         <span className="flex items-center gap-1.5"><Calendar className="h-3 w-3" /> {new Date(post.created_at).toLocaleDateString()}</span>

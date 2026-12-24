@@ -1,50 +1,55 @@
 export const DRINK_QUIZ_QUESTIONS = [
   {
     key: 'occasion',
-    title: 'What are we pouring for?',
+    title: 'Sasa! What are we celebrating?',
     options: ['A night in', 'Date night', 'Dinner with friends', 'A party', 'A celebration']
   },
   {
     key: 'partySize',
     title: 'How many people are joining?',
-    options: ['Just me', 'Two of us', '3–5 people', '6–10 people', 'More than 10']
+    options: ['Just me', 'Two of us', '3–5 people', '6–10 people', 'More than 10', 'No preference']
   },
   {
     key: 'strength',
-    title: 'How strong should it be?',
+    title: 'Be honest… how brave is your glass?',
     options: ['No alcohol', 'Light (up to 5% ABV)', 'Medium (5–15% ABV)', 'Strong (over 15% ABV)']
   },
   {
     key: 'drinkType',
-    title: 'What sounds good?',
+    title: 'Pick a team. No sitting on the fence!',
     options: ['Beer or cider', 'Wine or bubbles', 'Spirits', 'Cocktails or mixers', 'Surprise me']
   },
   {
     key: 'adventure',
     title: 'Want to try something new?',
-    options: ['Keep it familiar', 'A little adventure', 'Surprise me']
+    options: ['Keep it familiar', 'A little adventure', 'Surprise me', 'No preference']
   },
   {
     key: 'taste',
-    title: 'Pick a flavour mood.',
+    title: 'Now tempt me. Which flavour wins?',
     options: ['Crisp and fresh', 'Sweet and fruity', 'Smooth and mellow', 'Smoky and bold', 'No preference']
   },
   {
     key: 'tomorrow',
     title: 'Early start tomorrow?',
-    options: ['Yes, keep it light', 'No, I have time to unwind']
+    options: ['Yes, keep it light', 'No, I have time to unwind', 'No preference']
   },
   {
     key: 'snack',
-    title: 'Fancy a snack with that?',
+    title: 'What’s disappearing first from the table?',
     options: ['Salty bites', 'Cheese and savoury', 'Something sweet', 'Nyama choma style', 'No snack, thanks']
   },
   {
     key: 'budget',
-    title: 'What should we keep the picks under?',
+    title: 'Last one. What’s the budget looking like?',
     options: ['Under KSh 3,000', 'KSh 3,000–6,000', 'Over KSh 6,000']
   }
 ] as const;
+
+const HIDDEN_QUESTION_KEYS = new Set(['partySize', 'adventure', 'tomorrow']);
+export const DRINK_QUIZ_VISIBLE_QUESTIONS = DRINK_QUIZ_QUESTIONS.filter(
+  question => !HIDDEN_QUESTION_KEYS.has(question.key)
+);
 
 export type DrinkQuizQuestionKey = typeof DRINK_QUIZ_QUESTIONS[number]['key'];
 export type DrinkQuizAnswers = Record<DrinkQuizQuestionKey, string>;
@@ -80,6 +85,18 @@ export interface DrinkQuizPick {
   price: number;
   reason: string;
   kind: 'drink' | 'snack';
+  adLabel?: string;
+  adPriority?: number;
+}
+
+export type DrinkQuizRuleAnswerKey = 'drinkType' | 'strength' | 'taste';
+
+export interface DrinkQuizProductRule {
+  product_id: number;
+  answer_key: DrinkQuizRuleAnswerKey;
+  answer_value: string;
+  priority: number;
+  ad_label?: string | null;
 }
 
 const categoryPatterns: Record<string, RegExp> = {
@@ -89,7 +106,9 @@ const categoryPatterns: Record<string, RegExp> = {
   'Cocktails or mixers': /\b(cocktail|mixer|tonic|soda|juice|mocktail)\b/i
 };
 
-const nonAlcoholicPattern = /\b(non[- ]?alcoholic|alcohol[- ]free|mocktail|juice|water|soda|soft drink|cola|coke|fanta|sprite|lemonade|mixer)\b/i;
+const nonAlcoholicPattern = /\b(non[- ]?alcoholic|alcohol[- ]free|mocktail|juice|water|soda|soft drink|cola|coke|fanta|sprite|lemonade|mixer|energy drink|energy|predator|red bull|monster)\b/i;
+const explicitZeroAlcoholPattern = /\b(non[- ]?alcoholic|alcohol[- ]free|zero[- ]proof|0(?:\.0)?%?\s*(?:abv|alcohol)?)\b/i;
+const alcoholProductPattern = /\b(beer|lager|stout|ale|cider|wine|prosecco|champagne|gin|vodka|whisk?y|rum|tequila|brandy|cognac|liqueur|spirit)\b/i;
 const snackPattern = /\b(snack|bite|munch|chips|crisps|nuts|cheese|chocolate|candy|dessert|nyama|grill|food|fries|burger|pizza|wing)\b/i;
 
 function productText(product: DrinkQuizProduct) {
@@ -114,6 +133,15 @@ function productAbv(product: DrinkQuizProduct) {
   return textMatch ? Number(textMatch[1]) : null;
 }
 
+export function isClearlyNonAlcoholicProduct(product: DrinkQuizProduct) {
+  const text = productText(product);
+  const abv = productAbv(product);
+  if (abv === 0) return true;
+  if (abv !== null) return false;
+  if (explicitZeroAlcoholPattern.test(text)) return true;
+  return nonAlcoholicPattern.test(text) && !alcoholProductPattern.test(text);
+}
+
 function selectAvailableVariant(product: DrinkQuizProduct) {
   const prices = product.variant_prices || {};
   const stock = product.variant_stock || {};
@@ -132,13 +160,13 @@ function selectAvailableVariant(product: DrinkQuizProduct) {
 
 function drinkScore(product: DrinkQuizProduct, answers: DrinkQuizAnswers) {
   const text = productText(product);
-  const nonAlcoholic = nonAlcoholicPattern.test(text);
+  const nonAlcoholic = isClearlyNonAlcoholicProduct(product);
   const abv = productAbv(product);
   const strength = answers.strength;
-  if (strength === 'No alcohol' && !nonAlcoholic) return -1;
-  if (strength === 'Light (up to 5% ABV)' && (nonAlcoholic || (abv !== null && abv > 5))) return -1;
-  if (strength === 'Medium (5–15% ABV)' && (nonAlcoholic || (abv !== null && (abv < 5 || abv > 15)))) return -1;
-  if (strength === 'Strong (over 15% ABV)' && (nonAlcoholic || (abv !== null && abv <= 15))) return -1;
+  if (strength === 'No alcohol' && (!nonAlcoholic || (abv !== null && abv > 0))) return Number.NEGATIVE_INFINITY;
+  if (strength === 'Light (up to 5% ABV)' && (nonAlcoholic || (abv !== null && abv > 5))) return Number.NEGATIVE_INFINITY;
+  if (strength === 'Medium (5–15% ABV)' && (nonAlcoholic || (abv !== null && (abv < 5 || abv > 15)))) return Number.NEGATIVE_INFINITY;
+  if (strength === 'Strong (over 15% ABV)' && (nonAlcoholic || (abv !== null && abv <= 15))) return Number.NEGATIVE_INFINITY;
 
   let score = strength === 'No alcohol' || abv !== null ? 3 : 1;
   const typePattern = categoryPatterns[answers.drinkType];
@@ -172,6 +200,18 @@ function snackScore(product: DrinkQuizProduct, answer: string) {
   return patterns[answer]?.test(text) ? 4 : 0;
 }
 
+function getMatchingRule(
+  product: DrinkQuizProduct,
+  answers: DrinkQuizAnswers,
+  rules: DrinkQuizProductRule[]
+) {
+  return rules
+    .filter(rule => rule.product_id === product.id && answers[rule.answer_key] === rule.answer_value)
+    .sort((a, b) => a.priority - b.priority
+      || a.answer_key.localeCompare(b.answer_key)
+      || a.answer_value.localeCompare(b.answer_value))[0];
+}
+
 function budgetMaximum(answer: string) {
   if (answer === 'Under KSh 3,000') return 3000;
   if (answer === 'KSh 3,000–6,000') return 6000;
@@ -180,11 +220,15 @@ function budgetMaximum(answer: string) {
 
 export function recommendDrinkQuizProducts(
   products: DrinkQuizProduct[],
-  answers: DrinkQuizAnswers
+  answers: DrinkQuizAnswers,
+  rules: DrinkQuizProductRule[] = [],
+  excludedProductIds: number[] = []
 ): DrinkQuizPick[] {
   const maxBudget = budgetMaximum(answers.budget);
+  const excludedProducts = new Set(excludedProductIds);
   const candidates = products
-    .filter(product => product.is_souvenir !== true
+    .filter(product => !excludedProducts.has(product.id)
+      && product.is_souvenir !== true
       && product.is_available_now !== false
       && product.hide_product !== true
       && !['draft', 'hidden', 'inactive', 'archived', 'deleted'].includes((product.status || '').toLowerCase()))
@@ -197,7 +241,17 @@ export function recommendDrinkQuizProducts(
     .sort((a, b) => b.score - a.score || a.variant.price - b.variant.price);
   const drinks = candidates
     .filter(({ product }) => !isSnack(product))
-    .map(entry => ({ ...entry, score: drinkScore(entry.product, answers) }))
+    .map(entry => {
+      const rule = getMatchingRule(entry.product, answers, rules);
+      const baseScore = drinkScore(entry.product, answers);
+      return {
+        ...entry,
+        rule,
+        score: !Number.isFinite(baseScore)
+          ? baseScore
+          : baseScore + (rule ? 10_000 - Math.min(rule.priority, 1_000) : 0)
+      };
+    })
     .filter(entry => entry.score >= 0)
     .sort((a, b) => b.score - a.score || a.variant.price - b.variant.price);
 
@@ -217,9 +271,19 @@ export function recommendDrinkQuizProducts(
   }
   if (!selectedDrinks.length && drinks[0].variant.price <= maxBudget) selectedDrinks.push(drinks[0]);
   for (const entry of selectedDrinks) {
-    const reason = entry.score >= 6 ? 'Strong match for your taste and drink style.' : 'A good fit from what is currently in stock.';
+    const reason = entry.rule
+      ? `Featured for ${entry.rule.answer_value}.`
+      : entry.score >= 6 ? 'Strong match for your taste and drink style.' : 'A good fit from what is currently in stock.';
     picks.push({
-      product: entry.product, size: entry.variant.size, price: entry.variant.price, reason, kind: 'drink'
+      product: entry.product,
+      size: entry.variant.size,
+      price: entry.variant.price,
+      reason,
+      kind: 'drink',
+      ...(entry.rule ? {
+        adPriority: entry.rule.priority,
+        ...(entry.rule.ad_label ? { adLabel: entry.rule.ad_label } : {})
+      } : {})
     });
   }
   if (snack && selectedDrinks.reduce((sum, entry) => sum + entry.variant.price, 0) + snack.variant.price <= maxBudget) {

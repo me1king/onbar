@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 import { ArrowLeft, Calendar, Share2, Zap, ShieldCheck } from 'lucide-react';
+import { removeBlogImages } from '@/lib/blogContent';
 
 interface BlogPost {
   id: number;
@@ -13,7 +13,6 @@ interface BlogPost {
   slug: string;
   excerpt: string;
   content: string;
-  image_url: string;
   author: string;
   created_at: string;
 }
@@ -31,7 +30,7 @@ export default function BlogDetailPage() {
       try {
         const { data, error } = await supabase
           .from('blog_posts')
-          .select('*')
+          .select('id,title,slug,excerpt,content,author,created_at')
           .eq('slug', slug)
           .single();
 
@@ -99,18 +98,8 @@ export default function BlogDetailPage() {
             </div>
         </header>
 
-        <div className="rounded-[3rem] overflow-hidden border border-slate-100 shadow-xl mb-16 relative aspect-video">
-            <Image
-              src={post.image_url || '/images/NoImage.avif'}
-              alt={post.title}
-              fill
-              className="object-cover"
-              priority
-            />
-        </div>
-
         <article className="prose prose-slate prose-lg max-w-none prose-headings:font-black prose-headings:uppercase prose-headings:tracking-tighter prose-strong:text-foreground text-slate-600 font-medium leading-relaxed mb-24">
-            <div dangerouslySetInnerHTML={{ __html: post.content }} />
+            <div dangerouslySetInnerHTML={{ __html: removeBlogImages(post.content) }} />
         </article>
 
         {/* Footer Trust Badges */}
