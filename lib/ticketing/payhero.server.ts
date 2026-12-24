@@ -1,4 +1,5 @@
 import 'server-only';
+import { isAcceptedPayHeroPrompt } from '@/lib/paymentReconciliation.mjs';
 
 const PAYHERO_API = 'https://backend.payhero.co.ke/api/v2';
 
@@ -86,16 +87,16 @@ export async function initializePayHeroTicketCheckout(input: {
     signal: AbortSignal.timeout(15000)
   });
   const result = await readPayHeroResponse(response);
-  if (!response.ok || result.success !== true || result.status !== 'QUEUED'
-      || typeof result.reference !== 'string' || !result.reference.trim()) {
+  if (!response.ok || !isAcceptedPayHeroPrompt({
+    success: result.success,
+    status: result.status,
+    reference: result.reference,
+    checkoutRequestId: result.CheckoutRequestID
+  })) {
     throw new Error(`PayHero could not start the M-Pesa payment (${response.status}).`);
   }
 
   const checkoutRequestId = result.CheckoutRequestID;
-  if (typeof checkoutRequestId !== 'string' || !checkoutRequestId.trim()) {
-    throw new Error('PayHero did not return a valid M-Pesa checkout request.');
-  }
-
   return {
     reference: result.reference,
     checkoutRequestId

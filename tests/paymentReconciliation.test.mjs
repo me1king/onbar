@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   classifyPayHeroPaymentStatus,
+  isAcceptedPayHeroPrompt,
   isVerifiedMerchantSubscriptionPayment,
   isTerminalDarajaResult,
   isVerifiedPayHeroPayment
@@ -30,6 +31,41 @@ test('PayHero status classification only marks known terminal states', () => {
   assert.equal(classifyPayHeroPaymentStatus('SUCCESS'), 'success');
   assert.equal(classifyPayHeroPaymentStatus('CANCELLED'), 'review');
   assert.equal(classifyPayHeroPaymentStatus(undefined), 'review');
+});
+
+test('accepts a confirmed PayHero prompt even if the customer completed it before the API response', () => {
+  for (const status of ['QUEUED', 'PENDING', 'SUCCESS', 'success']) {
+    assert.equal(isAcceptedPayHeroPrompt({
+      success: true,
+      status,
+      reference: 'payhero-123',
+      checkoutRequestId: 'checkout-123'
+    }), true);
+  }
+  assert.equal(isAcceptedPayHeroPrompt({
+    success: true,
+    status: 'FAILED',
+    reference: 'payhero-123',
+    checkoutRequestId: 'checkout-123'
+  }), false);
+  assert.equal(isAcceptedPayHeroPrompt({
+    success: true,
+    status: 'SUCCESS',
+    reference: '',
+    checkoutRequestId: 'checkout-123'
+  }), false);
+  assert.equal(isAcceptedPayHeroPrompt({
+    success: true,
+    status: 'SUCCESS',
+    reference: 'payhero-123',
+    checkoutRequestId: ''
+  }), false);
+  assert.equal(isAcceptedPayHeroPrompt({
+    success: false,
+    status: 'QUEUED',
+    reference: 'payhero-123',
+    checkoutRequestId: 'checkout-123'
+  }), false);
 });
 
 test('PayHero reconciliation requires matching references, amount, and currency', () => {

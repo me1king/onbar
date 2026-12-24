@@ -54,6 +54,11 @@ function errorResponse(message: string, error: { code?: string; message: string 
       error: 'Pilot management schema is not installed. Run supabase/MERCHANT_PILOT_BILLING_MIGRATION.sql after the merchant operations migrations.'
     }, { status: 503 });
   }
+  if (error.message === 'Invalid pilot offer terms.') {
+    return NextResponse.json({
+      error: 'The database is rejecting the current 35-day pilot terms. Apply the latest supabase/MERCHANT_PILOT_BILLING_MIGRATION.sql to the Supabase project used by this app, then retry.'
+    }, { status: 503 });
+  }
   const notFound = /not found/i.test(error.message);
   const conflict = error.code === '23505'
     || /already has an open|transition is not permitted|only approved merchants|only pending invoices|only for active pilots|before the agreed trial|overlaps an existing|no monthly charge/i.test(error.message);
