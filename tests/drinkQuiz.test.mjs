@@ -11,12 +11,23 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const compiledModule = { exports: {} };
 new Function('module', 'exports', compiled)(compiledModule, compiledModule.exports);
+const experimentsSource = readFileSync(new URL('../lib/drinkQuizExperiments.ts', import.meta.url), 'utf8');
+const experimentsCompiled = ts.transpileModule(experimentsSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+}).outputText;
+const experimentsModule = { exports: {} };
+new Function('module', 'exports', 'require', experimentsCompiled)(experimentsModule, experimentsModule.exports, require);
 const {
   DRINK_QUIZ_VISIBLE_QUESTIONS,
   isClearlyNonAlcoholicProduct,
   isValidDrinkQuizAnswers,
   recommendDrinkQuizProducts
 } = compiledModule.exports;
+const {
+  assignDrinkQuizExperimentVariant,
+  getDrinkQuizExperimentWinner,
+  wilsonInterval
+} = experimentsModule.exports;
 
 const answers = {
   occasion: 'A night in',
@@ -89,6 +100,26 @@ test('excludes unavailable variants and products that exceed budget or strength'
   ], answers);
 
   assert.deepEqual(picks, []);
+});
+
+test('keeps experiment assignment stable for a quiz session', () => {
+  const firstAssignment = assignDrinkQuizExperimentVariant('experiment-1', 'session-1');
+  assert.equal(assignDrinkQuizExperimentVariant('experiment-1', 'session-1'), firstAssignment);
+  assert.ok(['A', 'B'].includes(firstAssignment));
+});
+
+test('uses conservative Wilson intervals and requires adequate samples for an experiment signal', () => {
+  const interval = wilsonInterval(50, 100);
+  assert.ok(interval);
+  assert.ok(interval.lower < 0.5 && interval.upper > 0.5);
+  assert.equal(getDrinkQuizExperimentWinner(
+    { exposures: 50, orders: 40 },
+    { exposures: 50, orders: 5 }
+  ), null);
+  assert.equal(getDrinkQuizExperimentWinner(
+    { exposures: 200, orders: 150 },
+    { exposures: 200, orders: 20 }
+  ), 'A');
 });
 
 test('puts admin-curated matches first and preserves budget and live stock checks', () => {

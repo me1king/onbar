@@ -118,10 +118,16 @@ function productText(product: DrinkQuizProduct) {
   ].filter(Boolean).join(' ');
 }
 
-function isSnack(product: DrinkQuizProduct) {
+type SnackDescriptor = Pick<DrinkQuizProduct, 'name' | 'category' | 'sub_category' | 'is_bite' | 'is_snack'>;
+
+function isSnack(product: SnackDescriptor) {
   return product.is_bite === true
     || product.is_snack === true
     || snackPattern.test(`${product.name} ${product.category || ''} ${product.sub_category || ''}`);
+}
+
+export function isDrinkQuizSnackProduct(product: SnackDescriptor) {
+  return isSnack(product);
 }
 
 function productAbv(product: DrinkQuizProduct) {

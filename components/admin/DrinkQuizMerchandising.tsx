@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, BarChart3, LoaderCircle, Save, Target, Trash2 } from 'lucide-react';
+import { AlertCircle, BarChart3, FlaskConical, LoaderCircle, Pause, Play, Save, Target, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAdmin } from '@/context/AdminContext';
@@ -49,6 +49,52 @@ type SpendEntry = {
 type Performance = {
   days: number;
   attributionNote: string;
+  warnings: string[];
+  funnel: {
+    startedSessions: number;
+    completedSessions: number;
+    recommendationSessions: number;
+    addToCartSessions: number;
+    deliveredSessions: number;
+    completionRate: number;
+    recommendationRate: number;
+    addToCartRate: number;
+    deliveredOrderRate: number;
+    medianCompletionSeconds: number | null;
+  };
+  questionFunnel: Array<{
+    key: string;
+    label: string;
+    reachedSessions: number;
+    answeredSessions: number;
+    dropOffSessions: number;
+    dropOffRate: number;
+    medianAnswerSeconds: number | null;
+  }>;
+  experiments: Array<{
+    id: string;
+    name: string;
+    hypothesis: string;
+    answerKey: string;
+    answerValue: string;
+    status: 'running' | 'paused' | 'completed';
+    createdAt: string;
+    winnerVariant: 'A' | 'B' | null;
+    decision: 'signal' | 'need_more_data' | 'inconclusive';
+    variants: Record<'A' | 'B', {
+      variant: 'A' | 'B';
+      productId: number;
+      productName: string;
+      exposures: number;
+      addToCartSessions: number;
+      convertingSessions: number;
+      deliveredOrders: number;
+      unitsSold: number;
+      conversionRate: number;
+      confidenceInterval: { lower: number; upper: number } | null;
+      revenue: number;
+    }>;
+  }>;
   totals: {
     recommendationSessions: number;
     deliveredOrders: number;
@@ -158,6 +204,15 @@ export default function DrinkQuizMerchandising() {
   const [performance, setPerformance] = React.useState<Performance | null>(null);
   const [loadingPerformance, setLoadingPerformance] = React.useState(true);
   const [performanceError, setPerformanceError] = React.useState('');
+  const [performanceReloadKey, setPerformanceReloadKey] = React.useState(0);
+  const [experimentName, setExperimentName] = React.useState('');
+  const [experimentHypothesis, setExperimentHypothesis] = React.useState('');
+  const [experimentAnswerKey, setExperimentAnswerKey] = React.useState<DrinkQuizRuleAnswerKey>('drinkType');
+  const [experimentAnswerValue, setExperimentAnswerValue] = React.useState('Beer or cider');
+  const [experimentProductA, setExperimentProductA] = React.useState('');
+  const [experimentProductB, setExperimentProductB] = React.useState('');
+  const [experimentSaving, setExperimentSaving] = React.useState(false);
+  const [experimentMessage, setExperimentMessage] = React.useState('');
   const [spend, setSpend] = React.useState<SpendEntry[]>([]);
   const [spendAccess, setSpendAccess] = React.useState(true);
   const [spendError, setSpendError] = React.useState('');
@@ -244,7 +299,7 @@ export default function DrinkQuizMerchandising() {
     }
     void loadPerformance();
     return () => { active = false; };
-  }, [days]);
+  }, [days, performanceReloadKey]);
 
   React.useEffect(() => {
     let active = true;
@@ -379,7 +434,76 @@ export default function DrinkQuizMerchandising() {
     }
   }
 
+  async function createExperiment(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setExperimentSaving(true);
+    setExperimentMessage('');
+    try {
+      const response = await fetch('/api/admin/drink-quiz/experiments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: experimentName,
+          hypothesis: experimentHypothesis,
+          answer_key: experimentAnswerKey,
+          answer_value: experimentAnswerValue,
+          product_a_id: Number(experimentProductA),
+          product_b_id: Number(experimentProductB)
+        })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'The A/B test could not be started.');
+      setExperimentName('');
+      setExperimentHypothesis('');
+      setExperimentMessage('A/B test started. Only analytics-consented quiz sessions that match the selected answer are included.');
+      setPerformanceReloadKey(value => value + 1);
+    } catch (error) {
+      setExperimentMessage(error instanceof Error ? error.message : 'The A/B test could not be started.');
+    } finally {
+      setExperimentSaving(false);
+    }
+  }
+
+  async function updateExperimentStatus(id: string, status: 'running' | 'paused' | 'completed') {
+    setExperimentMessage('');
+    try {
+      const response = await fetch('/api/admin/drink-quiz/experiments', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'The A/B test could not be updated.');
+      setExperimentMessage(`A/B test ${status === 'completed' ? 'completed' : status}.`);
+      setPerformanceReloadKey(value => value + 1);
+    } catch (error) {
+      setExperimentMessage(error instanceof Error ? error.message : 'The A/B test could not be updated.');
+    }
+  }
+
   const canManageMarketing = permissions.can_manage_marketing === true || permissions.is_administrator === true;
+  const experimentQuestion = DRINK_QUIZ_QUESTIONS.find(question => question.key === experimentAnswerKey);
+  const variantProductInputs = [
+    { label: 'Variant A', value: experimentProductA, onChange: setExperimentProductA },
+    { label: 'Variant B', value: experimentProductB, onChange: setExperimentProductB }
+  ];
+  const performanceInsights = performance ? [
+    ...(performance.funnel.startedSessions >= 20 && performance.funnel.completionRate < 50
+      ? ['Fewer than half of tracked quiz starts reached completion. Review the first questions and mobile load experience.']
+      : []),
+    ...(performance.funnel.recommendationSessions >= 20 && performance.funnel.addToCartRate < 5
+      ? ['Recommendation-to-cart activity is low. Review product relevance, displayed prices, and placement labels before increasing ad spend.']
+      : []),
+    ...(performance.funnel.addToCartSessions >= 10 && performance.funnel.deliveredSessions === 0
+      ? ['Carts have not yet matched a delivered order. Check pending and paid orders plus checkout or delivery friction; delivery-only reporting can lag.']
+      : []),
+    ...(performance.questionFunnel.find(question => question.reachedSessions >= 20 && question.dropOffRate >= 30)
+      ? [`${performance.questionFunnel.find(question => question.reachedSessions >= 20 && question.dropOffRate >= 30)?.key} has the largest measured quiz-step drop-off. Review that question’s wording and answer options.`]
+      : []),
+    ...(!performance.funnel.startedSessions
+      ? ['No consented quiz-start events were recorded in this window. Check traffic and analytics-consent coverage before interpreting conversion.']
+      : [])
+  ] : [];
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 p-4 sm:p-6">
@@ -544,6 +668,151 @@ export default function DrinkQuizMerchandising() {
               <StatCard label="Delivered orders" value={performance.totals.deliveredOrders.toLocaleString()} note="Matched to a tracked quiz session" />
               <StatCard label="Delivered order revenue" value={formatPrice(performance.totals.deliveredRevenue)} note="Includes the full delivered order total" />
               <StatCard label="Recorded ad spend" value={formatPrice(performance.totals.adSpendKsh)} note="Manually entered campaign spend" />
+            </div>
+            {performance.warnings.length > 0 && (
+              <div className="space-y-2" role="status">
+                {performance.warnings.map(warning => <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" key={warning}>{warning}</p>)}
+              </div>
+            )}
+            <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                <h3 className="font-black text-slate-950">Quiz funnel</h3>
+                <p className="mt-1 text-xs text-slate-500">Each step counts unique quiz sessions with analytics consent.</p>
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  {[
+                    ['Started', performance.funnel.startedSessions, null],
+                    ['Completed', performance.funnel.completedSessions, `${performance.funnel.completionRate}%`],
+                    ['Recommendations', performance.funnel.recommendationSessions, `${performance.funnel.recommendationRate}% of completed`],
+                    ['Added to cart', performance.funnel.addToCartSessions, `${performance.funnel.addToCartRate}% of recommendations`],
+                    ['Delivered', performance.funnel.deliveredSessions, `${performance.funnel.deliveredOrderRate}% of recommendations`]
+                  ].map(([label, count, rate]) => (
+                    <div className="rounded-xl bg-slate-50 p-3" key={String(label)}>
+                      <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">{label}</p>
+                      <p className="mt-1 text-xl font-black text-slate-950">{Number(count).toLocaleString()}</p>
+                      {rate && <p className="mt-1 text-[10px] text-slate-500">{rate}</p>}
+                    </div>
+                  ))}
+                </div>
+                {performance.funnel.medianCompletionSeconds !== null && <p className="mt-3 text-xs text-slate-500">Median time from start to completion: {performance.funnel.medianCompletionSeconds}s.</p>}
+              </div>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+                <h3 className="font-black text-slate-950">What to investigate</h3>
+                {performanceInsights.length
+                  ? <ul className="mt-2 space-y-2 text-sm leading-5 text-slate-700">{performanceInsights.map(insight => <li key={insight}>• {insight}</li>)}</ul>
+                  : <p className="mt-2 text-sm leading-5 text-slate-600">No large, obvious funnel drop-off in this window. Compare product and campaign detail before changing the flow.</p>}
+                <p className="mt-3 text-[11px] leading-4 text-slate-500">Guidance is directional and appears only after minimum activity; it is not proof of cause.</p>
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <h3 className="p-4 pb-0 font-black text-slate-950">Where quiz takers stop</h3>
+              <p className="px-4 pt-1 text-xs text-slate-500">A question counts as answered when the customer continues. Drop-off is measured against sessions that reached that step.</p>
+              <table className="w-full min-w-[700px] text-left text-sm">
+                <thead className="text-xs uppercase text-slate-500"><tr><th className="p-3">Question</th><th className="p-3">Reached</th><th className="p-3">Answered</th><th className="p-3">Step drop-off</th><th className="p-3">Median answer time</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">{performance.questionFunnel.map(question => (
+                  <tr key={question.key}>
+                    <td className="max-w-md p-3 font-bold">{question.label}</td>
+                    <td className="p-3">{question.reachedSessions}</td>
+                    <td className="p-3">{question.answeredSessions}</td>
+                    <td className="p-3">{question.dropOffSessions} · {question.dropOffRate}%</td>
+                    <td className="p-3">{question.medianAnswerSeconds === null ? '—' : `${question.medianAnswerSeconds}s`}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <div className="space-y-4 rounded-3xl border border-fuchsia-100 bg-fuchsia-50/40 p-4 sm:p-6">
+              <div className="flex items-start gap-3">
+                <FlaskConical className="mt-1 shrink-0 text-fuchsia-800" size={20} />
+                <div>
+                  <h3 className="text-xl font-black text-slate-950">Quiz A/B tests</h3>
+                  <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-600">Compare one featured product against another for a selected quiz answer. Assignment stays stable per quiz session. Only analytics-consented sessions that match the answer and actually see the tested product count.</p>
+                </div>
+              </div>
+              {canManageMarketing && !performance.experiments.some(experiment => experiment.status === 'running') && (
+                <form className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-3" onSubmit={event => void createExperiment(event)}>
+                  <label className="text-xs font-bold text-slate-700">Test name
+                    <input className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" required maxLength={120} value={experimentName} onChange={event => setExperimentName(event.target.value)} />
+                  </label>
+                  <label className="text-xs font-bold text-slate-700">Hypothesis
+                    <input className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" required maxLength={500} placeholder="Why might one product convert better?" value={experimentHypothesis} onChange={event => setExperimentHypothesis(event.target.value)} />
+                  </label>
+                  <label className="text-xs font-bold text-slate-700">Only for this answer
+                    <select className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" value={experimentAnswerKey} onChange={event => {
+                      const nextKey = event.target.value as DrinkQuizRuleAnswerKey;
+                      setExperimentAnswerKey(nextKey);
+                      setExperimentAnswerValue(String(DRINK_QUIZ_QUESTIONS.find(question => question.key === nextKey)?.options[0] || ''));
+                    }}>
+                      {ANSWER_GROUPS.map(group => <option key={group.key} value={group.key}>{group.label}</option>)}
+                    </select>
+                    <select className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" value={experimentAnswerValue} onChange={event => setExperimentAnswerValue(event.target.value)}>
+                      {(experimentQuestion?.options || []).map(option => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  </label>
+                  {variantProductInputs.map(({ label, value, onChange }) => (
+                    <label className="text-xs font-bold text-slate-700" key={label}>{label} · featured product
+                      <select className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" required value={value} onChange={event => onChange(event.target.value)}>
+                        <option value="">Choose a product</option>
+                        {products.map(product => <option key={product.id} value={product.id}>{product.name} · {formatPrice(Number(product.price) || 0)}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                  <div className="flex items-end">
+                    <button className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-fuchsia-800 px-4 font-black text-white hover:bg-fuchsia-900 disabled:opacity-50" disabled={experimentSaving || !products.length || experimentProductA === experimentProductB && Boolean(experimentProductA)} type="submit">
+                      {experimentSaving ? <LoaderCircle className="animate-spin" size={16} /> : <FlaskConical size={16} />} Start A/B test
+                    </button>
+                  </div>
+                </form>
+              )}
+              {experimentMessage && <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700" role="status">{experimentMessage}</p>}
+              {!performance.experiments.length
+                ? <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No A/B tests are available yet. Apply the experiment migration if this message remains after deployment.</p>
+                : performance.experiments.map(experiment => (
+                  <article className="rounded-2xl border border-slate-200 bg-white p-4" key={experiment.id}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-black text-slate-950">{experiment.name}</h4>
+                          <span className={`rounded-full px-2 py-1 text-[10px] font-black uppercase ${experiment.status === 'running' ? 'bg-emerald-100 text-emerald-800' : experiment.status === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{experiment.status}</span>
+                        </div>
+                        <p className="mt-1 text-sm text-slate-700">{experiment.hypothesis}</p>
+                        <p className="mt-1 text-xs text-slate-500">Audience: {experiment.answerKey} = {experiment.answerValue} · Report window: {performance.days} days</p>
+                      </div>
+                      {canManageMarketing && experiment.status !== 'completed' && (
+                        <div className="flex gap-2">
+                          {experiment.status === 'running'
+                            ? <button className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-amber-300 px-3 text-xs font-bold text-amber-900" onClick={() => void updateExperimentStatus(experiment.id, 'paused')} type="button"><Pause size={14} /> Pause</button>
+                            : <button className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-emerald-300 px-3 text-xs font-bold text-emerald-900" onClick={() => void updateExperimentStatus(experiment.id, 'running')} type="button"><Play size={14} /> Resume</button>}
+                          <button className="min-h-9 rounded-lg border border-slate-300 px-3 text-xs font-bold text-slate-700" onClick={() => void updateExperimentStatus(experiment.id, 'completed')} type="button">Complete</button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-4 grid gap-3 md:grid-cols-2">
+                      {(['A', 'B'] as const).map(variant => {
+                        const result = experiment.variants[variant];
+                        return (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3" key={variant}>
+                            <p className="text-xs font-black uppercase tracking-wide text-fuchsia-900">Variant {variant} · {result.productName}</p>
+                            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                              <p>Exposed: <strong>{result.exposures}</strong></p>
+                              <p>Cart sessions: <strong>{result.addToCartSessions}</strong></p>
+                              <p>Delivered orders: <strong>{result.deliveredOrders}</strong></p>
+                              <p>Product units: <strong>{result.unitsSold}</strong></p>
+                              <p>Delivered conversion: <strong>{result.conversionRate}%</strong></p>
+                              <p>Product revenue: <strong>{formatPrice(result.revenue)}</strong></p>
+                            </div>
+                            <p className="mt-2 text-[11px] text-slate-500">95% Wilson interval: {result.confidenceInterval ? `${result.confidenceInterval.lower}%–${result.confidenceInterval.upper}%` : 'Not enough exposures to estimate'}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-3 rounded-lg bg-fuchsia-50 p-3 text-xs leading-5 text-fuchsia-950">
+                      {experiment.decision === 'signal'
+                        ? `Variant ${experiment.winnerVariant} has a separated conversion-interval signal. Confirm over a longer window before treating it as a reliable winner.`
+                        : experiment.decision === 'need_more_data'
+                          ? 'Collect more data: at least 100 exposed sessions per variant are required before comparing intervals.'
+                          : 'No clear conversion signal yet: the 95% Wilson intervals overlap.'}
+                    </p>
+                  </article>
+                ))}
             </div>
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
               <table className="w-full min-w-[850px] text-left text-sm">

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
+import { getDrinkQuizExperimentWinner, wilsonInterval } from '@/lib/drinkQuizExperiments';
+import { DRINK_QUIZ_VISIBLE_QUESTIONS } from '@/lib/drinkQuiz';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +44,24 @@ type OrderItemRow = {
   unit_price: number | string | null;
 };
 
+type ExperimentRow = {
+  id: string;
+  name: string;
+  hypothesis: string;
+  answer_key: string;
+  answer_value: string;
+  product_a_id: number;
+  product_b_id: number;
+  status: 'running' | 'paused' | 'completed';
+  created_at: string;
+};
+
+type ExperimentEvent = {
+  id: string;
+  variant: 'A' | 'B';
+  product_id: number;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -71,6 +91,19 @@ function readRecommendations(value: unknown): RecommendedProduct[] {
         : 'Unlabelled placement'
     }];
   });
+}
+
+function readExperiment(value: unknown): ExperimentEvent | null {
+  if (!isRecord(value)) return null;
+  const productId = Number(value.product_id);
+  if (typeof value.id !== 'string' || !value.id
+    || (value.variant !== 'A' && value.variant !== 'B')
+    || !Number.isSafeInteger(productId) || productId < 1) return null;
+  return {
+    id: value.id,
+    variant: value.variant,
+    product_id: productId
+  };
 }
 
 function readAttribution(value: unknown) {
@@ -109,12 +142,19 @@ export async function GET(request: Request) {
   const since = sinceDate.toISOString();
   const today = new Date();
   const eventRows: QuizEventRow[] = [];
+  let eventRowsTruncated = false;
 
   for (let offset = 0; offset < 20_000; offset += 1000) {
     const { data, error } = await database
       .from('analytics_events')
       .select('id,event_name,session_id,payload,created_at')
-      .in('event_name', ['DRINK_QUIZ_RECOMMENDATIONS_SHOWN', 'DRINK_QUIZ_ADD_TO_CART'])
+      .in('event_name', [
+        'DRINK_QUIZ_STARTED',
+        'DRINK_QUIZ_QUESTION_ANSWERED',
+        'DRINK_QUIZ_COMPLETED',
+        'DRINK_QUIZ_RECOMMENDATIONS_SHOWN',
+        'DRINK_QUIZ_ADD_TO_CART'
+      ])
       .gte('created_at', since)
       .order('created_at', { ascending: true })
       .range(offset, offset + 999);
@@ -123,9 +163,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Drink quiz event data could not be loaded.' }, { status: 503 });
     }
     eventRows.push(...(data || []) as QuizEventRow[]);
+    if (offset + 1000 >= 20_000 && data?.length === 1000) eventRowsTruncated = true;
     if (!data || data.length < 1000) break;
   }
 
+  const startedEvents = eventRows.filter(row => row.event_name === 'DRINK_QUIZ_STARTED' && row.session_id);
+  const questionAnswerEvents = eventRows.filter(row =>
+    row.event_name === 'DRINK_QUIZ_QUESTION_ANSWERED' && row.session_id
+  );
+  const completedEvents = eventRows.filter(row => row.event_name === 'DRINK_QUIZ_COMPLETED' && row.session_id);
   const recommendationEvents = eventRows
     .filter(row => row.event_name === 'DRINK_QUIZ_RECOMMENDATIONS_SHOWN' && row.session_id)
     .map(row => ({
@@ -134,8 +180,37 @@ export async function GET(request: Request) {
       recommendations: readRecommendations(row.payload?.recommendations),
       answers: readAnswers(row.payload?.answers),
       attribution: readAttribution(row.payload?.attribution),
+      experiment: readExperiment(row.payload?.experiment),
       quizKey: `${row.session_id}:${String(row.payload?.quiz_session_id || row.id)}`
     }));
+  const cartEvents = eventRows.filter(row => row.event_name === 'DRINK_QUIZ_ADD_TO_CART' && row.session_id);
+  const startedQuizKeys = new Set(startedEvents.map(event =>
+    `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
+  ));
+  const completedQuizKeys = new Set(completedEvents.map(event =>
+    `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
+  ));
+  const cartQuizKeys = new Set(cartEvents.map(event =>
+    `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
+  ));
+  const completionDurations = completedEvents
+    .map(event => Number(event.payload?.duration_ms))
+    .filter(duration => Number.isFinite(duration) && duration >= 0);
+  const questionSessions = new Map<string, Set<string>>();
+  const questionDurations = new Map<string, Map<string, number>>();
+  for (const event of questionAnswerEvents) {
+    const questionKey = typeof event.payload?.question_key === 'string' ? event.payload.question_key : '';
+    if (!DRINK_QUIZ_VISIBLE_QUESTIONS.some(question => question.key === questionKey)) continue;
+    const quizKey = `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`;
+    if (!questionSessions.has(questionKey)) questionSessions.set(questionKey, new Set<string>());
+    questionSessions.get(questionKey)!.add(quizKey);
+    const duration = Number(event.payload?.duration_ms);
+    if (Number.isFinite(duration) && duration >= 0) {
+      if (!questionDurations.has(questionKey)) questionDurations.set(questionKey, new Map<string, number>());
+      const durations = questionDurations.get(questionKey)!;
+      if (!durations.has(quizKey)) durations.set(quizKey, duration);
+    }
+  }
   const sessionIds = [...new Set(recommendationEvents.map(event => event.session_id).filter((value): value is string => Boolean(value)))];
   const productIds = [...new Set(recommendationEvents.flatMap(event => event.recommendations.map(product => product.product_id)))];
 
@@ -208,6 +283,42 @@ export async function GET(request: Request) {
     }
   }
 
+  const reportWarnings: string[] = [];
+  if (eventRowsTruncated) {
+    reportWarnings.push('The event report reached its 20,000-event processing limit. Use a shorter report window for complete counts.');
+  }
+  const experimentResult = await database.from('drink_quiz_experiments')
+    .select('id,name,hypothesis,answer_key,answer_value,product_a_id,product_b_id,status,created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  let experiments: ExperimentRow[] = [];
+  if (experimentResult.error) {
+    console.error('[DrinkQuizPerformance] Could not load A/B test definitions:', experimentResult.error);
+    reportWarnings.push(experimentResult.error.code === '42P01' || experimentResult.error.code === 'PGRST205'
+      ? 'Apply supabase/DRINK_QUIZ_EXPERIMENTS_MIGRATION.sql to configure A/B tests.'
+      : 'A/B test results could not be loaded.');
+  } else {
+    experiments = (experimentResult.data || []) as ExperimentRow[];
+  }
+  const experimentProductIds = [...new Set(experiments.flatMap(experiment => [
+    Number(experiment.product_a_id),
+    Number(experiment.product_b_id)
+  ]).filter(productId => Number.isSafeInteger(productId) && productId > 0))];
+  const missingExperimentProductIds = experimentProductIds.filter(productId => !productNames.has(productId));
+  for (let offset = 0; offset < missingExperimentProductIds.length; offset += 500) {
+    const { data, error } = await database.from('products')
+      .select('id,name,category')
+      .in('id', missingExperimentProductIds.slice(offset, offset + 500));
+    if (error) {
+      console.error('[DrinkQuizPerformance] Could not load A/B test product names:', error);
+      reportWarnings.push('Some A/B test product names could not be loaded.');
+      break;
+    }
+    for (const product of data || []) {
+      productNames.set(Number(product.id), { name: product.name, category: product.category });
+    }
+  }
+
   const orderItemsByOrder = new Map<number, OrderItemRow[]>();
   for (const item of orderItems) {
     const rows = orderItemsByOrder.get(item.order_id) || [];
@@ -266,12 +377,47 @@ export async function GET(request: Request) {
   const recommendationEventsBySession = new Map<string, typeof recommendationEvents>();
   const cartSessionsByProduct = new Map<number, Set<string>>();
   const cartSessionsByAd = new Map<string, Set<string>>();
+  const deliveredQuizKeys = new Set<string>();
+  const experimentRevenueCounted = new Set<string>();
+  const experimentMetrics = new Map<string, {
+    experiment: ExperimentRow;
+    variants: Record<'A' | 'B', {
+      productId: number;
+      exposures: Set<string>;
+      cartSessions: Set<string>;
+      convertingSessions: Set<string>;
+      orders: Set<number>;
+      revenue: number;
+      units: number;
+    }>;
+  }>();
+  for (const experiment of experiments) {
+    const productAId = Number(experiment.product_a_id);
+    const productBId = Number(experiment.product_b_id);
+    experimentMetrics.set(experiment.id, {
+      experiment,
+      variants: {
+        A: { productId: productAId, exposures: new Set<string>(), cartSessions: new Set<string>(), convertingSessions: new Set<string>(), orders: new Set<number>(), revenue: 0, units: 0 },
+        B: { productId: productBId, exposures: new Set<string>(), cartSessions: new Set<string>(), convertingSessions: new Set<string>(), orders: new Set<number>(), revenue: 0, units: 0 }
+      }
+    });
+  }
 
   for (const event of recommendationEvents) {
     const sessionId = event.session_id!;
     const sessionEvents = recommendationEventsBySession.get(sessionId) || [];
     sessionEvents.push(event);
     recommendationEventsBySession.set(sessionId, sessionEvents);
+
+    const experimentMetric = event.experiment ? experimentMetrics.get(event.experiment.id) : null;
+    const experimentVariant = event.experiment && experimentMetric
+      ? experimentMetric.variants[event.experiment.variant]
+      : null;
+    if (experimentVariant
+      && experimentVariant.productId === event.experiment?.product_id
+      && event.recommendations.some(row => row.product_id === event.experiment?.product_id)) {
+      experimentVariant.exposures.add(event.quizKey);
+    }
 
     const campaignKey = `${event.attribution.source}\u0000${event.attribution.campaign}`;
     const campaign = addToMap(campaignMetrics, campaignKey, () => ({
@@ -343,13 +489,24 @@ export async function GET(request: Request) {
     }
   }
 
-  for (const event of eventRows.filter(row => row.event_name === 'DRINK_QUIZ_ADD_TO_CART' && row.session_id)) {
+  for (const event of cartEvents) {
     const productId = Number(event.payload?.product_id);
     if (!Number.isSafeInteger(productId) || productId < 1) continue;
     const sessionId = event.session_id!;
     const quizKey = `${sessionId}:${String(event.payload?.quiz_session_id || event.id)}`;
     cartSessionsByProduct.set(productId, cartSessionsByProduct.get(productId) || new Set<string>());
     cartSessionsByProduct.get(productId)!.add(quizKey);
+    const experiment = readExperiment(event.payload?.experiment);
+    const experimentMetric = experiment ? experimentMetrics.get(experiment.id) : null;
+    const experimentVariant = experiment && experimentMetric
+      ? experimentMetric.variants[experiment.variant]
+      : null;
+    if (experiment && experimentVariant
+      && experimentVariant.productId === experiment.product_id
+      && productId === experiment.product_id
+      && experimentVariant.exposures.has(quizKey)) {
+      experimentVariant.cartSessions.add(quizKey);
+    }
     const adLabel = typeof event.payload?.ad_label === 'string' && event.payload.ad_label.trim()
       ? event.payload.ad_label.trim()
       : 'Unlabelled placement';
@@ -367,6 +524,13 @@ export async function GET(request: Request) {
     const eligibleRecommendationEvents = (recommendationEventsBySession.get(sessionId) || [])
       .filter(event => event.created_at <= order.created_at);
     const latestRecommendation = eligibleRecommendationEvents[eligibleRecommendationEvents.length - 1];
+    if (latestRecommendation) deliveredQuizKeys.add(latestRecommendation.quizKey);
+    const latestExperimentExposure = [...eligibleRecommendationEvents].reverse().find(event => {
+      const experiment = event.experiment;
+      if (!experiment || !event.recommendations.some(row => row.product_id === experiment.product_id)) return false;
+      const metric = experimentMetrics.get(experiment.id)?.variants[experiment.variant];
+      return metric?.productId === experiment.product_id && metric.exposures.has(event.quizKey);
+    });
     const attribution = latestRecommendation?.attribution || { source: 'Direct', campaign: 'Direct', content: '' };
     const campaignKey = `${attribution.source}\u0000${attribution.campaign}`;
     const campaign = addToMap(campaignMetrics, campaignKey, () => ({
@@ -409,6 +573,24 @@ export async function GET(request: Request) {
     const specificationRevenueCounted = new Set<string>();
     const priceRevenueCounted = new Set<string>();
     for (const [productId, purchase] of purchasedByProduct) {
+      for (const event of eligibleRecommendationEvents) {
+        if (event !== latestExperimentExposure) continue;
+        const experiment = event.experiment;
+        if (!experiment || experiment.product_id !== productId
+          || !event.recommendations.some(row => row.product_id === productId)) continue;
+        const experimentMetric = experimentMetrics.get(experiment.id);
+        const experimentVariant = experimentMetric?.variants[experiment.variant];
+        if (!experimentVariant || experimentVariant.productId !== productId
+          || !experimentVariant.exposures.has(event.quizKey)) continue;
+        experimentVariant.orders.add(order.id);
+        experimentVariant.convertingSessions.add(event.quizKey);
+        const metricKey = `${experiment.id}:${experiment.variant}:${order.id}`;
+        if (!experimentRevenueCounted.has(metricKey)) {
+          experimentVariant.revenue += purchase.revenue;
+          experimentVariant.units += purchase.quantity;
+          experimentRevenueCounted.add(metricKey);
+        }
+      }
       if (!recommended.has(productId)) continue;
       const metric = productMetrics.get(productId);
       if (metric) {
@@ -518,11 +700,116 @@ export async function GET(request: Request) {
     };
   });
 
+  const recommendationSessionKeys = new Set(recommendationEvents.map(event => event.quizKey));
+  const medianCompletionSeconds = completionDurations.length
+    ? (() => {
+      const sorted = [...completionDurations].sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      const median = sorted.length % 2
+        ? sorted[middle]
+        : (sorted[middle - 1] + sorted[middle]) / 2;
+      return Math.round(median / 100) / 10;
+    })()
+    : null;
+  const funnel = {
+    startedSessions: startedQuizKeys.size,
+    completedSessions: completedQuizKeys.size,
+    recommendationSessions: recommendationSessionKeys.size,
+    addToCartSessions: cartQuizKeys.size,
+    deliveredSessions: deliveredQuizKeys.size,
+    completionRate: startedQuizKeys.size
+      ? Math.round(completedQuizKeys.size / startedQuizKeys.size * 10_000) / 100
+      : 0,
+    recommendationRate: completedQuizKeys.size
+      ? Math.round(recommendationSessionKeys.size / completedQuizKeys.size * 10_000) / 100
+      : 0,
+    addToCartRate: recommendationSessionKeys.size
+      ? Math.round(cartQuizKeys.size / recommendationSessionKeys.size * 10_000) / 100
+      : 0,
+    deliveredOrderRate: recommendationSessionKeys.size
+      ? Math.round(deliveredQuizKeys.size / recommendationSessionKeys.size * 10_000) / 100
+      : 0,
+    medianCompletionSeconds
+  };
+  const questionFunnel = DRINK_QUIZ_VISIBLE_QUESTIONS.map((question, index) => {
+    const answered = questionSessions.get(question.key) || new Set<string>();
+    const previousQuestionKey = DRINK_QUIZ_VISIBLE_QUESTIONS[index - 1]?.key;
+    const reached = previousQuestionKey
+      ? questionSessions.get(previousQuestionKey)?.size || 0
+      : startedQuizKeys.size;
+    const durations = [...(questionDurations.get(question.key)?.values() || [])].sort((a, b) => a - b);
+    const middle = Math.floor(durations.length / 2);
+    const medianSeconds = durations.length
+      ? Math.round((durations.length % 2 ? durations[middle] : (durations[middle - 1] + durations[middle]) / 2) / 100) / 10
+      : null;
+    return {
+      key: question.key,
+      label: question.title,
+      reachedSessions: reached,
+      answeredSessions: answered.size,
+      dropOffSessions: Math.max(0, reached - answered.size),
+      dropOffRate: reached ? Math.round(Math.max(0, reached - answered.size) / reached * 10_000) / 100 : 0,
+      medianAnswerSeconds: medianSeconds
+    };
+  });
+  const experimentReports = [...experimentMetrics.values()].map(({ experiment, variants }) => {
+    const variantA = variants.A;
+    const variantB = variants.B;
+    const winner = getDrinkQuizExperimentWinner(
+      { exposures: variantA.exposures.size, orders: variantA.convertingSessions.size },
+      { exposures: variantB.exposures.size, orders: variantB.convertingSessions.size }
+    );
+    const toReport = (variant: 'A' | 'B', metric: typeof variantA) => {
+      const interval = wilsonInterval(metric.convertingSessions.size, metric.exposures.size);
+      return {
+        variant,
+        productId: metric.productId,
+        productName: productNames.get(metric.productId)?.name || `Product ${metric.productId}`,
+        exposures: metric.exposures.size,
+        addToCartSessions: metric.cartSessions.size,
+        convertingSessions: metric.convertingSessions.size,
+        deliveredOrders: metric.orders.size,
+        unitsSold: metric.units,
+        conversionRate: metric.exposures.size
+          ? Math.round(metric.convertingSessions.size / metric.exposures.size * 10_000) / 100
+          : 0,
+        confidenceInterval: interval
+          ? {
+            lower: Math.round(interval.lower * 10_000) / 100,
+            upper: Math.round(interval.upper * 10_000) / 100
+          }
+          : null,
+        revenue: Math.round(metric.revenue * 100) / 100
+      };
+    };
+    return {
+      id: experiment.id,
+      name: experiment.name,
+      hypothesis: experiment.hypothesis,
+      answerKey: experiment.answer_key,
+      answerValue: experiment.answer_value,
+      status: experiment.status,
+      createdAt: experiment.created_at,
+      winnerVariant: winner,
+      decision: winner ? 'signal' : variantA.exposures.size < 100 || variantB.exposures.size < 100
+        ? 'need_more_data'
+        : 'inconclusive',
+      variants: {
+        A: toReport('A', variantA),
+        B: toReport('B', variantB)
+      }
+    };
+  });
+
   return NextResponse.json({
     days,
-    attributionNote: 'CAC uses the manually entered ad spend divided by unique customers with a delivered order in a tracked quiz session. Attribution is directional, not proof that an ad caused a sale.',
+    attributionNote: 'CAC uses manually entered ad spend divided by unique customers with a delivered order in a tracked quiz session. Order attribution is directional; A/B conversions use the latest tested-product exposure in the browsing session and are not proof that a variant caused the sale.',
+    warnings: reportWarnings,
+    funnel,
+    questionFunnel,
+    experiments: experimentReports,
     totals: {
-      recommendationSessions: new Set(recommendationEvents.map(event => event.quizKey)).size,
+      recommendationSessions: recommendationSessionKeys.size,
       deliveredOrders: orders.length,
       deliveredRevenue: Math.round(orders.reduce((sum, order) => sum + Number(order.total_price || 0), 0) * 100) / 100,
       adSpendKsh: Math.round([...spendByCampaign.values()].reduce((sum, value) => sum + value, 0) * 100) / 100

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, LoaderCircle, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { trackEvent } from '@/lib/analyticsSdk';
@@ -25,6 +25,15 @@ type QuizRecommendation = DrinkQuizPick & {
   };
   adLabel?: string;
   adPriority?: number | null;
+};
+
+type QuizExperimentAssignment = {
+  id: string;
+  name: string;
+  variant: 'A' | 'B';
+  product_id: number;
+  answer_key: string;
+  answer_value: string;
 };
 
 const EMPTY_ANSWERS = Object.fromEntries(
@@ -162,12 +171,15 @@ export default function FindYourPourPage() {
   const [excludedProductIds, setExcludedProductIds] = useState<number[]>([]);
   const [addedProductIds, setAddedProductIds] = useState<number[]>([]);
   const [quizSessionId, setQuizSessionId] = useState('');
+  const [experimentAssignment, setExperimentAssignment] = useState<QuizExperimentAssignment | null>(null);
   const [merchandisingAvailable, setMerchandisingAvailable] = useState(true);
   const [emailSent, setEmailSent] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [cartMessage, setCartMessage] = useState('');
   const [addingToCart, setAddingToCart] = useState(false);
+  const quizStartedAt = useRef<number | null>(null);
+  const questionStartedAt = useRef<number | null>(null);
 
   function trackQuizEvent(eventName: string, properties: Record<string, unknown> = {}) {
     if (!isAllowed('analytics')) return;
@@ -210,10 +222,18 @@ export default function FindYourPourPage() {
     void checkCatalog();
   }, [checkCatalog]);
 
+  useEffect(() => {
+    if (step >= 0 && step < QUESTION_COUNT) questionStartedAt.current = Date.now();
+  }, [step]);
+
   function startQuiz() {
     if (!ageConfirmed || catalogLoading || catalogError) return;
+    const newQuizSessionId = crypto.randomUUID();
+    quizStartedAt.current = Date.now();
+    setQuizSessionId(newQuizSessionId);
+    setExperimentAssignment(null);
     setStep(0);
-    trackQuizEvent('DRINK_QUIZ_STARTED');
+    trackQuizEvent('DRINK_QUIZ_STARTED', { quiz_session_id: newQuizSessionId });
   }
 
   function chooseAnswer(value: string) {
@@ -221,6 +241,18 @@ export default function FindYourPourPage() {
     if (!question) return;
     setAnswers(previous => ({ ...previous, [question.key]: value }));
     setSubmitError('');
+  }
+
+  function advanceQuestion() {
+    const question = DRINK_QUIZ_VISIBLE_QUESTIONS[step];
+    if (!question) return;
+    trackQuizEvent('DRINK_QUIZ_QUESTION_ANSWERED', {
+      quiz_session_id: quizSessionId,
+      question_key: question.key,
+      answer_value: answers[question.key],
+      duration_ms: questionStartedAt.current ? Math.max(0, Date.now() - questionStartedAt.current) : null
+    });
+    setStep(current => current + 1);
   }
 
   async function getPicks(
@@ -246,7 +278,8 @@ export default function FindYourPourPage() {
           ageConfirmed,
           answers: nextAnswers,
           excludeProductIds: nextExcludedProductIds,
-          ...(options.isRefresh ? { quizSessionId } : {}),
+          ...(quizSessionId ? { quizSessionId } : {}),
+          analyticsAllowed: isAllowed('analytics'),
           marketingConsent,
           ...(marketingConsent ? { firstName, email } : {}),
           ...(options.sendProfileEmail === false ? { sendEmail: false } : {}),
@@ -257,6 +290,7 @@ export default function FindYourPourPage() {
         recommendations?: QuizRecommendation[];
         quizSessionId?: string;
         merchandisingAvailable?: boolean;
+        experiment?: QuizExperimentAssignment | null;
         profileSaved?: boolean;
         emailSent?: boolean;
         error?: string;
@@ -264,21 +298,31 @@ export default function FindYourPourPage() {
       if (!response.ok) throw new Error(result.error || 'We could not find your picks. Please try again.');
       const picks = result.recommendations || [];
       const currentQuizSessionId = result.quizSessionId || quizSessionId;
+      const exposedExperiment = result.experiment
+        && picks.some(pick => pick.product.id === result.experiment?.product_id)
+        ? result.experiment
+        : null;
       setAnswers(nextAnswers);
       setExcludedProductIds(nextExcludedProductIds);
       if (!options.isRefresh) setRecommendations(picks);
       setQuizSessionId(currentQuizSessionId);
       setMerchandisingAvailable(result.merchandisingAvailable !== false);
+      setExperimentAssignment(exposedExperiment);
       setProfileSaved(result.profileSaved === true);
       setEmailSent(previous => previous || result.emailSent === true);
       setStep(QUESTION_COUNT + 1);
       if (!options.isRefresh) {
-        trackQuizEvent('DRINK_QUIZ_COMPLETED', { recommendation_count: picks.length });
+        trackQuizEvent('DRINK_QUIZ_COMPLETED', {
+          quiz_session_id: currentQuizSessionId,
+          recommendation_count: picks.length,
+          ...(quizStartedAt.current ? { duration_ms: Math.max(0, Date.now() - quizStartedAt.current) } : {})
+        });
       }
       trackQuizEvent('DRINK_QUIZ_RECOMMENDATIONS_SHOWN', {
         quiz_session_id: currentQuizSessionId,
         answers: nextAnswers,
         attribution: getQuizAttribution(),
+        ...(exposedExperiment ? { experiment: exposedExperiment } : {}),
         recommendations: picks.map(pick => ({
           product_id: pick.product.id,
           price: pick.price,
@@ -325,6 +369,9 @@ export default function FindYourPourPage() {
           product_id: product.id,
           price: pick.price,
           ad_label: pick.adLabel || '',
+          ...(experimentAssignment && experimentAssignment.product_id === product.id
+            ? { experiment: experimentAssignment }
+            : {}),
           answers,
           attribution: getQuizAttribution()
         });
@@ -594,7 +641,7 @@ export default function FindYourPourPage() {
                   <button
                     className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#c91f3d] px-6 font-black text-white shadow-[0_4px_0_#8f1730] transition hover:-translate-y-0.5 hover:bg-[#ad1934] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
                     disabled={!selectedAnswer}
-                    onClick={() => setStep(current => current + 1)}
+                    onClick={advanceQuestion}
                     type="button"
                   >
                     {step === QUESTION_COUNT - 1 ? 'Reveal my picks' : 'Next'} <ArrowRight size={18} />

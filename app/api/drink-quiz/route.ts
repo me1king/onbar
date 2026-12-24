@@ -1,13 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { NextResponse } from 'next/server';
+import { assignDrinkQuizExperimentVariant } from '@/lib/drinkQuizExperiments';
 import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
 import { sendTransactionalEmail, getTransactionalEmailConfig } from '@/lib/jmsurfMail.server';
 import {
+  DRINK_QUIZ_QUESTIONS,
+  isDrinkQuizSnackProduct,
   isValidDrinkQuizAnswers,
   recommendDrinkQuizProducts,
   type DrinkQuizProduct,
-  type DrinkQuizProductRule
+  type DrinkQuizProductRule,
+  type DrinkQuizRuleAnswerKey
 } from '@/lib/drinkQuiz';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
@@ -37,6 +41,10 @@ function readAttribution(value: unknown) {
     campaign: campaign || 'Direct',
     content
   };
+}
+
+function isExperimentAnswerKey(value: unknown): value is DrinkQuizRuleAnswerKey {
+  return value === 'drinkType' || value === 'strength' || value === 'taste';
 }
 
 function getServiceDatabase() {
@@ -119,6 +127,9 @@ export async function POST(request: Request) {
   if (body.sendEmail !== undefined && typeof body.sendEmail !== 'boolean') {
     return NextResponse.json({ error: 'The email delivery preference is invalid.' }, { status: 400 });
   }
+  if (body.analyticsAllowed !== undefined && typeof body.analyticsAllowed !== 'boolean') {
+    return NextResponse.json({ error: 'The analytics preference is invalid.' }, { status: 400 });
+  }
   const attribution = readAttribution(body.attribution);
   if (!attribution) {
     return NextResponse.json({ error: 'Quiz campaign attribution is invalid.' }, { status: 400 });
@@ -161,6 +172,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'The live catalogue could not be checked. Please retry.' }, { status: 503 });
   }
 
+  const quizSessionId = requestedQuizSessionId || randomUUID();
   const { data: ruleRows, error: rulesError } = await database
     .from('drink_quiz_product_rules')
     .select('product_id,answer_key,answer_value,priority,ad_label');
@@ -173,12 +185,75 @@ export async function POST(request: Request) {
   if (missingRulesMigration) {
     console.warn('[DrinkQuiz] Curated product rules are unavailable; apply supabase/DRINK_QUIZ_MERCHANDISING_MIGRATION.sql.');
   }
-  const rules = (ruleRows || []) as DrinkQuizProductRule[];
+  let rules = (ruleRows || []) as DrinkQuizProductRule[];
+  let experiment: {
+    id: string;
+    name: string;
+    variant: 'A' | 'B';
+    product_id: number;
+    answer_key: DrinkQuizRuleAnswerKey;
+    answer_value: string;
+  } | null = null;
+  if (body.analyticsAllowed === true) {
+    const { data: activeExperiment, error: experimentError } = await database
+      .from('drink_quiz_experiments')
+      .select('id,name,answer_key,answer_value,product_a_id,product_b_id')
+      .eq('status', 'running')
+      .maybeSingle();
+    const missingExperimentsMigration = Boolean(experimentError
+      && (experimentError.code === '42P01' || experimentError.code === 'PGRST205'));
+    if (experimentError && !missingExperimentsMigration) {
+      console.error('[DrinkQuiz] Could not load the active A/B test:', experimentError.message);
+      return NextResponse.json({ error: 'Quiz recommendations could not be prepared. Please try again.' }, { status: 503 });
+    }
+    if (missingExperimentsMigration) {
+      console.warn('[DrinkQuiz] A/B tests are unavailable; apply supabase/DRINK_QUIZ_EXPERIMENTS_MIGRATION.sql.');
+    } else if (activeExperiment) {
+      const answerKey = activeExperiment.answer_key;
+      const question = DRINK_QUIZ_QUESTIONS.find(item => item.key === answerKey);
+      if (!isExperimentAnswerKey(answerKey)
+        || !question
+        || !(question.options as readonly string[]).includes(activeExperiment.answer_value)) {
+        console.error('[DrinkQuiz] The active A/B test contains an invalid quiz answer.');
+        return NextResponse.json({ error: 'Quiz recommendations could not be prepared. Please try again.' }, { status: 503 });
+      }
+      if (body.answers[question.key] === activeExperiment.answer_value) {
+        const variant = assignDrinkQuizExperimentVariant(activeExperiment.id, quizSessionId);
+        const productId = Number(variant === 'A' ? activeExperiment.product_a_id : activeExperiment.product_b_id);
+        const candidate = (catalog || []).find(product => Number(product.id) === productId);
+        if (candidate && isStorefrontProductVisible(candidate)
+          && candidate.is_souvenir !== true
+          && !isDrinkQuizSnackProduct(candidate)) {
+          experiment = {
+            id: activeExperiment.id,
+            name: activeExperiment.name,
+            variant,
+            product_id: productId,
+            answer_key: answerKey,
+            answer_value: activeExperiment.answer_value
+          };
+          rules = rules.filter(rule => rule.product_id !== productId);
+          rules.push({
+            product_id: productId,
+            answer_key: answerKey,
+            answer_value: activeExperiment.answer_value,
+            priority: 1,
+            ad_label: `A/B test · Variant ${variant}`
+          });
+        }
+      }
+    }
+  }
   const recommendations = recommendDrinkQuizProducts(
     (catalog || []).filter(isStorefrontProductVisible),
     body.answers,
     rules,
     excludeProductIds as number[]
+  );
+  const experimentWasShown = experiment !== null && recommendations.some(pick =>
+    pick.product.id === experiment?.product_id
+    && pick.adPriority === 1
+    && pick.adLabel === `A/B test · Variant ${experiment.variant}`
   );
   let emailSent = false;
   let profileSaved = false;
@@ -189,7 +264,10 @@ export async function POST(request: Request) {
       size: pick.size || null,
       price: pick.price,
       kind: pick.kind,
-      reason: pick.reason
+      reason: pick.reason,
+      ...(experimentWasShown && experiment && pick.product.id === experiment.product_id
+        ? { experiment_id: experiment.id, experiment_variant: experiment.variant }
+        : {})
     }));
     const { error: saveError } = await database.rpc('save_drink_quiz_profile', {
       p_email: email,
@@ -232,8 +310,9 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({
-    quizSessionId: requestedQuizSessionId || randomUUID(),
+    quizSessionId,
     merchandisingAvailable: !missingRulesMigration,
+    experiment: experimentWasShown ? experiment : null,
     recommendations: recommendations.map(pick => ({
       product: {
         id: pick.product.id,

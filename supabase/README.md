@@ -1,5 +1,24 @@
 # Supabase migrations
 
+## Find Your Pour quiz experiments
+
+After applying `DRINK_QUIZ_MIGRATION.sql` and
+`DRINK_QUIZ_MERCHANDISING_MIGRATION.sql`, apply
+`DRINK_QUIZ_EXPERIMENTS_MIGRATION.sql`. Admins with marketing-management
+permission can start one product A/B test at a time from the quiz merchandising
+analytics page. Variants are assigned consistently per quiz session; only
+analytics-consented visitors who match the configured answer and are actually
+shown the tested product count. Product availability, stock, budget, alcohol
+safety, and the customer's marketing-consent safeguards remain in effect.
+
+The report includes question-step drop-off, quiz funnel completion, add-to-cart,
+and delivered product sales. A/B results use delivered product conversions and
+95% Wilson intervals; fewer than 100 exposed sessions per variant are reported
+as insufficient data, and an interval-separated result is a signal to validate,
+not proof that a variant caused sales. SQL files must be run in the Supabase SQL
+Editor for the same project configured by the deployed app; adding the
+migration to Git does not apply it to the database.
+
 ## Merchant activation checklist
 
 Approved Merchant Studio users can open `/merchant/activation` from their
