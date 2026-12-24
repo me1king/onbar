@@ -80,7 +80,12 @@ After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
 `MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
 `MERCHANT_PILOT_BILLING_MIGRATION.sql`, then
 `MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`, then
-`MERCHANT_SELF_SERVICE_SUBSCRIPTIONS_MIGRATION.sql`. New pilot offers have a fixed
+`MERCHANT_SELF_SERVICE_SUBSCRIPTIONS_MIGRATION.sql`, then
+`MERCHANT_PLAN_PRICING_MIGRATION.sql`. The pricing migration requires the
+`public.settings` table from `ADMIN_CONTROLS_MIGRATION.sql` (or the existing
+project's equivalent). It installs the configured-price RPC that the plan
+checkout calls to create an invoice; without it, the checkout stops before
+PayHero is asked to send a prompt. New pilot offers have a fixed
 35-day free trial and five weekly feedback reviews; existing accepted offers
 retain their originally agreed trial length when this updated migration is
 reapplied. Admins can open
@@ -100,11 +105,18 @@ original agreed trial length.
 
 An accepted offer with a non-zero setup fee creates an onboarding invoice.
 Admins create subscription invoices after the agreed trial ends, then can
-record a verified external payment, waive, or void an unpaid invoice. With the subscription-payment and self-service subscription migrations applied
-and PayHero configured, merchants can initiate a one-time M-Pesa prompt for an
-issued pending invoice or choose a plan and create their own one-month invoice;
-the callback verifies the provider reference, checkout, amount, and currency
-before marking it paid. This is not a recurring debit or automatic renewal.
+record a verified external payment, waive, or void an unpaid invoice. To start
+M-Pesa prompts, configure server-only `PAYHERO_AUTH_TOKEN` (the PayHero Basic
+Auth token) and `PAYHERO_CHANNEL_ID` (the M-Pesa payment channel ID, not the
+Account ID) in the production host, then redeploy. Use the same Supabase project
+as the deployed app and apply all six migrations above. Merchants can then
+initiate a one-time prompt for an issued pending invoice or choose a plan and
+create their own one-month invoice. The public
+`/api/payhero/merchant-subscriptions/webhook` endpoint must be reachable by
+PayHero; it verifies the provider reference, checkout, amount, and currency
+before marking a payment as paid. The webhook confirms a payment after a prompt
+is sent; it does not cause the initial prompt to appear. This is not a recurring
+debit or automatic renewal.
 Self-service plans use the standard monthly prices, are
 prepaid one month at a time, and do not include a trial. A merchant cannot
 change plans during an active self-service subscription; contact OnlineBar for

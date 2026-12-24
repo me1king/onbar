@@ -30,11 +30,11 @@ function missingOwnerLinkColumn(error: { code?: string; message?: string }) {
 
 function serviceUnavailable(message: string, error: { code?: string; message?: string }) {
   console.error(`[MerchantBilling] ${message}:`, error);
-  const migrationMissing = ['42P01', 'PGRST202', 'PGRST205'].includes(error.code || '')
-    || /merchant_pilot_|merchant_subscription_payment_attempts|schema cache/i.test(error.message || '');
+  const migrationMissing = ['42P01', '42883', 'PGRST202', 'PGRST205'].includes(error.code || '')
+    || /merchant_pilot_|merchant_subscription_payment_attempts|purchase_merchant_subscription_with_configured_price|schema cache/i.test(error.message || '');
   return NextResponse.json({
     error: migrationMissing
-      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, subscription-payment, self-service subscription, and merchant plan pricing migrations in order.'
+      ? 'Merchant billing is not installed yet. OnlineBar must apply the account-link, pilot billing, subscription-payment, self-service subscription, admin settings, and merchant plan pricing migrations in order.'
       : message
   }, { status: 503, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }
