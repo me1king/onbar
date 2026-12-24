@@ -1,0 +1,556 @@
+import { createHash } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { getAdminSession, hasAdminPermission, isSameOriginRequest } from '@/lib/adminAccess.server';
+import { createServerSupabaseClient } from '@/lib/serverSupabase';
+import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsurfMail.server';
+import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
+import { getPublicBaseUrl } from '@/lib/utils';
+import { isStorefrontProductVisible } from '@/lib/productVisibility';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PRODUCT_COLUMNS = 'id,name,price,description,short_description,image_url,category,stock,sizes,size_label,variant_prices,variant_stock,is_bite,is_snack,is_souvenir,status,hide_product,is_available_now';
+type AdminDatabase = NonNullable<ReturnType<typeof createServerSupabaseClient>>;
+
+async function loadNewsletterRows(database: AdminDatabase) {
+  const rows: { email: string }[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await database.from('newsletter_subscribers')
+      .select('email').eq('is_active', true).not('consented_at', 'is', null).order('id').range(offset, offset + 999);
+    if (error) return { rows: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return { rows, error: null };
+  }
+}
+
+async function loadWaitlistRows(database: AdminDatabase) {
+  const rows: { email: string }[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await database.from('market_waitlist')
+      .select('email').eq('email_updates_consent', true).or('status.is.null,status.neq.UNSUBSCRIBED')
+      .is('unsubscribed_at', null).not('email', 'is', null).order('id').range(offset, offset + 999);
+    if (error) return { rows: null, error };
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) return { rows, error: null };
+  }
+}
+
+async function loadSuppressedEmails(database: AdminDatabase, emails: string[]) {
+  const suppressed = new Set<string>();
+  for (let offset = 0; offset < emails.length; offset += 500) {
+    const { data, error } = await database.from('email_suppressions')
+      .select('email').in('email', emails.slice(offset, offset + 500));
+    if (error) return { suppressed: null, error };
+    for (const item of data || []) suppressed.add(item.email.trim().toLowerCase());
+  }
+  return { suppressed, error: null };
+}
+
+type StudioProduct = {
+  id: number;
+  name: string;
+  price: number | string;
+  description?: string | null;
+  short_description?: string | null;
+  image_url?: string | null;
+  category?: string | null;
+  stock?: number | null;
+  variant_prices?: Record<string, number | string> | null;
+  variant_stock?: Record<string, number> | null;
+  is_bite?: boolean | null;
+  is_snack?: boolean | null;
+  is_souvenir?: boolean | null;
+  status?: string | null;
+  hide_product?: boolean | null;
+  is_available_now?: boolean | null;
+};
+
+type StudioDesign = {
+  audience: 'newsletter' | 'waitlist';
+  subject: string;
+  previewText: string;
+  headline: string;
+  story: string;
+  offer: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  heroImageUrl: string;
+  businessAddress: string;
+  theme: 'amber' | 'midnight' | 'violet';
+  productIds: number[];
+  alcoholNotice: boolean;
+};
+
+function authorize() {
+  return getAdminSession().then(session => {
+    if (!session) return { response: NextResponse.json({ error: 'Admin access is required.' }, { status: 401 }) };
+    if (!hasAdminPermission(session, 'can_manage_communications')
+      && !hasAdminPermission(session, 'can_manage_marketing')) {
+      return { response: NextResponse.json({ error: 'Marketing or communications permission is required.' }, { status: 403 }) };
+    }
+    const database = createServerSupabaseClient();
+    if (!database) return { response: NextResponse.json({ error: 'Email database access is not configured.' }, { status: 503 }) };
+    return { session, database };
+  });
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character] || character);
+}
+
+function cleanText(value: unknown, maxLength: number) {
+  return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+}
+
+function parseDesign(value: unknown): StudioDesign | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const audience = raw.audience === 'waitlist' ? 'waitlist' : raw.audience === 'newsletter' ? 'newsletter' : null;
+  const theme = ['amber', 'midnight', 'violet'].includes(String(raw.theme))
+    ? raw.theme as StudioDesign['theme'] : null;
+  const productIds = Array.isArray(raw.productIds)
+    ? raw.productIds.slice(0, 3).map(Number)
+    : [];
+  const subject = cleanText(raw.subject, 180);
+  const previewText = cleanText(raw.previewText, 200);
+  const headline = cleanText(raw.headline, 180);
+  const story = cleanText(raw.story, 4000);
+  const offer = cleanText(raw.offer, 240);
+  const ctaLabel = cleanText(raw.ctaLabel, 60);
+  const ctaUrl = cleanText(raw.ctaUrl, 1000);
+  const heroImageUrl = cleanText(raw.heroImageUrl, 1000);
+  const businessAddress = cleanText(raw.businessAddress, 240);
+  if (!audience || !theme || !subject || !headline || !story || !ctaLabel || !ctaUrl
+    || !businessAddress
+    || productIds.some(id => !Number.isSafeInteger(id) || id < 1)
+    || typeof raw.alcoholNotice !== 'boolean') return null;
+  try {
+    const parsedUrl = new URL(ctaUrl);
+    if (parsedUrl.protocol !== 'https:' || parsedUrl.origin !== new URL(getPublicBaseUrl()).origin
+      || parsedUrl.username || parsedUrl.password) return null;
+    if (heroImageUrl) {
+      const imageUrl = new URL(heroImageUrl);
+      if (imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password) return null;
+    }
+  } catch {
+    return null;
+  }
+  return {
+    audience, subject, previewText, headline, story, offer, ctaLabel, ctaUrl,
+    heroImageUrl, businessAddress, theme, productIds, alcoholNotice: raw.alcoholNotice
+  };
+}
+
+function variantFor(product: StudioProduct) {
+  const prices = product.variant_prices || {};
+  const stocks = product.variant_stock || {};
+  for (const [size, rawPrice] of Object.entries(prices)) {
+    const price = Number(rawPrice);
+    const stock = Number(stocks[size] || 0);
+    if (Number.isFinite(price) && price >= 0 && stock > 0) return { price, size };
+  }
+  if (Object.keys(prices).length || Object.keys(stocks).length) return null;
+  const price = Number(product.price);
+  return Number.isFinite(price) && price >= 0 && Number(product.stock || 0) > 0
+    ? { price, size: '' }
+    : null;
+}
+
+function renderCampaign(input: {
+  design: StudioDesign;
+  products: Array<{ product: StudioProduct; price: number; size: string }>;
+  origin: string;
+  recipientName?: string;
+  unsubscribeUrl: string;
+  isTest?: boolean;
+}) {
+  const palette = input.design.theme === 'midnight'
+    ? { background: '#101827', panel: '#1e293b', foreground: '#f8fafc', muted: '#cbd5e1', accent: '#fbbf24', buttonText: '#1c140d' }
+    : input.design.theme === 'violet'
+      ? { background: '#231447', panel: '#39236b', foreground: '#fff', muted: '#e9ddff', accent: '#c4f45b', buttonText: '#21133c' }
+      : { background: '#fff7e8', panel: '#fff', foreground: '#1c140d', muted: '#57534e', accent: '#f59e0b', buttonText: '#1c140d' };
+  const name = input.recipientName || 'there';
+  const productsHtml = input.products.map(({ product, price, size }) => {
+    const productUrl = `${input.origin}/shop/${encodeURIComponent(String(product.id))}`;
+    const image = product.image_url
+      ? `<img src="${escapeHtml(product.image_url)}" width="160" alt="" style="display:block;width:160px;max-width:100%;height:auto;border-radius:12px">`
+      : '';
+    return `<tr><td style="padding:18px;border-top:1px solid #e7e5e4"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td width="170" valign="top">${image}</td><td valign="top" style="padding-left:16px"><h2 style="margin:0 0 8px;font-size:19px;color:${palette.foreground}">${escapeHtml(product.name)}</h2><p style="margin:0 0 8px;color:${palette.muted};font-size:13px">${escapeHtml(product.short_description || product.description || product.category || '')}</p>${size ? `<p style="margin:0 0 8px;color:${palette.muted};font-size:12px">${escapeHtml(size)}</p>` : ''}<p style="margin:0 0 12px;font-weight:700;color:${palette.foreground}">KSh ${Math.round(price).toLocaleString('en-KE')}</p><a href="${escapeHtml(productUrl)}" style="color:${palette.accent};font-weight:700">View product</a></td></tr></table></td></tr>`;
+  }).join('');
+  const storyHtml = escapeHtml(input.design.story).replace(/\r?\n/g, '<br>');
+  const heroHtml = input.design.heroImageUrl
+    ? `<img src="${escapeHtml(input.design.heroImageUrl)}" alt="" width="600" style="display:block;width:100%;max-width:600px;height:auto">`
+    : '';
+  const testBanner = input.isTest
+    ? '<tr><td style="padding:10px;text-align:center;background:#fef3c7;color:#78350f;font-weight:700">TEST EMAIL — not sent to subscribers</td></tr>'
+    : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.design.subject)}</title></head><body style="margin:0;background:${palette.background};font-family:Arial,Helvetica,sans-serif;color:${palette.foreground}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.design.previewText)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:20px 8px;background:${palette.background}"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.panel};border-radius:18px;overflow:hidden">${testBanner}<tr><td style="padding:14px 22px;background:${palette.accent};color:${palette.buttonText};font-size:12px;font-weight:700;letter-spacing:2px">ONLINE BAR · ${escapeHtml(input.design.offer || 'A NOTE FOR YOU')}</td></tr>${heroHtml ? `<tr><td>${heroHtml}</td></tr>` : ''}<tr><td style="padding:28px 24px 12px"><p style="margin:0 0 14px;color:${palette.muted};font-size:14px">Hello ${escapeHtml(name)},</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${escapeHtml(input.design.headline)}</h1><p style="margin:0;color:${palette.muted};font-size:16px;line-height:1.7">${storyHtml}</p></td></tr>${input.design.offer ? `<tr><td style="padding:12px 24px"><div style="padding:14px;border:2px dashed ${palette.accent};text-align:center;font-weight:700;color:${palette.foreground}">${escapeHtml(input.design.offer)}</div></td></tr>` : ''}${productsHtml}<tr><td align="center" style="padding:24px"><a href="${escapeHtml(input.design.ctaUrl)}" style="display:inline-block;padding:15px 24px;border-radius:10px;background:${palette.accent};color:${palette.buttonText};font-weight:700;text-decoration:none">${escapeHtml(input.design.ctaLabel)}</a></td></tr><tr><td style="padding:16px 24px;border-top:1px solid #ffffff22;color:${palette.muted};font-size:11px;line-height:1.6;text-align:center">${input.design.alcoholNotice ? '18+ only. Please drink responsibly.<br>' : ''}You received this message because you opted in to Online Bar marketing emails. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:${palette.accent}">Unsubscribe</a><br>${escapeHtml(input.design.businessAddress)}<br>Online Bar Kenya · onlinebar.co.ke</td></tr></table></td></tr></table></body></html>`;
+}
+
+function missingStudioMigration(error: { code?: string; message?: string } | null) {
+  return Boolean(error && (
+    error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST205'
+    || /email_subject|preview_text|html_content|design_config/i.test(error.message || '')
+  ));
+}
+
+export async function GET() {
+  const access = await authorize();
+  if ('response' in access) return access.response;
+  const { database } = access;
+  const [newsletterResult, waitlistResult, productsResult, campaignsResult] = await Promise.all([
+    loadNewsletterRows(database),
+    loadWaitlistRows(database),
+    database.from('products').select(PRODUCT_COLUMNS)
+      .or('hide_product.is.null,hide_product.eq.false')
+      .or('is_available_now.is.null,is_available_now.eq.true')
+      .or('status.is.null,status.not.in.(draft,hidden,inactive,archived,deleted)')
+      .order('created_at', { ascending: false }).limit(300),
+    database.from('message_campaigns')
+      .select('id,name,status,email_subject,preview_text,design_config,recipient_count,sent_count,failed_count,open_count,attributed_revenue,created_at,sent_at')
+      .eq('channel', 'email').order('created_at', { ascending: false }).limit(50)
+  ]);
+  if (newsletterResult.error || waitlistResult.error || productsResult.error) {
+    const error = newsletterResult.error || waitlistResult.error || productsResult.error;
+    console.error('[Mailhouse] Could not load contacts or products:', error);
+    return NextResponse.json({ error: 'Could not load subscribed audiences and live catalogue. Check the email and product migrations.' }, { status: 503 });
+  }
+  if (campaignsResult.error) {
+    console.error('[Mailhouse] Campaign schema is unavailable:', campaignsResult.error);
+    return NextResponse.json({
+      error: missingStudioMigration(campaignsResult.error)
+        ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before using the studio.'
+        : 'Campaign history could not be loaded.'
+    }, { status: 503 });
+  }
+  const allEmails = [...new Set([...(newsletterResult.rows || []), ...(waitlistResult.rows || [])]
+    .map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email)))];
+  const suppressionResult = await loadSuppressedEmails(database, allEmails);
+  if (suppressionResult.error) {
+    console.error('[Mailhouse] Could not load email suppressions:', suppressionResult.error);
+    return NextResponse.json({ error: 'Could not verify bounce and complaint suppressions. Check EMAIL_COMMAND_CENTER_MIGRATION.sql.' }, { status: 503 });
+  }
+  const suppressed = suppressionResult.suppressed || new Set<string>();
+  const newsletter = new Set((newsletterResult.rows || []).map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email) && !suppressed.has(email)));
+  const waitlist = new Set((waitlistResult.rows || []).map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email) && !suppressed.has(email)));
+  const campaigns = campaignsResult.data || [];
+  const campaignIds = campaigns.map(campaign => campaign.id);
+  let deliveries: Array<{ campaign_id: string; status: string; provider_message_id: string | null }> = [];
+  const engagementEvents: Array<{ provider_message_id: string; event_type: string }> = [];
+  if (campaignIds.length) {
+    const deliveryResult = await database.from('message_campaign_deliveries')
+      .select('campaign_id,status,provider_message_id')
+      .in('campaign_id', campaignIds)
+      .limit(10_000);
+    if (deliveryResult.error) {
+      console.error('[Mailhouse] Campaign delivery results could not be loaded:', deliveryResult.error);
+      return NextResponse.json({
+        error: /provider_message_id/i.test(deliveryResult.error.message || '')
+          ? 'Run supabase/JMSURF_EMAIL_WEBHOOK_MIGRATION.sql to connect provider engagement events.'
+          : missingStudioMigration(deliveryResult.error)
+          ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before loading campaign metrics.'
+          : 'Campaign delivery results could not be loaded.'
+      }, { status: 503 });
+    }
+    deliveries = deliveryResult.data || [];
+    const messageIds = [...new Set(deliveries.map(delivery => delivery.provider_message_id).filter((id): id is string => Boolean(id)))];
+    for (let offset = 0; offset < messageIds.length; offset += 500) {
+      const { data, error } = await database.from('jmsurf_email_webhook_events')
+        .select('provider_message_id,event_type')
+        .in('provider_message_id', messageIds.slice(offset, offset + 500))
+        .in('event_type', ['email.opened', 'email.clicked']);
+      if (error) {
+        console.error('[Mailhouse] Provider engagement events could not be loaded:', error);
+        return NextResponse.json({ error: 'Provider engagement events could not be loaded. Check JMSURF_EMAIL_WEBHOOK_MIGRATION.sql.' }, { status: 503 });
+      }
+      engagementEvents.push(...(data || []));
+    }
+  }
+  const resultsByCampaign = new Map<string, { sent: number; failed: number; opened: number; clicked: number }>();
+  const campaignByProviderId = new Map(deliveries
+    .filter(delivery => delivery.provider_message_id)
+    .map(delivery => [delivery.provider_message_id as string, delivery.campaign_id]));
+  for (const delivery of deliveries) {
+    const stats = resultsByCampaign.get(delivery.campaign_id) || { sent: 0, failed: 0, opened: 0, clicked: 0 };
+    if (delivery.status === 'sent') stats.sent++;
+    if (delivery.status === 'failed') stats.failed++;
+    resultsByCampaign.set(delivery.campaign_id, stats);
+  }
+  const openedMessages = new Set<string>();
+  const clickedMessages = new Set<string>();
+  for (const event of engagementEvents) {
+    if (event.event_type === 'email.opened') openedMessages.add(event.provider_message_id);
+    if (event.event_type === 'email.clicked') clickedMessages.add(event.provider_message_id);
+  }
+  for (const messageId of openedMessages) {
+    const campaignId = campaignByProviderId.get(messageId);
+    const stats = campaignId ? resultsByCampaign.get(campaignId) : null;
+    if (stats) stats.opened++;
+  }
+  for (const messageId of clickedMessages) {
+    const campaignId = campaignByProviderId.get(messageId);
+    const stats = campaignId ? resultsByCampaign.get(campaignId) : null;
+    if (stats) stats.clicked++;
+  }
+  return NextResponse.json({
+    provider: getTransactionalEmailConfig(),
+    audienceCounts: { newsletter: newsletter.size, waitlist: waitlist.size },
+    products: ((productsResult.data || []) as unknown as StudioProduct[])
+      .filter(isStorefrontProductVisible)
+      .filter(product => Boolean(variantFor(product)))
+      .map(product => ({ ...product, price: Number(product.price), stock: Number(product.stock || 0) })),
+    campaigns: campaigns.map(campaign => ({
+      ...campaign,
+      metrics: resultsByCampaign.get(campaign.id) || { sent: campaign.sent_count || 0, failed: campaign.failed_count || 0, opened: 0, clicked: 0 }
+    }))
+  }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+}
+
+export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
+  }
+  const access = await authorize();
+  if ('response' in access) return access.response;
+  let body: Record<string, unknown>;
+  try {
+    const value: unknown = await request.json();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return NextResponse.json({ error: 'A valid campaign request is required.' }, { status: 400 });
+    }
+    body = value as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: 'A valid campaign request is required.' }, { status: 400 });
+  }
+  const action = body.action;
+  const design = parseDesign(body.design);
+  if (!['save_draft', 'send_test', 'send_campaign'].includes(String(action)) || !design) {
+    return NextResponse.json({ error: 'Complete a valid campaign design before saving or sending.' }, { status: 400 });
+  }
+  const { database, session } = access;
+  const { data: rawProducts, error: productError } = design.productIds.length
+    ? await database.from('products').select(PRODUCT_COLUMNS).in('id', design.productIds)
+    : { data: [], error: null };
+  if (productError) {
+    console.error('[Mailhouse] Product selection could not be verified:', productError);
+    return NextResponse.json({ error: 'Could not verify selected products against the live catalogue.' }, { status: 503 });
+  }
+  const selectedProducts = ((rawProducts || []) as unknown as StudioProduct[])
+    .filter(isStorefrontProductVisible)
+    .map(product => ({ product, variant: variantFor(product) }))
+    .filter((entry): entry is { product: StudioProduct; variant: NonNullable<ReturnType<typeof variantFor>> } => Boolean(entry.variant));
+  if (selectedProducts.length !== design.productIds.length) {
+    return NextResponse.json({ error: 'A selected product is no longer available. Refresh the catalogue and select available products.' }, { status: 409 });
+  }
+
+  const origin = getPublicBaseUrl();
+  const htmlFor = (email: string, name: string, isTest = false) => renderCampaign({
+    design,
+    products: selectedProducts.map(({ product, variant }) => ({ product, price: variant.price, size: variant.size })),
+    origin,
+    recipientName: name,
+    unsubscribeUrl: `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`,
+    isTest
+  });
+  const textFor = (email: string, isTest = false) => [
+    isTest ? '[TEST EMAIL — not sent to subscribers]' : '',
+    design.headline,
+    design.story,
+    design.offer,
+    design.businessAddress,
+    ...selectedProducts.map(({ product, variant }) => `${product.name}${variant.size ? ` (${variant.size})` : ''} — KSh ${Math.round(variant.price).toLocaleString('en-KE')} ${origin}/shop/${product.id}`),
+    `${design.ctaLabel}: ${design.ctaUrl}`,
+    `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`
+  ].filter(Boolean).join('\n\n');
+
+  if (action === 'save_draft') {
+    const { data: draft, error } = await database.from('message_campaigns').insert({
+      name: design.subject,
+      email_subject: design.subject,
+      preview_text: design.previewText,
+      html_content: htmlFor('preview@example.com', 'there'),
+      design_config: design,
+      status: 'Draft',
+      sent_count: 0,
+      failed_count: 0,
+      recipient_count: 0,
+      open_count: 0,
+      attributed_revenue: 0,
+      channel: 'email',
+      message: design.story,
+      sent_by: session.email || session.role
+    }).select('id').single();
+    if (error) {
+      console.error('[Mailhouse] Could not save campaign draft:', error);
+      return NextResponse.json({
+        error: missingStudioMigration(error)
+          ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before saving drafts.'
+          : 'Campaign draft could not be saved.'
+      }, { status: 503 });
+    }
+    return NextResponse.json({ saved: true, campaignId: draft.id });
+  }
+
+  if (action === 'send_test') {
+    const testEmail = cleanText(body.testEmail, 254).toLowerCase();
+    if (!EMAIL_PATTERN.test(testEmail)) {
+      return NextResponse.json({ error: 'Enter a valid address for the test email.' }, { status: 400 });
+    }
+    const config = getTransactionalEmailConfig();
+    if (!config.configured || !config.from) {
+      return NextResponse.json({ error: 'Configure and verify JMSURF Mail or Resend in the server environment before sending tests.' }, { status: 503 });
+    }
+    const { data: log, error: logError } = await database.from('email_command_center_messages').insert({
+      recipient_email: testEmail,
+      subject: `[TEST] ${design.subject}`,
+      message: 'Mailhouse campaign preview test.',
+      category: 'studio_test',
+      status: 'sending',
+      sent_by: session.email || session.role
+    }).select('id').single();
+    if (logError) {
+      console.error('[Mailhouse] Could not create test message audit:', logError);
+      return NextResponse.json({ error: 'The test email audit record could not be created. Run the required email migrations.' }, { status: 503 });
+    }
+    try {
+      const result = await sendTransactionalEmail({
+        from: config.from,
+        to: testEmail,
+        subject: `[TEST] ${design.subject}`,
+        text: textFor(testEmail, true),
+        html: htmlFor(testEmail, 'there', true),
+        idempotencyKey: `mailhouse-test-${log.id}`
+      });
+      const { error: updateError } = await database.from('email_command_center_messages')
+        .update({ status: 'sent', provider_message_id: result.messageId || null, updated_at: new Date().toISOString() })
+        .eq('id', log.id);
+      if (updateError) {
+        console.error('[Mailhouse] Test email sent but audit update failed:', updateError);
+        return NextResponse.json({ error: 'Test email was sent, but its delivery record could not be updated. Check Email Command Center before retrying.', sent: true }, { status: 502 });
+      }
+      return NextResponse.json({ sent: true, provider: result.provider });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Email provider could not send the test.';
+      const { error: updateError } = await database.from('email_command_center_messages')
+        .update({ status: 'failed', error_message: detail.slice(0, 1000), updated_at: new Date().toISOString() })
+        .eq('id', log.id);
+      if (updateError) console.error('[Mailhouse] Failed test email audit update:', updateError);
+      return NextResponse.json({ error: detail }, { status: 502 });
+    }
+  }
+
+  const config = getTransactionalEmailConfig();
+  if (!config.configured || !config.from) {
+    return NextResponse.json({ error: 'Configure and verify JMSURF Mail or Resend in the server environment before sending campaigns.' }, { status: 503 });
+  }
+  const subscriberResult = design.audience === 'newsletter'
+    ? await loadNewsletterRows(database)
+    : await loadWaitlistRows(database);
+  if (subscriberResult.error || !subscriberResult.rows) {
+    console.error('[Mailhouse] Could not query the opted-in audience:', subscriberResult.error);
+    return NextResponse.json({ error: 'The selected consented audience could not be verified.' }, { status: 503 });
+  }
+  const deduplicatedEmails = [...new Set(subscriberResult.rows
+    .map(item => item.email.trim().toLowerCase())
+    .filter(email => EMAIL_PATTERN.test(email)))];
+  if (!deduplicatedEmails.length) {
+    return NextResponse.json({ error: 'There are no active opted-in contacts in this audience.' }, { status: 409 });
+  }
+  const suppressionCheck = await loadSuppressedEmails(database, deduplicatedEmails);
+  if (suppressionCheck.error) {
+    console.error('[Mailhouse] Could not check bounce/complaint suppressions:', suppressionCheck.error);
+    return NextResponse.json({ error: 'Could not verify email suppressions. No campaign was sent.' }, { status: 503 });
+  }
+  const suppressedEmails = suppressionCheck.suppressed || new Set<string>();
+  const recipients = deduplicatedEmails.filter(email => !suppressedEmails.has(email));
+  if (!recipients.length) return NextResponse.json({ error: 'Every contact in this audience is suppressed.' }, { status: 409 });
+
+  const { data: campaign, error: campaignError } = await database.from('message_campaigns').insert({
+    name: design.subject,
+    email_subject: design.subject,
+    preview_text: design.previewText,
+    html_content: htmlFor('preview@example.com', 'there'),
+    design_config: design,
+    status: 'Sending',
+    sent_count: 0,
+    failed_count: 0,
+    recipient_count: recipients.length,
+    open_count: 0,
+    attributed_revenue: 0,
+    channel: 'email',
+    message: design.story,
+    sent_by: session.email || session.role
+  }).select('id').single();
+  if (campaignError) {
+    console.error('[Mailhouse] Could not create campaign record:', campaignError);
+    return NextResponse.json({ error: 'Campaign could not be recorded; no emails were sent.' }, { status: 503 });
+  }
+
+  let delivered = 0;
+  let failed = 0;
+  let auditError: string | null = null;
+  for (let offset = 0; offset < recipients.length; offset += 50) {
+    const batch = recipients.slice(offset, offset + 50);
+    const results = await Promise.all(batch.map(async email => {
+      try {
+        const result = await sendTransactionalEmail({
+          from: config.from,
+          to: email,
+          subject: design.subject,
+          text: textFor(email),
+          html: htmlFor(email, 'there'),
+          idempotencyKey: `mailhouse-${campaign.id}-${createHash('sha256').update(email).digest('hex').slice(0, 40)}`
+        });
+        return { error: null, messageId: result.messageId };
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : 'Email provider rejected the message.', messageId: null };
+      }
+    }));
+    delivered += results.filter(result => !result.error).length;
+    failed += results.filter(result => Boolean(result.error)).length;
+    const deliveryRows = batch.map((email, index) => ({
+      campaign_id: campaign.id,
+      recipient_email: email,
+      status: results[index].error ? 'failed' : 'sent',
+      error_message: results[index].error
+    }));
+    const { error: deliveryError } = await database.from('message_campaign_deliveries').insert(deliveryRows);
+    if (deliveryError) {
+      auditError = deliveryError.message;
+      console.error('[Mailhouse] Delivery log insert failed after send attempt:', deliveryError);
+      break;
+    }
+    await Promise.all(deliveryRows.flatMap((row, index) => results[index].messageId
+      ? [database.from('message_campaign_deliveries')
+        .update({ provider_message_id: results[index].messageId })
+        .eq('campaign_id', campaign.id)
+        .eq('recipient_email', row.recipient_email)
+        .then(({ error }) => {
+          if (error) console.error('[Mailhouse] Provider ID could not be saved:', error);
+        })]
+      : []));
+  }
+  if (auditError && delivered + failed < recipients.length) failed += recipients.length - delivered - failed;
+  const status = auditError || failed ? delivered ? 'Partial' : 'Failed' : 'Sent';
+  const { error: campaignUpdateError } = await database.from('message_campaigns').update({
+    status,
+    sent_count: delivered,
+    failed_count: failed,
+    sent_at: new Date().toISOString()
+  }).eq('id', campaign.id);
+  if (campaignUpdateError) {
+    console.error('[Mailhouse] Campaign was attempted but summary update failed:', campaignUpdateError);
+    return NextResponse.json({ error: 'Emails were attempted but the campaign summary could not be saved. Check campaign history before retrying.', delivered, campaignId: campaign.id }, { status: 502 });
+  }
+  if (auditError || failed) {
+    return NextResponse.json({
+      error: `Campaign partially completed: ${delivered} sent, ${failed} failed${auditError ? `; delivery audit issue: ${auditError}` : ''}.`,
+      delivered, failed, campaignId: campaign.id
+    }, { status: 502 });
+  }
+  return NextResponse.json({ sent: true, delivered, campaignId: campaign.id });
+}

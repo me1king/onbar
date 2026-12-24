@@ -1,6 +1,8 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { Sparkles } from 'lucide-react';
 import NeuralHero from '@/components/home/hero/NeuralHero';
 import DeliveryEstimateBanner from '@/components/home/DeliveryEstimateBanner';
 import ProductList from '@/components/home/ProductList';
@@ -33,6 +35,24 @@ export default function HomepageSections({ initialProducts }: { initialProducts:
             {isChristmasMomentEnabled(settings.christmas_mode, 'greetingMarquee') && <ChristmasGreetingMarquee />}
             {isChristmasMomentEnabled(settings.christmas_mode, 'scrollSleigh') && <SantaSleighFlyby />}
             <DeliveryEstimateBanner />
+            <section className="mx-auto my-6 w-full max-w-7xl px-3 sm:px-6 lg:my-10">
+                <Link
+                    className="group flex flex-col gap-4 rounded-3xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-5 transition hover:border-amber-400 sm:flex-row sm:items-center sm:justify-between sm:p-7"
+                    href="/find-your-pour"
+                >
+                    <span className="flex items-start gap-4">
+                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-stone-950"><Sparkles size={22} /></span>
+                        <span>
+                            <span className="block text-xs font-black uppercase tracking-[0.2em] text-amber-800">Meet Baraka · 18+</span>
+                            <span className="mt-1 block text-xl font-black text-stone-950 sm:text-2xl">Not sure what to pour? Find your pour.</span>
+                            <span className="mt-1 block text-sm text-stone-600">Get recommendations from the live drinks and snacks menu.</span>
+                        </span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 self-start rounded-xl bg-stone-950 px-5 py-3 text-sm font-black text-white transition group-hover:bg-stone-800 sm:self-center">
+                        Start the quiz <Sparkles size={16} />
+                    </span>
+                </Link>
+            </section>
             {isChristmasMomentEnabled(settings.christmas_mode, 'collection') && (
                 <ChristmasCollectionFeature
                     giftStack={settings.christmas_mode.moments.giftStack}

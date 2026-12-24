@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, CheckCircle2, ExternalLink, Mail, RefreshCw, Search, Send, ShieldCheck, UserPlus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ExternalLink, Mail, Palette, RefreshCw, Search, Send, ShieldCheck, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -127,6 +127,9 @@ export default function EmailCommandCenter() {
         <Button type="button" variant="outline" onClick={() => void load()} disabled={loading} className="rounded-xl">
           <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
+        <Link href="/lord/communications/email/studio" className="inline-flex h-10 items-center justify-center rounded-xl bg-slate-950 px-4 text-sm font-bold text-white hover:bg-slate-800">
+          <Palette size={15} className="mr-2" /> Mailhouse Studio
+        </Link>
       </header>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}

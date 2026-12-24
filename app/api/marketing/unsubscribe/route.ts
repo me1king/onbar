@@ -51,5 +51,13 @@ export async function POST(request: Request) {
         console.error('[NewsletterUnsubscribe] Could not update waitlist email preference:', waitlistError);
         return NextResponse.json({ error: 'Could not update this email preference. Please try again.' }, { status: 500 });
     }
+    const { error: quizProfileError } = await database
+        .from('drink_quiz_profiles')
+        .delete()
+        .eq('email', email);
+    if (quizProfileError && !['42P01', 'PGRST205'].includes(quizProfileError.code || '')) {
+        console.error('[NewsletterUnsubscribe] Could not remove drink quiz preferences:', quizProfileError);
+        return NextResponse.json({ error: 'Could not remove this preference. Please try again.' }, { status: 500 });
+    }
     return NextResponse.json({ success: true });
 }
