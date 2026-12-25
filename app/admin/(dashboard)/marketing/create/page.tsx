@@ -23,6 +23,11 @@ import { Card } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, formatPrice } from '@/lib/utils';
 import { useAdmin } from '@/context/AdminContext';
+import {
+    buildMarketingCampaignLink,
+    type MarketingCampaignChannel,
+    type MarketingCampaignDestination
+} from '@/lib/marketingCampaignLinks';
 import Image from 'next/image';
 import InstagramPreview from '@/components/admin/marketing/InstagramPreview';
 import WhatsAppPreview from '@/components/admin/marketing/WhatsAppPreview';
@@ -40,13 +45,22 @@ export default function CreateCampaign() {
     const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // Campaign State
-    const [campaign, setCampaign] = React.useState({
+    const [campaign, setCampaign] = React.useState<{
+        name: string;
+        type: string;
+        product_id: string;
+        status: string;
+        scheduled_at: string;
+        audience_id: string;
+        landing_destination: MarketingCampaignDestination;
+    }>({
         name: '',
         type: 'Product Launch',
         product_id: '',
         status: 'Draft',
         scheduled_at: '',
-        audience_id: 'all'
+        audience_id: 'all',
+        landing_destination: 'product'
     });
 
     const [products, setProducts] = React.useState<{ id: number; name: string; image_url: string; price: number; stock: number; category?: string; description?: string }[]>([]);
@@ -78,6 +92,17 @@ export default function CreateCampaign() {
                 const queryError = prodRes.error || segRes.error || profilesRes.error;
                 if (queryError) throw queryError;
                 setProducts(prodRes.data || []);
+                const params = new URLSearchParams(window.location.search);
+                const destination = params.get('destination') === 'quiz' ? 'quiz' : 'product';
+                const requestedProduct = (prodRes.data || []).find(product => product.id === Number(params.get('productId')));
+                setCampaign(previous => ({
+                    ...previous,
+                    ...(destination === 'quiz' && !previous.name ? { name: 'Find Your Pour Campaign' } : {}),
+                    ...(destination === 'quiz' ? { type: 'Find Your Pour' } : {}),
+                    landing_destination: destination,
+                    ...(requestedProduct ? { product_id: String(requestedProduct.id) } : {})
+                }));
+                if (requestedProduct) setSelectedProduct(requestedProduct);
                 const reachableSegments = await Promise.all((segRes.data || []).map(async segment => {
                     const rules = (segment.rules || {}) as Record<string, unknown>;
                     const { data, error: reachError } = await client.rpc('count_matching_audience_members', {
@@ -108,6 +133,17 @@ export default function CreateCampaign() {
         setCampaign(prev => ({ ...prev, product_id: id }));
     };
 
+    const campaignLink = (channel: MarketingCampaignChannel) => {
+        if (!selectedProduct) throw new Error('Select a product before generating campaign links.');
+        return buildMarketingCampaignLink({
+            origin: window.location.origin,
+            destination: campaign.landing_destination,
+            productId: selectedProduct.id,
+            campaignName: campaign.name,
+            channel
+        });
+    };
+
     const generateContent = async () => {
         if (!selectedProduct) return;
         setIsGenerating(true);
@@ -125,13 +161,15 @@ export default function CreateCampaign() {
             });
             const data = await response.json() as { description?: string; error?: string };
             if (!response.ok || !data.description) throw new Error(data.error || 'AI content generation is unavailable.');
-            const productUrl = `${window.location.origin}/product/${selectedProduct.id}`;
+            const instagramLink = campaignLink('instagram');
+            const whatsappLink = campaignLink('whatsapp');
+            const emailLink = campaignLink('email');
             const generatedDescription = data.description.trim();
             setChannels(prev => ({
                 ...prev,
-                instagram: { ...prev.instagram, caption: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${productUrl}`, generated: true },
-                whatsapp: { ...prev.whatsapp, body: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${productUrl}`, generated: true },
-                email: { ...prev.email, subject: selectedProduct.name, body: `${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${productUrl}`, generated: true }
+                instagram: { ...prev.instagram, caption: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${instagramLink}`, generated: true },
+                whatsapp: { ...prev.whatsapp, body: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${whatsappLink}`, generated: true },
+                email: { ...prev.email, subject: selectedProduct.name, body: `${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${emailLink}`, generated: true }
             }));
             setIsLocalized(false);
             setStep('content');
@@ -281,7 +319,31 @@ export default function CreateCampaign() {
                                         <option>Sale</option>
                                         <option>Restock</option>
                                         <option>Flash Sale</option>
+                                        <option>Find Your Pour</option>
                                     </select>
+                                </div>
+                                <div className="space-y-2 sm:col-span-2">
+                                    <label className="text-[10px] font-black uppercase text-muted-foreground ml-1">Campaign Destination</label>
+                                    <select
+                                        value={campaign.landing_destination}
+                                        onChange={event => {
+                                            const destination = event.target.value === 'quiz' ? 'quiz' : 'product';
+                                            setCampaign(previous => ({
+                                                ...previous,
+                                                landing_destination: destination,
+                                                ...(destination === 'quiz' ? { type: 'Find Your Pour' } : {})
+                                            }));
+                                        }}
+                                        className="w-full h-14 rounded-2xl bg-secondary border border-border px-4 text-sm font-bold text-foreground outline-none focus:ring-2 focus:ring-primary"
+                                    >
+                                        <option value="product">Featured product page</option>
+                                        <option value="quiz">Find Your Pour quiz</option>
+                                    </select>
+                                    <p className="px-1 text-xs leading-5 text-muted-foreground">
+                                        {campaign.landing_destination === 'quiz'
+                                            ? 'Generated channel links open the live quiz and carry campaign attribution into quiz analytics.'
+                                            : 'Generated channel links open the selected product and include campaign tags.'}
+                                    </p>
                                 </div>
                                 <div className="space-y-2 sm:col-span-2">
                                     <label className="text-[10px] font-black uppercase text-muted-foreground ml-1">Select Tactical Payload (Product)</label>

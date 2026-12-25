@@ -2,15 +2,17 @@ import { NextResponse } from 'next/server';
 import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 import { getDrinkQuizExperimentWinner, wilsonInterval } from '@/lib/drinkQuizExperiments';
-import { DRINK_QUIZ_VISIBLE_QUESTIONS } from '@/lib/drinkQuiz';
+import { DRINK_QUIZ_RULE_ANSWER_KEYS, DRINK_QUIZ_VISIBLE_QUESTIONS } from '@/lib/drinkQuiz';
 
 export const dynamic = 'force-dynamic';
 
 type QuizAnswers = {
+  occasion?: string;
   drinkType?: string;
   strength?: string;
   taste?: string;
   budget?: string;
+  snack?: string;
 };
 
 type RecommendedProduct = {
@@ -69,10 +71,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readAnswers(value: unknown): QuizAnswers {
   if (!isRecord(value)) return {};
   return {
+    ...(typeof value.occasion === 'string' ? { occasion: value.occasion } : {}),
     ...(typeof value.drinkType === 'string' ? { drinkType: value.drinkType } : {}),
     ...(typeof value.strength === 'string' ? { strength: value.strength } : {}),
     ...(typeof value.taste === 'string' ? { taste: value.taste } : {}),
-    ...(typeof value.budget === 'string' ? { budget: value.budget } : {})
+    ...(typeof value.budget === 'string' ? { budget: value.budget } : {}),
+    ...(typeof value.snack === 'string' ? { snack: value.snack } : {})
   };
 }
 
@@ -153,7 +157,8 @@ export async function GET(request: Request) {
         'DRINK_QUIZ_QUESTION_ANSWERED',
         'DRINK_QUIZ_COMPLETED',
         'DRINK_QUIZ_RECOMMENDATIONS_SHOWN',
-        'DRINK_QUIZ_ADD_TO_CART'
+        'DRINK_QUIZ_ADD_TO_CART',
+        'DRINK_QUIZ_BUY_NOW'
       ])
       .gte('created_at', since)
       .order('created_at', { ascending: true })
@@ -184,6 +189,7 @@ export async function GET(request: Request) {
       quizKey: `${row.session_id}:${String(row.payload?.quiz_session_id || row.id)}`
     }));
   const cartEvents = eventRows.filter(row => row.event_name === 'DRINK_QUIZ_ADD_TO_CART' && row.session_id);
+  const buyNowEvents = eventRows.filter(row => row.event_name === 'DRINK_QUIZ_BUY_NOW' && row.session_id);
   const startedQuizKeys = new Set(startedEvents.map(event =>
     `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
   ));
@@ -191,6 +197,9 @@ export async function GET(request: Request) {
     `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
   ));
   const cartQuizKeys = new Set(cartEvents.map(event =>
+    `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
+  ));
+  const buyNowQuizKeys = new Set(buyNowEvents.map(event =>
     `${event.session_id}:${String(event.payload?.quiz_session_id || event.id)}`
   ));
   const completionDurations = completedEvents
@@ -477,7 +486,7 @@ export async function GET(request: Request) {
     }
 
     for (const [dimension, value] of Object.entries(event.answers)) {
-      if (!['drinkType', 'strength', 'taste', 'budget'].includes(dimension) || !value) continue;
+      if (!DRINK_QUIZ_RULE_ANSWER_KEYS.some(key => key === dimension) || !value) continue;
       const specKey = `${dimension}\u0000${value}`;
       addToMap(specMetrics, specKey, () => ({
         dimension,
@@ -626,7 +635,7 @@ export async function GET(request: Request) {
           }
         }
         for (const [dimension, value] of Object.entries(event.answers)) {
-          if (!['drinkType', 'strength', 'taste', 'budget'].includes(dimension) || !value) continue;
+          if (!DRINK_QUIZ_RULE_ANSWER_KEYS.some(key => key === dimension) || !value) continue;
           const specKey = `${dimension}\u0000${value}`;
           const specMetric = specMetrics.get(specKey);
           if (specMetric) {
@@ -716,6 +725,7 @@ export async function GET(request: Request) {
     completedSessions: completedQuizKeys.size,
     recommendationSessions: recommendationSessionKeys.size,
     addToCartSessions: cartQuizKeys.size,
+    buyNowSessions: buyNowQuizKeys.size,
     deliveredSessions: deliveredQuizKeys.size,
     completionRate: startedQuizKeys.size
       ? Math.round(completedQuizKeys.size / startedQuizKeys.size * 10_000) / 100
@@ -725,6 +735,9 @@ export async function GET(request: Request) {
       : 0,
     addToCartRate: recommendationSessionKeys.size
       ? Math.round(cartQuizKeys.size / recommendationSessionKeys.size * 10_000) / 100
+      : 0,
+    buyNowRate: recommendationSessionKeys.size
+      ? Math.round(buyNowQuizKeys.size / recommendationSessionKeys.size * 10_000) / 100
       : 0,
     deliveredOrderRate: recommendationSessionKeys.size
       ? Math.round(deliveredQuizKeys.size / recommendationSessionKeys.size * 10_000) / 100

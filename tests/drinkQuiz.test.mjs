@@ -19,6 +19,8 @@ const experimentsModule = { exports: {} };
 new Function('module', 'exports', 'require', experimentsCompiled)(experimentsModule, experimentsModule.exports, require);
 const {
   DRINK_QUIZ_VISIBLE_QUESTIONS,
+  DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS,
+  DRINK_QUIZ_RULE_ANSWER_KEYS,
   isClearlyNonAlcoholicProduct,
   isValidDrinkQuizAnswers,
   recommendDrinkQuizProducts
@@ -47,16 +49,25 @@ test('validates every answer against the quiz choices', () => {
   assert.equal(isValidDrinkQuizAnswers({ ...answers, occasion: undefined }), false);
 });
 
-test('keeps the customer flow to six core questions with valid neutral defaults', () => {
+test('keeps the customer flow to four quick questions with valid preference defaults', () => {
   assert.deepEqual(DRINK_QUIZ_VISIBLE_QUESTIONS.map(question => question.key), [
-    'occasion', 'strength', 'drinkType', 'taste', 'snack', 'budget'
+    'occasion', 'drinkType', 'taste', 'budget'
   ]);
   assert.equal(isValidDrinkQuizAnswers({
     ...answers,
     partySize: 'No preference',
     adventure: 'No preference',
-    tomorrow: 'No preference'
+    tomorrow: 'No preference',
+    strength: 'No preference',
+    snack: 'No snack, thanks'
   }), true);
+});
+
+test('supports curated mappings for each customer-facing answer and refinement', () => {
+  assert.deepEqual(DRINK_QUIZ_RULE_ANSWER_KEYS, [
+    'occasion', 'drinkType', 'strength', 'taste', 'budget', 'snack'
+  ]);
+  assert.deepEqual(DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS, DRINK_QUIZ_RULE_ANSWER_KEYS);
 });
 
 test('matches available drinks and snacks within the selected budget', () => {
@@ -106,6 +117,10 @@ test('keeps experiment assignment stable for a quiz session', () => {
   const firstAssignment = assignDrinkQuizExperimentVariant('experiment-1', 'session-1');
   assert.equal(assignDrinkQuizExperimentVariant('experiment-1', 'session-1'), firstAssignment);
   assert.ok(['A', 'B'].includes(firstAssignment));
+  const variantACount = Array.from({ length: 1000 }, (_, index) =>
+    assignDrinkQuizExperimentVariant('experiment-1', `session-${index}`)
+  ).filter(variant => variant === 'A').length;
+  assert.ok(variantACount > 400 && variantACount < 600);
 });
 
 test('uses conservative Wilson intervals and requires adequate samples for an experiment signal', () => {
@@ -173,6 +188,15 @@ test('curated rules cannot bypass the non-alcoholic answer', () => {
   assert.deepEqual(picks.map(pick => pick.product.id), [21]);
 });
 
+test('an alcohol-free drink-type answer only recommends zero-alcohol products', () => {
+  const picks = recommendDrinkQuizProducts([
+    { id: 25, name: 'Coke', category: 'Soft Drinks', price: 200, stock: 5, is_available_now: true },
+    { id: 26, name: 'Gin 40% ABV', category: 'Spirits', price: 1800, stock: 5, is_available_now: true }
+  ], { ...answers, drinkType: 'Alcohol-free', strength: 'No preference', budget: 'Over KSh 6,000' });
+
+  assert.deepEqual(picks.map(pick => pick.product.id), [25]);
+});
+
 test('curated products can override weak text matching but not hard strength exclusions', () => {
   const wineAnswers = {
     ...answers,
@@ -196,6 +220,41 @@ test('curated products can override weak text matching but not hard strength exc
   ]);
 
   assert.deepEqual(picks.map(pick => pick.product.id), [31]);
+});
+
+test('curated occasion matches rank selected in-stock products ahead of automatic matches', () => {
+  const picks = recommendDrinkQuizProducts([
+    { id: 33, name: 'Imported cider 4.5% ABV', category: 'Cider', price: 1200, stock: 6, is_available_now: true },
+    { id: 34, name: 'Crisp local lager 4.5% ABV', category: 'Beer', price: 1000, stock: 6, is_available_now: true }
+  ], { ...answers, occasion: 'Date night' }, [
+    { product_id: 33, answer_key: 'occasion', answer_value: 'Date night', priority: 1, ad_label: 'Date night feature' }
+  ]);
+
+  assert.equal(picks[0].product.id, 33);
+  assert.equal(picks[0].adLabel, 'Date night feature');
+});
+
+test('curated snack preferences are shown while budget and stock limits still apply', () => {
+  const picks = recommendDrinkQuizProducts([
+    { id: 35, name: 'Coke', category: 'Soft Drinks', price: 200, stock: 4, is_available_now: true },
+    { id: 36, name: 'Snack Box', category: 'Snacks', price: 400, stock: 4, is_available_now: true },
+    { id: 37, name: 'Snack Box XL', category: 'Snacks', price: 4000, stock: 4, is_available_now: true },
+    { id: 38, name: 'Snack Box sold out', category: 'Snacks', price: 100, stock: 0, is_available_now: true }
+  ], {
+    ...answers,
+    strength: 'No alcohol',
+    drinkType: 'Alcohol-free',
+    snack: 'Salty bites',
+    budget: 'Under KSh 3,000'
+  }, [
+    { product_id: 36, answer_key: 'snack', answer_value: 'Salty bites', priority: 1, ad_label: 'Salty pick' },
+    { product_id: 37, answer_key: 'snack', answer_value: 'Salty bites', priority: 1, ad_label: 'Over budget' },
+    { product_id: 38, answer_key: 'snack', answer_value: 'Salty bites', priority: 1, ad_label: 'Out of stock' }
+  ]);
+
+  assert.equal(picks.some(pick => pick.product.id === 36 && pick.adLabel === 'Salty pick'), true);
+  assert.equal(picks.some(pick => pick.product.id === 37 || pick.product.id === 38), false);
+  assert.equal(picks.find(pick => pick.kind === 'drink')?.product.id, 35);
 });
 
 test('excludes products requested for swaps from subsequent matches', () => {

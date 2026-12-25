@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { BarChart3, ExternalLink } from 'lucide-react';
+import { BarChart3, Camera as InstagramIcon, ExternalLink, Megaphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
@@ -27,11 +27,26 @@ export default function AIAdAgency() {
                 <p className="text-sm leading-relaxed text-muted-foreground">
                     Connect an advertising provider and its reporting API before enabling campaign performance metrics or spend controls.
                 </p>
-                <Button asChild variant="outline" className="w-full justify-between sm:w-auto">
-                    <Link href="/lord/marketing/create">
-                        Manage campaign drafts <ExternalLink className="h-4 w-4" />
-                    </Link>
-                </Button>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                    <Button asChild className="w-full justify-between sm:w-auto">
+                        <Link href="/lord/marketing/create?destination=quiz">
+                            <Megaphone className="h-4 w-4" /> Build a Find Your Pour campaign
+                        </Link>
+                    </Button>
+                    <Button asChild variant="outline" className="w-full justify-between sm:w-auto">
+                        <Link href="/lord/growth/accounts">
+                            Connect social accounts <InstagramIcon className="h-4 w-4" />
+                        </Link>
+                    </Button>
+                    <Button asChild variant="outline" className="w-full justify-between sm:w-auto">
+                        <Link href="/lord/marketing/create">
+                            Manage campaign drafts <ExternalLink className="h-4 w-4" />
+                        </Link>
+                    </Button>
+                </div>
+                <p className="text-xs leading-5 text-muted-foreground">
+                    Quiz campaign drafts include channel-specific tracking links. Saving a draft does not publish an ad or change your ad spend.
+                </p>
             </Card>
         </div>
     );

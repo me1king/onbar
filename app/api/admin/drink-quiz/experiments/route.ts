@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession, hasAdminPermission, isSameOriginRequest } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
-import { DRINK_QUIZ_QUESTIONS, isDrinkQuizSnackProduct, type DrinkQuizRuleAnswerKey } from '@/lib/drinkQuiz';
+import {
+  DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS,
+  DRINK_QUIZ_QUESTIONS,
+  isDrinkQuizSnackProduct,
+  type DrinkQuizExperimentAnswerKey
+} from '@/lib/drinkQuiz';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +14,7 @@ export const dynamic = 'force-dynamic';
 type ExperimentInput = {
   name: string;
   hypothesis: string;
-  answer_key: DrinkQuizRuleAnswerKey;
+  answer_key: DrinkQuizExperimentAnswerKey;
   answer_value: string;
   product_a_id: number;
   product_b_id: number;
@@ -21,7 +26,7 @@ function isExperimentInput(value: unknown): value is ExperimentInput {
   const question = DRINK_QUIZ_QUESTIONS.find(item => item.key === input.answer_key);
   return typeof input.name === 'string' && input.name.trim().length > 0 && input.name.trim().length <= 120
     && typeof input.hypothesis === 'string' && input.hypothesis.trim().length > 0 && input.hypothesis.trim().length <= 500
-    && ['drinkType', 'strength', 'taste'].includes(String(input.answer_key))
+    && DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS.some(key => key === input.answer_key)
     && Boolean(question)
     && (question?.options as readonly string[]).includes(String(input.answer_value))
     && Number.isSafeInteger(input.product_a_id) && Number(input.product_a_id) > 0
@@ -63,21 +68,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Experiment products could not be verified against the live catalog.' }, { status: 503 });
   }
   const products = productResult.data || [];
+  const productById = new Map(products.map(product => [Number(product.id), product]));
+  const productA = productById.get(body.product_a_id);
+  const productB = productById.get(body.product_b_id);
   const eligibleProductIds = new Set(products
     .filter(product => isStorefrontProductVisible(product)
       && product.is_souvenir !== true
-      && !isDrinkQuizSnackProduct({
-        name: product.name,
-        category: product.category,
-        sub_category: product.sub_category,
-        is_bite: product.is_bite,
-        is_snack: product.is_snack,
-      })
       && (Number(product.stock || 0) > 0
         || Object.values(product.variant_stock || {}).some(stock => Number(stock) > 0)))
     .map(product => Number(product.id)));
-  if (!eligibleProductIds.has(body.product_a_id) || !eligibleProductIds.has(body.product_b_id)) {
+  if (!productA || !productB
+    || !eligibleProductIds.has(body.product_a_id) || !eligibleProductIds.has(body.product_b_id)) {
     return NextResponse.json({ error: 'Both experiment products must be visible and have stock available.' }, { status: 400 });
+  }
+  const productAIsSnack = isDrinkQuizSnackProduct(productA);
+  const productBIsSnack = isDrinkQuizSnackProduct(productB);
+  if (productAIsSnack !== productBIsSnack
+    || (productAIsSnack && (body.answer_key !== 'snack' || body.answer_value === 'No snack, thanks'))) {
+    return NextResponse.json({
+      error: 'Compare two products of the same type. Snack tests must target a snack preference other than “No snack, thanks.”'
+    }, { status: 400 });
   }
 
   const { data, error } = await database.from('drink_quiz_experiments')
@@ -96,6 +106,9 @@ export async function POST(request: Request) {
     console.error('[DrinkQuizExperiments] Could not start experiment:', error);
     if (missingMigration(error)) {
       return NextResponse.json({ error: 'Apply supabase/DRINK_QUIZ_EXPERIMENTS_MIGRATION.sql before starting A/B tests.' }, { status: 503 });
+    }
+    if (error.code === '23514') {
+      return NextResponse.json({ error: 'Apply supabase/DRINK_QUIZ_EXPERIMENTS_ANSWERS_MIGRATION.sql to enable these A/B audience answers.' }, { status: 503 });
     }
     if (error.code === '23505') {
       return NextResponse.json({ error: 'Another quiz A/B test is already running. Pause or complete it first.' }, { status: 409 });

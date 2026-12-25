@@ -6,12 +6,12 @@ import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
 import { sendTransactionalEmail, getTransactionalEmailConfig } from '@/lib/jmsurfMail.server';
 import {
   DRINK_QUIZ_QUESTIONS,
-  isDrinkQuizSnackProduct,
+  DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS,
   isValidDrinkQuizAnswers,
   recommendDrinkQuizProducts,
+  type DrinkQuizExperimentAnswerKey,
   type DrinkQuizProduct,
-  type DrinkQuizProductRule,
-  type DrinkQuizRuleAnswerKey
+  type DrinkQuizProductRule
 } from '@/lib/drinkQuiz';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
@@ -43,8 +43,8 @@ function readAttribution(value: unknown) {
   };
 }
 
-function isExperimentAnswerKey(value: unknown): value is DrinkQuizRuleAnswerKey {
-  return value === 'drinkType' || value === 'strength' || value === 'taste';
+function isExperimentAnswerKey(value: unknown): value is DrinkQuizExperimentAnswerKey {
+  return DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS.some(key => key === value);
 }
 
 function getServiceDatabase() {
@@ -191,7 +191,7 @@ export async function POST(request: Request) {
     name: string;
     variant: 'A' | 'B';
     product_id: number;
-    answer_key: DrinkQuizRuleAnswerKey;
+    answer_key: DrinkQuizExperimentAnswerKey;
     answer_value: string;
   } | null = null;
   if (body.analyticsAllowed === true) {
@@ -221,9 +221,7 @@ export async function POST(request: Request) {
         const variant = assignDrinkQuizExperimentVariant(activeExperiment.id, quizSessionId);
         const productId = Number(variant === 'A' ? activeExperiment.product_a_id : activeExperiment.product_b_id);
         const candidate = (catalog || []).find(product => Number(product.id) === productId);
-        if (candidate && isStorefrontProductVisible(candidate)
-          && candidate.is_souvenir !== true
-          && !isDrinkQuizSnackProduct(candidate)) {
+        if (candidate && isStorefrontProductVisible(candidate) && candidate.is_souvenir !== true) {
           experiment = {
             id: activeExperiment.id,
             name: activeExperiment.name,

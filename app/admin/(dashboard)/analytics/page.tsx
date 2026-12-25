@@ -462,8 +462,11 @@ export default function AdminAnalyticsPage() {
                     <Card className="p-5 sm:p-8 rounded-2xl sm:rounded-[3.5rem] bg-white text-foreground border border-slate-200 shadow-sm space-y-6">
                         <div className="border-b border-slate-200 pb-4">
                             <span className="text-[9px] font-black uppercase tracking-[0.3em] text-primary">Experiment tracking</span>
-                            <h3 className="text-2xl font-black uppercase tracking-tight text-foreground mt-1">A/B testing unavailable</h3>
-                            <p className="mt-2 text-sm text-muted-foreground">The store does not currently record experiment assignments or variant conversions.</p>
+                            <h3 className="text-2xl font-black uppercase tracking-tight text-foreground mt-1">Find Your Pour A/B testing</h3>
+                            <p className="mt-2 text-sm text-muted-foreground">Compare product variants for the same quiz-answer audience and review consented exposures, cart adds, and delivered conversions.</p>
+                            <Button asChild variant="outline" className="mt-4">
+                                <Link href="/admin/drink-quiz#experiments">Open quiz experiments</Link>
+                            </Button>
                         </div>
                     </Card>
                 </div>

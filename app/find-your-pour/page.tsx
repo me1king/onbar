@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, LoaderCircle, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { trackEvent } from '@/lib/analyticsSdk';
@@ -10,6 +11,7 @@ import {
   DRINK_QUIZ_VISIBLE_QUESTIONS,
   DRINK_QUIZ_QUESTIONS,
   type DrinkQuizAnswers,
+  type DrinkQuizExperimentAnswerKey,
   type DrinkQuizPick
 } from '@/lib/drinkQuiz';
 
@@ -32,7 +34,7 @@ type QuizExperimentAssignment = {
   name: string;
   variant: 'A' | 'B';
   product_id: number;
-  answer_key: string;
+  answer_key: DrinkQuizExperimentAnswerKey;
   answer_value: string;
 };
 
@@ -43,8 +45,10 @@ const EMPTY_ANSWERS = Object.fromEntries(
 const INITIAL_ANSWERS: DrinkQuizAnswers = {
   ...EMPTY_ANSWERS,
   partySize: 'No preference',
+  strength: 'No preference',
   adventure: 'No preference',
-  tomorrow: 'No preference'
+  tomorrow: 'No preference',
+  snack: 'No snack, thanks'
 };
 const QUESTION_COUNT = DRINK_QUIZ_VISIBLE_QUESTIONS.length;
 
@@ -64,6 +68,7 @@ const CHEF_REACTIONS: Record<string, string> = {
   'A party': 'Sawa, let’s make this party sparkle!',
   'A celebration': 'Pass me the party hat. This calls for a toast!',
   'No alcohol': 'All the flavour, none of the alcohol. Lovely choice.',
+  'Alcohol-free': 'All the flavour, none of the alcohol. Lovely choice.',
   'Light (up to 5% ABV)': 'Light and easy. We love a thoughtful sipper.',
   'Medium (5–15% ABV)': 'A little kick, a lot of character. Got you.',
   'Strong (over 15% ABV)': 'Bold! We’ll find you something to sip slowly.',
@@ -94,6 +99,7 @@ const ANSWER_EMOJIS: Record<string, string> = {
   'A party': '🎉',
   'A celebration': '🎄',
   'No alcohol': '🌿',
+  'Alcohol-free': '🌿',
   'Light (up to 5% ABV)': '🍋',
   'Medium (5–15% ABV)': '🍷',
   'Strong (over 15% ABV)': '🔥',
@@ -118,27 +124,27 @@ const ANSWER_EMOJIS: Record<string, string> = {
 };
 
 const STEP_TONES = [
-  { dot: 'bg-rose-600', selected: 'border-rose-500 bg-rose-50 ring-rose-200', icon: 'bg-rose-100' },
-  { dot: 'bg-emerald-600', selected: 'border-emerald-500 bg-emerald-50 ring-emerald-200', icon: 'bg-emerald-100' },
-  { dot: 'bg-amber-500', selected: 'border-amber-500 bg-amber-50 ring-amber-200', icon: 'bg-amber-100' },
-  { dot: 'bg-fuchsia-600', selected: 'border-fuchsia-500 bg-fuchsia-50 ring-fuchsia-200', icon: 'bg-fuchsia-100' },
-  { dot: 'bg-orange-500', selected: 'border-orange-500 bg-orange-50 ring-orange-200', icon: 'bg-orange-100' },
-  { dot: 'bg-red-600', selected: 'border-red-500 bg-red-50 ring-red-200', icon: 'bg-red-100' }
+  { dot: 'bg-[#0b8a4a]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' },
+  { dot: 'bg-[#7b2ff7]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' },
+  { dot: 'bg-[#ff7a00]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' },
+  { dot: 'bg-[#007ad9]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' },
+  { dot: 'bg-[#e6308a]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' },
+  { dot: 'bg-[#0b8a4a]', selected: 'border-[#ffd84d] ring-[#ffd84d]', icon: 'bg-white/15' }
 ] as const;
 
 const OPTION_BACKGROUNDS = [
-  'bg-rose-50/70 hover:bg-rose-50',
-  'bg-emerald-50/70 hover:bg-emerald-50',
-  'bg-amber-50/70 hover:bg-amber-50',
-  'bg-sky-50/70 hover:bg-sky-50',
-  'bg-fuchsia-50/70 hover:bg-fuchsia-50'
+  'bg-[#0b8a4a] shadow-[0_5px_0_#05532c]',
+  'bg-[#7b2ff7] shadow-[0_5px_0_#47148f]',
+  'bg-[#ff7a00] shadow-[0_5px_0_#a34a00]',
+  'bg-[#007ad9] shadow-[0_5px_0_#00457d]',
+  'bg-[#e6308a] shadow-[0_5px_0_#8c1150]'
 ];
 
 function ChefAvatar() {
   return (
-    <div className="relative grid h-[4.5rem] w-[4.5rem] shrink-0 place-items-center rounded-full bg-[#ffe6a5] shadow-inner sm:h-20 sm:w-20">
+    <div className="chef-bob relative grid h-[9.5rem] w-[9.5rem] shrink-0 place-items-center rounded-full bg-transparent">
       <span className="absolute -right-1 -top-1 text-lg" aria-hidden="true">✨</span>
-      <svg aria-label="Chef Baraka" className="h-[4.1rem] w-[4.1rem] sm:h-[4.6rem] sm:w-[4.6rem]" role="img" viewBox="0 0 120 120">
+      <svg aria-label="Chef Baraka" className="h-full w-full drop-shadow-[0_12px_16px_rgba(0,0,0,0.45)]" role="img" viewBox="0 0 120 120">
         <path d="M16 116c3-22 20-34 44-34s41 12 44 34" fill="#176b45" />
         <path d="m47 83 13 17 13-17" fill="#fff" />
         <path d="m55 96 5 5 5-5 5 20H50z" fill="#c91f3d" />
@@ -157,6 +163,7 @@ function ChefAvatar() {
 
 export default function FindYourPourPage() {
   const { addToCart, removeFromCart, cart } = useCart();
+  const router = useRouter();
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [step, setStep] = useState(-1);
   const [answers, setAnswers] = useState<DrinkQuizAnswers>(INITIAL_ANSWERS);
@@ -180,6 +187,7 @@ export default function FindYourPourPage() {
   const [addingToCart, setAddingToCart] = useState(false);
   const quizStartedAt = useRef<number | null>(null);
   const questionStartedAt = useRef<number | null>(null);
+  const answerTimer = useRef<number | null>(null);
 
   function trackQuizEvent(eventName: string, properties: Record<string, unknown> = {}) {
     if (!isAllowed('analytics')) return;
@@ -200,6 +208,16 @@ export default function FindYourPourPage() {
       campaign: (params.get('utm_campaign') || stored('ob_attribution_campaign') || 'Direct').slice(0, 120),
       content: (params.get('utm_content') || stored('ob_content_variant')).slice(0, 120)
     };
+  }
+
+  function getCheckoutUrl() {
+    const attribution = getQuizAttribution();
+    const query = new URLSearchParams({
+      utm_source: attribution.source,
+      utm_campaign: attribution.campaign,
+      utm_content: attribution.content
+    });
+    return `/checkout?${query.toString()}`;
   }
 
   const checkCatalog = useCallback(async () => {
@@ -226,6 +244,10 @@ export default function FindYourPourPage() {
     if (step >= 0 && step < QUESTION_COUNT) questionStartedAt.current = Date.now();
   }, [step]);
 
+  useEffect(() => () => {
+    if (answerTimer.current !== null) window.clearTimeout(answerTimer.current);
+  }, []);
+
   function startQuiz() {
     if (!ageConfirmed || catalogLoading || catalogError) return;
     const newQuizSessionId = crypto.randomUUID();
@@ -237,22 +259,28 @@ export default function FindYourPourPage() {
   }
 
   function chooseAnswer(value: string) {
-    const question = DRINK_QUIZ_VISIBLE_QUESTIONS[step];
+    const questionIndex = step;
+    const question = DRINK_QUIZ_VISIBLE_QUESTIONS[questionIndex];
     if (!question) return;
+    const nextAnswers = { ...answers, [question.key]: value };
     setAnswers(previous => ({ ...previous, [question.key]: value }));
     setSubmitError('');
-  }
-
-  function advanceQuestion() {
-    const question = DRINK_QUIZ_VISIBLE_QUESTIONS[step];
-    if (!question) return;
-    trackQuizEvent('DRINK_QUIZ_QUESTION_ANSWERED', {
-      quiz_session_id: quizSessionId,
-      question_key: question.key,
-      answer_value: answers[question.key],
-      duration_ms: questionStartedAt.current ? Math.max(0, Date.now() - questionStartedAt.current) : null
-    });
-    setStep(current => current + 1);
+    if (answerTimer.current !== null) window.clearTimeout(answerTimer.current);
+    answerTimer.current = window.setTimeout(() => {
+      answerTimer.current = null;
+      trackQuizEvent('DRINK_QUIZ_QUESTION_ANSWERED', {
+        quiz_session_id: quizSessionId,
+        question_key: question.key,
+        answer_value: value,
+        duration_ms: questionStartedAt.current ? Math.max(0, Date.now() - questionStartedAt.current) : null
+      });
+      if (questionIndex === QUESTION_COUNT - 1) {
+        setStep(QUESTION_COUNT);
+        void getPicks(undefined, { answers: nextAnswers });
+      } else {
+        setStep(questionIndex + 1);
+      }
+    }, 350);
   }
 
   async function getPicks(
@@ -304,7 +332,7 @@ export default function FindYourPourPage() {
         : null;
       setAnswers(nextAnswers);
       setExcludedProductIds(nextExcludedProductIds);
-      if (!options.isRefresh) setRecommendations(picks);
+      if (!options.isRefresh || options.sendProfileEmail !== false) setRecommendations(picks);
       setQuizSessionId(currentQuizSessionId);
       setMerchandisingAvailable(result.merchandisingAvailable !== false);
       setExperimentAssignment(exposedExperiment);
@@ -340,7 +368,18 @@ export default function FindYourPourPage() {
     }
   }
 
-  async function addRecommendation(pick: QuizRecommendation) {
+  function goToCheckout(pick: QuizRecommendation) {
+    trackQuizEvent('DRINK_QUIZ_BUY_NOW', {
+      quiz_session_id: quizSessionId,
+      product_id: pick.product.id,
+      price: pick.price,
+      answers,
+      attribution: getQuizAttribution()
+    });
+    router.push(getCheckoutUrl());
+  }
+
+  async function addRecommendation(pick: QuizRecommendation, checkoutAfterAdd = false) {
     setAddingToCart(true);
     const product = pick.product;
     try {
@@ -375,6 +414,7 @@ export default function FindYourPourPage() {
           answers,
           attribution: getQuizAttribution()
         });
+        if (checkoutAfterAdd) goToCheckout(pick);
       }
     } catch (error) {
       console.error('[DrinkQuiz] Could not add recommendation to cart:', error);
@@ -382,6 +422,17 @@ export default function FindYourPourPage() {
     } finally {
       setAddingToCart(false);
     }
+  }
+
+  async function buyRecommendation(pick: QuizRecommendation) {
+    const alreadyInCart = cart.some(item =>
+      item.id === pick.product.id && (item.size || '') === (pick.size || '')
+    );
+    if (alreadyInCart) {
+      goToCheckout(pick);
+      return;
+    }
+    await addRecommendation(pick, true);
   }
 
   function removeRecommendation(pick: QuizRecommendation) {
@@ -456,6 +507,10 @@ export default function FindYourPourPage() {
   }
 
   function restart() {
+    if (answerTimer.current !== null) {
+      window.clearTimeout(answerTimer.current);
+      answerTimer.current = null;
+    }
     setAnswers(INITIAL_ANSWERS);
     setFirstName('');
     setEmail('');
@@ -488,84 +543,89 @@ export default function FindYourPourPage() {
     || cart.some(item => item.id === pick.product.id && (item.size || '') === (pick.size || ''));
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#fff8ef] px-4 py-7 text-stone-900 sm:py-12">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-rose-200/70 via-orange-50/50 to-transparent" />
-      <div aria-hidden="true" className="pointer-events-none absolute left-[4%] top-44 hidden text-3xl opacity-60 sm:block">❄️</div>
-      <div aria-hidden="true" className="pointer-events-none absolute right-[6%] top-72 hidden text-2xl opacity-60 sm:block">✨</div>
-      <div className="relative mx-auto max-w-3xl">
-        <Link href="/shop" className="inline-flex items-center gap-2 rounded-full border border-rose-100 bg-white/80 px-4 py-2 text-sm font-bold text-stone-600 shadow-sm transition hover:border-rose-300 hover:text-rose-800">
+    <main className="relative min-h-screen overflow-hidden bg-[radial-gradient(circle_at_50%_0%,#ff3b4e,#b30d2e_45%,#4a0416)] px-4 py-7 text-white sm:py-12">
+      <style jsx>{`
+        @keyframes find-your-pour-snow {
+          to { background-position: 0 180px; }
+        }
+        @keyframes find-your-pour-chef-bob {
+          50% { transform: translateY(-6px) rotate(-3deg); }
+        }
+        .pour-snow {
+          animation: find-your-pour-snow 9s linear infinite;
+        }
+        .chef-bob {
+          animation: find-your-pour-chef-bob 4s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .pour-snow, .chef-bob { animation: none; }
+        }
+      `}</style>
+      <div
+        aria-hidden="true"
+        className="pour-snow pointer-events-none fixed inset-0 opacity-50"
+        style={{
+          backgroundImage: 'radial-gradient(2px 2px at 20px 30px, #fff, transparent), radial-gradient(2px 2px at 90px 90px, #fff, transparent), radial-gradient(3px 3px at 150px 40px, #fff, transparent)',
+          backgroundSize: '180px 180px'
+        }}
+      />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-10 flex justify-center gap-3 overflow-hidden text-[13px] leading-none tracking-[14px]">
+        🔴🟡🟢🔵🟡🔴🟢🟡🔵🔴🟢
+      </div>
+      <div className="relative mx-auto max-w-[440px]">
+        <Link href="/shop" className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-[#4a0416]/40 px-4 py-2 text-sm font-bold text-[#fff3cf] shadow-sm transition hover:border-[#ffd84d] hover:text-white">
           <ArrowLeft size={16} /> Back to the bar menu
         </Link>
 
-        <header className="mb-7 mt-8 text-center sm:mb-9">
-          <p className="inline-flex items-center gap-2 rounded-full bg-[#176b45] px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-white shadow-md sm:text-xs">
-            <Sparkles size={14} /> Chef Baraka’s festive bar
-          </p>
-          <h1 className="mt-4 text-4xl font-black tracking-tight text-[#721b2c] sm:text-6xl">
-            Find your <span className="text-[#176b45]">merry</span> pour.
+        <header className="mb-5 mt-6 text-center">
+          <h1 className="font-serif text-3xl font-black text-[#fff3cf] drop-shadow-[0_3px_0_rgba(0,0,0,0.25)] sm:text-4xl">
+            Your festive table starts here 🎄
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-stone-600 sm:text-lg sm:leading-7">
-            Six quick picks, one very opinionated chef, and drinks matched from what’s actually in stock.
+          <p className="mx-auto mt-3 max-w-sm text-sm leading-6 text-white/90">
+            Four quick taps. Leave the rest to me.
           </p>
-          <div aria-hidden="true" className="mt-4 flex justify-center gap-2 text-lg">🔴 🟡 🟢 ✨ 🔴 🟡 🟢</div>
         </header>
 
-        <section className="overflow-hidden rounded-[2rem] border-2 border-[#ead5b4] bg-white shadow-[0_24px_70px_-30px_rgba(114,27,44,0.35)]">
-          <div aria-hidden="true" className="flex h-3 items-center justify-around bg-[#176b45] px-2 text-xs leading-none tracking-[0.3em] text-[#ffd66b]">
-            <span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span><span>●</span>
-          </div>
-          <div className="flex items-center gap-4 border-b border-rose-100 bg-gradient-to-r from-[#fff0e8] via-white to-[#edf8ef] p-5 sm:gap-5 sm:p-7">
+        <section className="overflow-hidden rounded-[1.5rem]">
+          <div className="flex flex-col items-center gap-2 px-3 pb-2 text-center">
             <ChefAvatar />
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-black uppercase tracking-[0.22em] text-[#176b45]">Your host · Chef Baraka</p>
-              <div className="relative mt-2 rounded-2xl rounded-tl-sm border border-rose-100 bg-white px-4 py-3 shadow-sm">
-                <p aria-live="polite" className="text-sm font-bold leading-6 text-[#721b2c] sm:text-base">{chefMessage}</p>
+            <div className="w-full">
+              <div className="relative rounded-2xl border border-[#d9a520] bg-[linear-gradient(#fffdf6,#ffeecb)] px-4 py-3 shadow-[0_6px_0_rgba(0,0,0,0.2)]">
+                <p aria-live="polite" className="text-sm font-bold leading-6 text-[#4a0416] sm:text-base">{chefMessage}</p>
               </div>
             </div>
           </div>
 
-          <div className="p-5 sm:p-8">
+          <div className="p-2 sm:p-0">
             {step === -1 && (
-              <div className="space-y-6">
-                <div className="relative overflow-hidden rounded-[1.5rem] bg-gradient-to-br from-[#7d1b32] via-[#a8203b] to-[#176b45] p-6 text-white shadow-lg sm:p-8">
-                  <span aria-hidden="true" className="absolute -right-2 -top-5 rotate-12 text-7xl opacity-20">🎄</span>
-                  <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-200">A little festive magic</p>
-                  <h2 className="relative mt-2 max-w-lg text-2xl font-black leading-tight sm:text-3xl">Your taste. Your table. Baraka’s got you.</h2>
-                  <p className="relative mt-3 max-w-xl text-sm leading-6 text-rose-50">
-                    Six quick questions and Chef Baraka will find real drinks and snacks from today’s live menu. No account, no long quiz, just good picks.
-                  </p>
-                  <div className="relative mt-5 flex flex-wrap gap-2 text-xs font-bold">
-                    <span className="rounded-full bg-white/15 px-3 py-1.5">🍷 Matched to your mood</span>
-                    <span className="rounded-full bg-white/15 px-3 py-1.5">✨ Checked against live stock</span>
-                  </div>
-                </div>
-                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-rose-100 bg-[#fffaf7] p-4 text-sm leading-6 transition hover:border-rose-300">
+              <div className="space-y-4">
+                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-white/20 bg-[#4a0416]/45 p-4 text-sm leading-6 text-white transition hover:border-[#ffd84d]">
                   <input
                     checked={ageConfirmed}
-                    className="mt-1 h-4 w-4 accent-rose-700"
+                    className="mt-1 h-4 w-4 accent-[#ffd84d]"
                     onChange={event => setAgeConfirmed(event.target.checked)}
                     type="checkbox"
                   />
                   <span>I confirm that I am 18 or older. Alcoholic products are only recommended to adults.</span>
                 </label>
                 {catalogError ? (
-                  <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800" role="alert">
+                  <div className="rounded-2xl border border-[#ffd84d] bg-[#fffdf6] p-4 text-sm text-[#4a0416]" role="alert">
                     <p>{catalogError}</p>
                     <button className="mt-3 font-bold underline" onClick={() => void checkCatalog()} type="button">Retry catalogue connection</button>
                   </div>
                 ) : (
-                  <p className="text-xs text-stone-500" aria-live="polite">
+                  <p className="text-center text-xs text-white/80" aria-live="polite">
                     {catalogLoading ? 'Checking the live bar menu…' : `${catalogCount} catalogue products checked. Recommendations update with availability.`}
                   </p>
                 )}
                 <button
-                  className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#176b45] px-6 py-4 font-black text-white shadow-[0_5px_0_#0d4b30] transition hover:-translate-y-0.5 hover:bg-[#12583a] hover:shadow-[0_7px_0_#0d4b30] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
+                  className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[linear-gradient(#ffe57a,#ffbe1a)] px-6 py-4 font-black text-[#4a0416] shadow-[0_5px_0_#a86b00] transition active:translate-y-1 active:shadow-[0_1px_0_#a86b00] disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={!ageConfirmed || catalogLoading || Boolean(catalogError)}
                   onClick={startQuiz}
                   type="button"
                 >
                   {catalogLoading ? <LoaderCircle className="animate-spin" size={18} /> : null}
-                  Let’s play <Sparkles size={18} />
+                  I’m 18 or over. Let’s go <Sparkles size={18} />
                 </button>
               </div>
             )}
@@ -577,7 +637,7 @@ export default function FindYourPourPage() {
                     <span className="rounded-full bg-[#fff0e8] px-3 py-1.5 text-xs font-black uppercase tracking-wider text-[#9b263c]">
                       Question {step + 1} <span className="text-rose-300">/</span> {QUESTION_COUNT}
                     </span>
-                    <span className="text-xs font-bold text-stone-500">{QUESTION_COUNT - step - 1} to go ✨</span>
+                    <span className="text-xs font-bold text-white/85">{QUESTION_COUNT - step - 1} to go ✨</span>
                   </div>
                   <div
                     aria-label={`Question ${step + 1} of ${QUESTION_COUNT}`}
@@ -591,131 +651,113 @@ export default function FindYourPourPage() {
                       <span
                         aria-hidden="true"
                         className={`h-2.5 flex-1 rounded-full transition-all duration-300 ${
-                          index <= step ? STEP_TONES[index].dot : 'bg-stone-100'
+                          index <= step ? STEP_TONES[index].dot : 'bg-white/30'
                         } ${index === step ? 'scale-y-125' : ''}`}
                         key={item.key}
                       />
                     ))}
                   </div>
                 </div>
-                <div className="mb-5 flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-[#176b45]">
+                <div className="mb-5 flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-[#fff3cf]">
                   <span className={`h-2.5 w-2.5 rounded-full ${stepTone.dot}`} />
                   Your festive flavour finder
                 </div>
-                <h2 className="mb-2 text-2xl font-black leading-tight text-[#721b2c] sm:text-3xl">{question.title}</h2>
-                <p className="mb-5 text-sm text-stone-500">Choose the one that feels most like you.</p>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <h2 className="mb-2 font-serif text-2xl font-black leading-tight text-[#fff3cf] sm:text-3xl">{question.title}</h2>
+                <p className="mb-5 text-sm text-white/80">Choose the one that feels most like you.</p>
+                <div className="grid grid-cols-2 gap-3">
                   {question.options.map((option, index) => {
                     const isSelected = selectedAnswer === option;
                     return (
                       <button
                         aria-pressed={isSelected}
-                        className={`group flex min-h-[4.5rem] items-center gap-3 rounded-2xl border-2 px-3 py-3 text-left font-bold shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-200 ${
+                        className={`group flex min-h-32 flex-col items-center justify-center gap-2 rounded-2xl border-2 px-3 py-3 text-center font-bold text-white transition duration-200 hover:rotate-[-2deg] hover:scale-105 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd84d] ${
+                          OPTION_BACKGROUNDS[index % OPTION_BACKGROUNDS.length]
+                        } ${
                           isSelected
-                            ? `${stepTone.selected} text-stone-950 ring-2 shadow-md`
-                            : `border-transparent ${OPTION_BACKGROUNDS[index % OPTION_BACKGROUNDS.length]} text-stone-800`
-                        }`}
+                            ? `${stepTone.selected} ring-4 scale-95`
+                            : 'border-white/40'
+                        } ${submitting ? 'pointer-events-none opacity-60' : ''}`}
+                        disabled={submitting}
                         key={option}
                         onClick={() => chooseAnswer(option)}
                         type="button"
                       >
-                        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl text-2xl transition group-hover:rotate-[-5deg] ${
-                          isSelected ? stepTone.icon : 'bg-white shadow-sm'
+                        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl text-4xl transition group-hover:rotate-[-5deg] ${
+                          isSelected ? stepTone.icon : ''
                         }`} aria-hidden="true">
                           {ANSWER_EMOJIS[option] || '✨'}
                         </span>
                         <span className="min-w-0 flex-1 leading-snug">{option}</span>
-                        {isSelected && <Check className="shrink-0 text-[#176b45]" size={19} />}
+                        {isSelected && <Check className="shrink-0 text-[#ffd84d]" size={19} />}
                       </button>
                     );
                   })}
                 </div>
                 <div className="mt-7 flex justify-between gap-3">
                   <button
-                    className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-stone-200 px-4 font-bold text-stone-700 transition hover:border-rose-200 hover:bg-rose-50"
-                    onClick={() => setStep(current => current === 0 ? -1 : current - 1)}
+                    className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/40 bg-[#4a0416]/35 px-4 font-bold text-white transition hover:border-[#ffd84d] hover:bg-[#4a0416]/70"
+                    onClick={() => {
+                      if (answerTimer.current !== null) {
+                        window.clearTimeout(answerTimer.current);
+                        answerTimer.current = null;
+                      }
+                      setStep(current => current === 0 ? -1 : current - 1);
+                    }}
                     type="button"
                   >
                     <ChevronLeft size={18} /> Back
                   </button>
-                  <button
-                    className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#c91f3d] px-6 font-black text-white shadow-[0_4px_0_#8f1730] transition hover:-translate-y-0.5 hover:bg-[#ad1934] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
-                    disabled={!selectedAnswer}
-                    onClick={advanceQuestion}
-                    type="button"
-                  >
-                    {step === QUESTION_COUNT - 1 ? 'Reveal my picks' : 'Next'} <ArrowRight size={18} />
-                  </button>
+                  <p className="self-center text-xs font-semibold text-white/80">Tap an answer to continue</p>
                 </div>
               </div>
             )}
 
             {step === QUESTION_COUNT && (
-              <form className="space-y-5" onSubmit={getPicks}>
-                <div className="rounded-2xl bg-gradient-to-r from-[#fff0e8] via-white to-[#edf8ef] p-5 sm:p-6">
-                  <p className="text-xs font-black uppercase tracking-[0.2em] text-[#176b45]">Your taste profile · all six answers in</p>
-                  <h2 className="mt-2 text-2xl font-black text-[#721b2c] sm:text-3xl">Ready for your little reveal?</h2>
-                  <p className="mt-2 text-sm leading-6 text-stone-600">
-                    Your picks appear right here—no email needed. If you opt in, we’ll save your first name, email, and taste answers as a customer profile to personalize product recommendations and occasional offers.
-                  </p>
+              <div className="space-y-5" aria-live="polite">
+                <div className="rounded-2xl border border-[#ffd84d] bg-[#4a0416]/55 p-5 sm:p-6">
+                  <h2 className="text-2xl font-black text-[#fff3cf] sm:text-3xl">
+                    {submitting ? 'Chef is finding your pour…' : 'We could not load your picks yet.'}
+                  </h2>
+                  {submitting && <p className="mt-2 text-sm text-white/80">Matching your answers to live stock and today’s prices.</p>}
                 </div>
-                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-rose-100 bg-[#fffaf7] p-4 text-sm leading-6 transition hover:border-rose-300">
-                  <input
-                    checked={marketingConsent}
-                    className="mt-1 h-4 w-4 accent-rose-700"
-                    onChange={event => setMarketingConsent(event.target.checked)}
-                    type="checkbox"
-                  />
-                  <span>I agree to save my quiz answers as a taste profile and receive personalized product recommendations and occasional promotional emails from Online Bar. I can unsubscribe at any time.</span>
-                </label>
-                {marketingConsent && (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-bold">
-                      First name
-                      <input
-                        autoComplete="given-name"
-                        className="mt-2 min-h-12 w-full rounded-xl border border-stone-200 px-4 font-normal outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
-                        maxLength={80}
-                        onChange={event => setFirstName(event.target.value)}
-                        required
-                        value={firstName}
-                      />
-                    </label>
-                    <label className="text-sm font-bold">
-                      Email address
-                      <input
-                        autoComplete="email"
-                        className="mt-2 min-h-12 w-full rounded-xl border border-stone-200 px-4 font-normal outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
-                        onChange={event => setEmail(event.target.value)}
-                        required
-                        type="email"
-                        value={email}
-                      />
-                    </label>
+                {submitting ? (
+                  <div className="space-y-3" aria-label="Loading drink recommendations">
+                    {[0, 1, 2].map(item => (
+                      <div className="flex animate-pulse gap-4 rounded-2xl border border-[#d9a520] bg-[#fffdf6] p-4" key={item}>
+                        <div className="h-20 w-20 shrink-0 rounded-2xl bg-[#ffeecb]" />
+                        <div className="flex-1 space-y-3 py-1">
+                          <div className="h-4 w-1/3 rounded bg-[#ffeecb]" />
+                          <div className="h-5 w-2/3 rounded bg-[#ffeecb]" />
+                          <div className="h-4 w-1/2 rounded bg-[#ffeecb]" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
+                ) : (
+                  <>
+                    {submitError && <p className="rounded-xl border border-[#ffd84d] bg-[#fffdf6] p-3 text-sm text-[#4a0416]" role="alert">{submitError}</p>}
+                    <div className="flex justify-between gap-3">
+                      <button className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-white/40 px-4 font-bold text-white hover:bg-white/10" onClick={() => setStep(QUESTION_COUNT - 1)} type="button">
+                        <ChevronLeft size={18} /> Back
+                      </button>
+                      <button className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-[linear-gradient(#ffe57a,#ffbe1a)] px-6 font-black text-[#4a0416] shadow-[0_4px_0_#a86b00]" onClick={() => void getPicks()} type="button">
+                        Try again <ArrowRight size={18} />
+                      </button>
+                    </div>
+                  </>
                 )}
-                {submitError && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800" role="alert">{submitError}</p>}
-                <div className="flex justify-between gap-3 pt-2">
-                  <button className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-stone-200 px-4 font-bold text-stone-700 hover:bg-stone-50" onClick={() => setStep(QUESTION_COUNT - 1)} type="button">
-                    <ChevronLeft size={18} /> Back
-                  </button>
-                  <button className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#c91f3d] px-6 font-black text-white shadow-[0_4px_0_#8f1730] transition hover:-translate-y-0.5 hover:bg-[#ad1934] disabled:opacity-50 disabled:hover:translate-y-0" disabled={submitting} type="submit">
-                    {submitting ? <LoaderCircle className="animate-spin" size={18} /> : <Sparkles size={18} />}
-                    {submitting ? 'Matching live stock…' : 'Show my picks'}
-                  </button>
-                </div>
-              </form>
+              </div>
             )}
 
             {step === QUESTION_COUNT + 1 && (
               <div>
-                <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] bg-gradient-to-r from-[#7d1b32] via-[#a8203b] to-[#176b45] p-5 text-white sm:p-6">
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[1.5rem] border border-[#d9a520] bg-[linear-gradient(135deg,#fffdf8,#ffeecb)] p-5 text-[#4a0416] shadow-[0_14px_30px_rgba(0,0,0,0.3)] sm:p-6">
                   <div>
-                    <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-200">🎉 Your table is ready</p>
-                    <h2 className="mt-2 text-2xl font-black sm:text-3xl">Chef picked these for you.</h2>
-                    <p className="mt-2 text-sm text-rose-50">{recommendations.length ? 'Made for your mood and checked against the live menu.' : 'Let’s see what is available for your taste today.'}</p>
+                    <p className="text-xs font-black uppercase tracking-[0.2em] text-[#b30d2e]">🎉 Your table is ready</p>
+                    <h2 className="mt-2 font-serif text-2xl font-black sm:text-3xl">Chef picked these for you.</h2>
+                    <p className="mt-2 text-sm text-[#4a0416]/80">{recommendations.length ? 'Made for your mood and checked against the live menu.' : 'Let’s see what is available for your taste today.'}</p>
                   </div>
-                  <button className="inline-flex min-h-10 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-bold text-white transition hover:bg-white/25" onClick={restart} type="button">
+                  <button className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[#4a0416]/20 bg-white/50 px-4 text-sm font-bold text-[#4a0416] transition hover:bg-white" onClick={restart} type="button">
                     <RotateCcw size={15} /> Start over
                   </button>
                 </div>
@@ -734,7 +776,7 @@ export default function FindYourPourPage() {
                   </p>
                 )}
                 {!profileSaved && (
-                  <p className="mb-4 rounded-xl border border-stone-200 bg-stone-50 p-3 text-sm text-stone-700">
+                  <p className="mb-4 rounded-xl border border-white/20 bg-[#4a0416]/45 p-3 text-sm text-white/90">
                     Your answers were used to make these picks and were not saved or emailed.
                   </p>
                 )}
@@ -742,10 +784,8 @@ export default function FindYourPourPage() {
                   <>
                     <div className="grid gap-4">
                       {recommendations.map((pick, index) => (
-                        <article className={`flex gap-4 rounded-2xl border-2 p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5 ${
-                          index % 2 === 0 ? 'border-rose-100 bg-[#fffaf7]' : 'border-emerald-100 bg-[#f7fcf8]'
-                        }`} key={`${pick.product.id}-${pick.size || 'default'}-${index}`}>
-                          <div className={`grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl text-3xl ${index % 2 === 0 ? 'bg-rose-100' : 'bg-emerald-100'}`}>
+                        <article className="flex gap-4 rounded-2xl border border-[#d9a520] bg-[linear-gradient(135deg,#fffdf8,#ffeecb)] p-4 text-[#4a0416] shadow-[0_14px_30px_rgba(0,0,0,0.35)] transition hover:-translate-y-0.5 sm:p-5" key={`${pick.product.id}-${pick.size || 'default'}-${index}`}>
+                          <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#ffe7a3] text-3xl">
                             {pick.product.image_url
                               // eslint-disable-next-line @next/next/no-img-element
                               ? <img alt="" className="h-full w-full object-cover" src={pick.product.image_url} />
@@ -754,20 +794,20 @@ export default function FindYourPourPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
-                                pick.kind === 'snack' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'
+                                pick.kind === 'snack' ? 'bg-[#0b8a4a] text-white' : 'bg-[#b30d2e] text-white'
                               }`}>
                                 {pick.kind === 'snack' ? 'Something to snack on' : `Pick ${index + 1}`}
                               </span>
-                              {pick.size && <span className="text-xs text-stone-500">{pick.size}</span>}
+                              {pick.size && <span className="text-xs text-[#4a0416]/70">{pick.size}</span>}
                             </div>
-                            <h3 className="mt-2 text-lg font-black text-[#721b2c]">{pick.product.name}</h3>
-                            <p className="mt-1 text-sm text-stone-600">{pick.reason}</p>
-                            {pick.product.description && <p className="mt-1 line-clamp-2 text-xs text-stone-500">{pick.product.description}</p>}
-                            <p className="mt-2 font-black text-[#176b45]">KSh {Math.round(pick.price).toLocaleString('en-KE')}</p>
+                            <h3 className="mt-2 text-lg font-black text-[#4a0416]">{pick.product.name}</h3>
+                            <p className="mt-1 text-sm text-[#4a0416]/80">{pick.reason}</p>
+                            {pick.product.description && <p className="mt-1 line-clamp-2 text-xs text-[#4a0416]/70">{pick.product.description}</p>}
+                            <p className="mt-2 font-black text-[#d7143a]">KSh {Math.round(pick.price).toLocaleString('en-KE')}</p>
                             <div className="mt-3 flex flex-wrap gap-2">
                               <button
-                                className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3 py-2 text-sm font-black text-white transition disabled:opacity-50 ${
-                                  isAddedToCart(pick) ? 'bg-rose-700 hover:bg-rose-800' : 'bg-[#176b45] hover:bg-[#12583a]'
+                                className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-2 text-sm font-black transition disabled:opacity-50 ${
+                                  isAddedToCart(pick) ? 'border-[#0b8a4a] bg-[#0b8a4a] text-white hover:bg-[#05532c]' : 'border-[#0b8a4a] bg-white/70 text-[#05532c] hover:bg-white'
                                 }`}
                                 disabled={addingToCart || submitting}
                                 onClick={() => isAddedToCart(pick) ? removeRecommendation(pick) : void addRecommendation(pick)}
@@ -777,7 +817,15 @@ export default function FindYourPourPage() {
                                 {isAddedToCart(pick) ? 'Remove from cart' : 'Add to cart'}
                               </button>
                               <button
-                                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm font-bold text-[#721b2c] transition hover:bg-rose-50 disabled:opacity-50"
+                                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[linear-gradient(#ffe57a,#ffbe1a)] px-3 py-2 text-sm font-black text-[#4a0416] shadow-[0_3px_0_#a86b00] transition active:translate-y-0.5 disabled:opacity-50"
+                                disabled={addingToCart || submitting}
+                                onClick={() => void buyRecommendation(pick)}
+                                type="button"
+                              >
+                                <ArrowRight size={15} /> Buy now
+                              </button>
+                              <button
+                                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#d9a520] bg-white/80 px-3 py-2 text-sm font-bold text-[#4a0416] transition hover:bg-white disabled:opacity-50"
                                 disabled={submitting || addingToCart}
                                 onClick={() => void swapRecommendation(pick)}
                                 type="button"
@@ -790,30 +838,30 @@ export default function FindYourPourPage() {
                       ))}
                     </div>
                     <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                      <Link className="inline-flex min-h-[3.25rem] items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-4 font-bold text-[#721b2c] hover:bg-rose-100" href="/shop">
+                      <Link className="inline-flex min-h-[3.25rem] items-center justify-center gap-2 rounded-xl bg-[linear-gradient(#ffe57a,#ffbe1a)] px-5 py-4 font-bold text-[#4a0416] shadow-[0_4px_0_#a86b00]" href="/shop">
                         Explore all drinks
                       </Link>
                     </div>
-                    {cartMessage && <p className="mt-3 text-sm text-stone-700" role="status">{cartMessage} {cartMessage.includes('in your cart') && <Link className="font-bold underline" href="/cart">View cart</Link>}</p>}
+                    {cartMessage && <p className="mt-3 text-sm text-white" role="status">{cartMessage} {cartMessage.includes('in your cart') && <Link className="font-bold underline" href="/cart">View cart</Link>}</p>}
                   </>
                 ) : (
-                  <div className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-rose-50 p-5">
+                  <div className="rounded-2xl border border-[#d9a520] bg-[linear-gradient(135deg,#fffdf8,#ffeecb)] p-5 text-[#4a0416]">
                     <p className="font-black">No in-stock picks match all those choices just now.</p>
-                    <p className="mt-2 text-sm leading-6 text-stone-700">Try a different drink style or budget, or browse the full menu for the latest availability.</p>
+                    <p className="mt-2 text-sm leading-6 text-[#4a0416]/80">Try a different drink style or budget, or browse the full menu for the latest availability.</p>
                     <Link className="mt-4 inline-flex items-center gap-2 font-black underline" href="/shop">Browse the live bar menu <ArrowRight size={16} /></Link>
                   </div>
                 )}
-                <section aria-label="Refine your recommendations" className="mt-6 rounded-2xl border border-amber-200 bg-[#fffaf0] p-4 sm:p-5">
-                  <h3 className="font-black text-[#721b2c]">Make it more your style</h3>
-                  <p className="mt-1 text-sm text-stone-600">Change your strength or snack choice and Chef will refresh the live matches.</p>
+                <section aria-label="Refine your recommendations" className="mt-6 rounded-2xl border border-white/25 bg-[#4a0416]/50 p-4 sm:p-5">
+                  <h3 className="font-black text-[#fff3cf]">Make it more your style</h3>
+                  <p className="mt-1 text-sm text-white/85">Change your strength or snack choice and Chef will refresh the live matches.</p>
                   <div className="mt-4">
-                    <p className="text-xs font-black uppercase tracking-wide text-stone-500">Drink strength</p>
+                    <p className="text-xs font-black uppercase tracking-wide text-[#fff3cf]">Drink strength</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {strengthOptions.map(option => (
                         <button
                           aria-pressed={answers.strength === option}
                           className={`min-h-10 rounded-full border px-3 py-2 text-sm font-bold transition disabled:opacity-50 ${
-                            answers.strength === option ? 'border-rose-700 bg-rose-700 text-white' : 'border-rose-200 bg-white text-[#721b2c] hover:bg-rose-50'
+                            answers.strength === option ? 'border-[#ffd84d] bg-[#ffbe1a] text-[#4a0416]' : 'border-white/35 bg-white/10 text-white hover:bg-white/20'
                           }`}
                           disabled={submitting}
                           key={option}
@@ -826,13 +874,13 @@ export default function FindYourPourPage() {
                     </div>
                   </div>
                   <div className="mt-4">
-                    <p className="text-xs font-black uppercase tracking-wide text-stone-500">Something to snack on?</p>
+                    <p className="text-xs font-black uppercase tracking-wide text-[#fff3cf]">Something to snack on?</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {snackOptions.map(option => (
                         <button
                           aria-pressed={answers.snack === option}
                           className={`min-h-10 rounded-full border px-3 py-2 text-sm font-bold transition disabled:opacity-50 ${
-                            answers.snack === option ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-50'
+                            answers.snack === option ? 'border-[#ffd84d] bg-[#0b8a4a] text-white' : 'border-white/35 bg-white/10 text-white hover:bg-white/20'
                           }`}
                           disabled={submitting}
                           key={option}
@@ -844,9 +892,62 @@ export default function FindYourPourPage() {
                       ))}
                     </div>
                   </div>
-                  {submitting && <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-stone-600" role="status"><LoaderCircle className="animate-spin" size={16} /> Refreshing live picks…</p>}
+                  {submitting && <p className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-white" role="status"><LoaderCircle className="animate-spin" size={16} /> Refreshing live picks…</p>}
                 </section>
-                <p className="mt-6 text-xs leading-5 text-stone-500">
+                {!profileSaved && (
+                  <section aria-labelledby="quiz-profile-title" className="mt-6 rounded-2xl border border-[#d9a520] bg-[linear-gradient(135deg,#fffdf8,#ffeecb)] p-4 text-[#4a0416] shadow-[0_14px_30px_rgba(0,0,0,0.3)] sm:p-5">
+                    <h3 className="text-lg font-black text-[#4a0416]" id="quiz-profile-title">Email me these picks</h3>
+                    <p className="mt-1 text-sm leading-6 text-[#4a0416]/80">
+                      Your recommendations are ready without signing up. If you opt in, we’ll save your taste profile and email you product picks and occasional offers. You can unsubscribe at any time.
+                    </p>
+                    <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-6 text-[#4a0416]">
+                      <input
+                        checked={marketingConsent}
+                        className="mt-1 h-4 w-4 accent-[#b30d2e]"
+                        onChange={event => setMarketingConsent(event.target.checked)}
+                        type="checkbox"
+                      />
+                      <span>I agree to save my quiz answers as a taste profile and receive personalized product recommendations and occasional promotional emails from Online Bar.</span>
+                    </label>
+                    {marketingConsent && (
+                      <form className="mt-4 space-y-4" onSubmit={event => void getPicks(event, { isRefresh: true })}>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <label className="text-sm font-bold">
+                            First name
+                            <input
+                              autoComplete="given-name"
+                              className="mt-2 min-h-12 w-full rounded-xl border border-[#d9a520] bg-white px-4 font-normal outline-none focus:border-[#b30d2e] focus:ring-2 focus:ring-[#ffd84d]"
+                              maxLength={80}
+                              onChange={event => setFirstName(event.target.value)}
+                              required
+                              value={firstName}
+                            />
+                          </label>
+                          <label className="text-sm font-bold">
+                            Email address
+                            <input
+                              autoComplete="email"
+                              className="mt-2 min-h-12 w-full rounded-xl border border-[#d9a520] bg-white px-4 font-normal outline-none focus:border-[#b30d2e] focus:ring-2 focus:ring-[#ffd84d]"
+                              onChange={event => setEmail(event.target.value)}
+                              required
+                              type="email"
+                              value={email}
+                            />
+                          </label>
+                        </div>
+                        {submitError && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{submitError}</p>}
+                        <button
+                          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[linear-gradient(#ffe57a,#ffbe1a)] px-5 font-black text-[#4a0416] shadow-[0_4px_0_#a86b00] transition disabled:opacity-50"
+                          disabled={submitting}
+                          type="submit"
+                        >
+                          {submitting ? 'Saving your profile…' : 'Save profile and email picks'}
+                        </button>
+                      </form>
+                    )}
+                  </section>
+                )}
+                <p className="mt-6 text-center text-xs leading-5 text-white/80">
                   Drink responsibly. Alcohol is for adults 18+. Product availability and prices can change before checkout.
                 </p>
               </div>

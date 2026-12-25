@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
-import { DRINK_QUIZ_QUESTIONS, type DrinkQuizRuleAnswerKey } from '@/lib/drinkQuiz';
+import {
+  DRINK_QUIZ_QUESTIONS,
+  DRINK_QUIZ_RULE_ANSWER_KEYS,
+  type DrinkQuizRuleAnswerKey
+} from '@/lib/drinkQuiz';
 import { getAdminSession, hasAdminPermission, isSameOriginRequest } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 
@@ -19,7 +23,7 @@ function isRule(value: unknown): value is RuleInput {
   const question = DRINK_QUIZ_QUESTIONS.find(item => item.key === rule.answer_key);
   return Number.isSafeInteger(rule.product_id)
     && Number(rule.product_id) > 0
-    && ['drinkType', 'strength', 'taste'].includes(String(rule.answer_key))
+    && DRINK_QUIZ_RULE_ANSWER_KEYS.some(key => key === rule.answer_key)
     && Boolean(question)
     && (question?.options as readonly string[]).includes(String(rule.answer_value))
     && Number.isSafeInteger(rule.priority)
@@ -93,6 +97,8 @@ export async function PUT(request: Request) {
     return NextResponse.json({
       error: missingMigration
         ? 'Apply supabase/DRINK_QUIZ_MERCHANDISING_MIGRATION.sql before saving curated quiz products.'
+        : error.code === '23514'
+          ? 'Apply supabase/DRINK_QUIZ_RULE_ANSWERS_MIGRATION.sql to enable all quiz-answer product rules.'
         : 'Curated quiz products could not be saved. Check that each selected product still exists.'
     }, { status: 503 });
   }

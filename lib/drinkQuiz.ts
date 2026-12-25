@@ -12,12 +12,12 @@ export const DRINK_QUIZ_QUESTIONS = [
   {
     key: 'strength',
     title: 'Be honest… how brave is your glass?',
-    options: ['No alcohol', 'Light (up to 5% ABV)', 'Medium (5–15% ABV)', 'Strong (over 15% ABV)']
+    options: ['No alcohol', 'Light (up to 5% ABV)', 'Medium (5–15% ABV)', 'Strong (over 15% ABV)', 'No preference']
   },
   {
     key: 'drinkType',
     title: 'Pick a team. No sitting on the fence!',
-    options: ['Beer or cider', 'Wine or bubbles', 'Spirits', 'Cocktails or mixers', 'Surprise me']
+    options: ['Beer or cider', 'Wine or bubbles', 'Spirits', 'Cocktails or mixers', 'Alcohol-free', 'Surprise me']
   },
   {
     key: 'adventure',
@@ -46,7 +46,7 @@ export const DRINK_QUIZ_QUESTIONS = [
   }
 ] as const;
 
-const HIDDEN_QUESTION_KEYS = new Set(['partySize', 'adventure', 'tomorrow']);
+const HIDDEN_QUESTION_KEYS = new Set(['partySize', 'strength', 'adventure', 'tomorrow', 'snack']);
 export const DRINK_QUIZ_VISIBLE_QUESTIONS = DRINK_QUIZ_QUESTIONS.filter(
   question => !HIDDEN_QUESTION_KEYS.has(question.key)
 );
@@ -89,7 +89,12 @@ export interface DrinkQuizPick {
   adPriority?: number;
 }
 
-export type DrinkQuizRuleAnswerKey = 'drinkType' | 'strength' | 'taste';
+export const DRINK_QUIZ_RULE_ANSWER_KEYS = [
+  'occasion', 'drinkType', 'strength', 'taste', 'budget', 'snack'
+] as const;
+export type DrinkQuizRuleAnswerKey = typeof DRINK_QUIZ_RULE_ANSWER_KEYS[number];
+export const DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS = DRINK_QUIZ_RULE_ANSWER_KEYS;
+export type DrinkQuizExperimentAnswerKey = typeof DRINK_QUIZ_EXPERIMENT_ANSWER_KEYS[number];
 
 export interface DrinkQuizProductRule {
   product_id: number;
@@ -169,6 +174,7 @@ function drinkScore(product: DrinkQuizProduct, answers: DrinkQuizAnswers) {
   const nonAlcoholic = isClearlyNonAlcoholicProduct(product);
   const abv = productAbv(product);
   const strength = answers.strength;
+  if (answers.drinkType === 'Alcohol-free' && !nonAlcoholic) return Number.NEGATIVE_INFINITY;
   if (strength === 'No alcohol' && (!nonAlcoholic || (abv !== null && abv > 0))) return Number.NEGATIVE_INFINITY;
   if (strength === 'Light (up to 5% ABV)' && (nonAlcoholic || (abv !== null && abv > 5))) return Number.NEGATIVE_INFINITY;
   if (strength === 'Medium (5–15% ABV)' && (nonAlcoholic || (abv !== null && (abv < 5 || abv > 15)))) return Number.NEGATIVE_INFINITY;
@@ -242,7 +248,15 @@ export function recommendDrinkQuizProducts(
     .filter((entry): entry is { product: DrinkQuizProduct; variant: NonNullable<ReturnType<typeof selectAvailableVariant>> } => Boolean(entry.variant));
   const snacks = candidates
     .filter(({ product }) => isSnack(product))
-    .map(entry => ({ ...entry, score: snackScore(entry.product, answers.snack) }))
+    .map(entry => {
+      const rule = getMatchingRule(entry.product, answers, rules);
+      return {
+        ...entry,
+        rule,
+        score: snackScore(entry.product, answers.snack)
+          + (rule ? 10_000 - Math.min(rule.priority, 1_000) : 0)
+      };
+    })
     .filter(entry => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.variant.price - b.variant.price);
   const drinks = candidates
@@ -293,9 +307,15 @@ export function recommendDrinkQuizProducts(
     });
   }
   if (snack && selectedDrinks.reduce((sum, entry) => sum + entry.variant.price, 0) + snack.variant.price <= maxBudget) {
+    const rule = snack.rule;
     picks.push({
       product: snack.product, size: snack.variant.size, price: snack.variant.price,
-      reason: `Picked to go with ${answers.snack.toLowerCase()}.`, kind: 'snack'
+      reason: rule ? `Featured for ${rule.answer_value}.` : `Picked to go with ${answers.snack.toLowerCase()}.`,
+      kind: 'snack',
+      ...(rule ? {
+        adPriority: rule.priority,
+        ...(rule.ad_label ? { adLabel: rule.ad_label } : {})
+      } : {})
     });
   }
   return picks;

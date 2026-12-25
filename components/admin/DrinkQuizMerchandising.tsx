@@ -5,7 +5,12 @@ import { AlertCircle, BarChart3, FlaskConical, LoaderCircle, Pause, Play, Save, 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAdmin } from '@/context/AdminContext';
-import { DRINK_QUIZ_QUESTIONS, type DrinkQuizAnswers, type DrinkQuizRuleAnswerKey } from '@/lib/drinkQuiz';
+import {
+  DRINK_QUIZ_QUESTIONS,
+  type DrinkQuizAnswers,
+  type DrinkQuizExperimentAnswerKey,
+  type DrinkQuizRuleAnswerKey
+} from '@/lib/drinkQuiz';
 import { formatPrice } from '@/lib/utils';
 
 type CatalogProduct = {
@@ -55,10 +60,12 @@ type Performance = {
     completedSessions: number;
     recommendationSessions: number;
     addToCartSessions: number;
+    buyNowSessions: number;
     deliveredSessions: number;
     completionRate: number;
     recommendationRate: number;
     addToCartRate: number;
+    buyNowRate: number;
     deliveredOrderRate: number;
     medianCompletionSeconds: number | null;
   };
@@ -156,10 +163,22 @@ type Performance = {
   }>;
 };
 
-const ANSWER_GROUPS = [
-  { key: 'strength', label: 'Alcohol preference' },
+const EXPERIMENT_ANSWER_GROUPS = [
+  { key: 'occasion', label: 'Occasion' },
   { key: 'drinkType', label: 'Drink style' },
-  { key: 'taste', label: 'Taste preference' }
+  { key: 'taste', label: 'Taste preference' },
+  { key: 'budget', label: 'Budget' },
+  { key: 'strength', label: 'Alcohol preference' },
+  { key: 'snack', label: 'Snack preference' }
+] as const;
+
+const RULE_ANSWER_GROUPS = [
+  { key: 'occasion', label: 'Occasion' },
+  { key: 'drinkType', label: 'Drink style' },
+  { key: 'taste', label: 'Taste preference' },
+  { key: 'budget', label: 'Budget' },
+  { key: 'strength', label: 'Alcohol preference' },
+  { key: 'snack', label: 'Snack preference' }
 ] as const;
 
 function localDate(value: Date) {
@@ -207,7 +226,7 @@ export default function DrinkQuizMerchandising() {
   const [performanceReloadKey, setPerformanceReloadKey] = React.useState(0);
   const [experimentName, setExperimentName] = React.useState('');
   const [experimentHypothesis, setExperimentHypothesis] = React.useState('');
-  const [experimentAnswerKey, setExperimentAnswerKey] = React.useState<DrinkQuizRuleAnswerKey>('drinkType');
+  const [experimentAnswerKey, setExperimentAnswerKey] = React.useState<DrinkQuizExperimentAnswerKey>('drinkType');
   const [experimentAnswerValue, setExperimentAnswerValue] = React.useState('Beer or cider');
   const [experimentProductA, setExperimentProductA] = React.useState('');
   const [experimentProductB, setExperimentProductB] = React.useState('');
@@ -582,7 +601,7 @@ export default function DrinkQuizMerchandising() {
                 </div>
                 <p className="mb-3 text-xs leading-5 text-slate-500">Set up answer rules independently. For example, tag a Coke or energy drink with “No alcohol,” and tag your preferred bottle with “Wine or bubbles.” A featured alcoholic item will never be shown for “No alcohol.”</p>
                 <div className="space-y-4">
-                  {ANSWER_GROUPS.map(group => {
+                  {RULE_ANSWER_GROUPS.map(group => {
                     const question = DRINK_QUIZ_QUESTIONS.find(item => item.key === group.key);
                     return (
                       <fieldset className="rounded-xl border border-slate-200 p-3" key={group.key}>
@@ -621,7 +640,7 @@ export default function DrinkQuizMerchandising() {
         <h2 className="text-xl font-black text-slate-950">Preview the actual customer picks</h2>
         <p className="mt-1 text-sm text-slate-600">This checks the live quiz API, saved rules, catalog visibility, stock and price limits—without saving customer data.</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {(['drinkType', 'strength', 'taste', 'budget'] as const).map(key => {
+          {(['occasion', 'drinkType', 'taste', 'budget', 'strength', 'snack'] as const).map(key => {
             const question = DRINK_QUIZ_QUESTIONS.find(item => item.key === key);
             return (
               <label className="text-xs font-bold text-slate-600" key={key}>
@@ -678,12 +697,13 @@ export default function DrinkQuizMerchandising() {
               <div className="rounded-2xl border border-slate-200 bg-white p-4">
                 <h3 className="font-black text-slate-950">Quiz funnel</h3>
                 <p className="mt-1 text-xs text-slate-500">Each step counts unique quiz sessions with analytics consent.</p>
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
                   {[
                     ['Started', performance.funnel.startedSessions, null],
                     ['Completed', performance.funnel.completedSessions, `${performance.funnel.completionRate}%`],
                     ['Recommendations', performance.funnel.recommendationSessions, `${performance.funnel.recommendationRate}% of completed`],
                     ['Added to cart', performance.funnel.addToCartSessions, `${performance.funnel.addToCartRate}% of recommendations`],
+                    ['Buy now → checkout', performance.funnel.buyNowSessions, `${performance.funnel.buyNowRate}% of recommendations`],
                     ['Delivered', performance.funnel.deliveredSessions, `${performance.funnel.deliveredOrderRate}% of recommendations`]
                   ].map(([label, count, rate]) => (
                     <div className="rounded-xl bg-slate-50 p-3" key={String(label)}>
@@ -719,12 +739,12 @@ export default function DrinkQuizMerchandising() {
                 ))}</tbody>
               </table>
             </div>
-            <div className="space-y-4 rounded-3xl border border-fuchsia-100 bg-fuchsia-50/40 p-4 sm:p-6">
+            <div id="experiments" className="scroll-mt-6 space-y-4 rounded-3xl border border-fuchsia-100 bg-fuchsia-50/40 p-4 sm:p-6">
               <div className="flex items-start gap-3">
                 <FlaskConical className="mt-1 shrink-0 text-fuchsia-800" size={20} />
                 <div>
                   <h3 className="text-xl font-black text-slate-950">Quiz A/B tests</h3>
-                  <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-600">Compare one featured product against another for a selected quiz answer. Assignment stays stable per quiz session. Only analytics-consented sessions that match the answer and actually see the tested product count.</p>
+                  <p className="mt-1 max-w-3xl text-sm leading-5 text-slate-600">Compare two products with a stable 50/50 split for customers who choose the same answer. Only analytics-consented sessions that match the answer and actually see the tested product count.</p>
                 </div>
               </div>
               {canManageMarketing && !performance.experiments.some(experiment => experiment.status === 'running') && (
@@ -737,11 +757,12 @@ export default function DrinkQuizMerchandising() {
                   </label>
                   <label className="text-xs font-bold text-slate-700">Only for this answer
                     <select className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" value={experimentAnswerKey} onChange={event => {
-                      const nextKey = event.target.value as DrinkQuizRuleAnswerKey;
+                      if (!EXPERIMENT_ANSWER_GROUPS.some(group => group.key === event.target.value)) return;
+                      const nextKey = event.target.value as DrinkQuizExperimentAnswerKey;
                       setExperimentAnswerKey(nextKey);
                       setExperimentAnswerValue(String(DRINK_QUIZ_QUESTIONS.find(question => question.key === nextKey)?.options[0] || ''));
                     }}>
-                      {ANSWER_GROUPS.map(group => <option key={group.key} value={group.key}>{group.label}</option>)}
+                      {EXPERIMENT_ANSWER_GROUPS.map(group => <option key={group.key} value={group.key}>{group.label}</option>)}
                     </select>
                     <select className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 px-3 text-sm" value={experimentAnswerValue} onChange={event => setExperimentAnswerValue(event.target.value)}>
                       {(experimentQuestion?.options || []).map(option => <option key={option} value={option}>{option}</option>)}
