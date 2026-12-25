@@ -207,6 +207,7 @@ function SuccessContent() {
                 setStatusError('');
                 if (['Delivered', 'Completed', 'Cancelled', 'Payment Failed', 'Refunded', 'Returned'].includes(result.order.status)) {
                     sessionStorage.removeItem('ob_checkout_idempotency_key');
+                    sessionStorage.removeItem('ob_checkout_idempotency_fingerprint');
                 }
                 if (
                     !loyaltyProcessed

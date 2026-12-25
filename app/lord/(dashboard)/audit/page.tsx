@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   History,
   Search,
@@ -13,31 +13,74 @@ import {
   PlusCircle,
   Truck,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Download,
+  X,
+  AlertTriangle,
+  Clock3,
+  Database
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatPrice, cn } from '@/lib/utils';
 import { useAdmin } from '@/context/AdminContext';
+import {
+  classifyAuditRisk,
+  matchesAuditRiskFilter,
+  matchesAuditSearch,
+  serializeAuditLogsCsv,
+  type AuditRisk,
+  type AuditRiskFilter
+} from '@/lib/auditForensics';
 
 interface AuditLog {
   id: string;
-  staff_email: string;
+  staff_email?: string | null;
+  actor_id?: string | null;
   actor_type?: string | null;
   actor_label?: string | null;
   actor_role?: string | null;
-  action: string;
+  action?: string | null;
   outcome?: string | null;
-  details: Record<string, unknown> | null;
+  details?: Record<string, unknown> | null;
   resource_type?: string | null;
   resource_id?: string | null;
   old_value?: unknown;
   new_value?: unknown;
+  previous_hash?: string | null;
   event_hash?: string | null;
-  ip_address?: string;
-  device_info?: string;
-  created_at: string;
+  chain_position?: number | null;
+  correlation_id?: string | null;
+  request_id?: string | null;
+  ip_address?: string | null;
+  device_info?: string | null;
+  created_at?: string | null;
 }
+
+const riskFilters: Array<{ value: AuditRiskFilter; label: string }> = [
+  { value: 'all', label: 'All records' },
+  { value: 'failed', label: 'Recorded failures' },
+  { value: 'review', label: 'Review / unknown' },
+  { value: 'sensitive', label: 'Sensitive actions' },
+  { value: 'legacy', label: 'Unhashed records' },
+  { value: 'routine', label: 'Routine' }
+];
+
+const riskStyles: Record<AuditRisk, string> = {
+  failed: 'border-rose-200 bg-rose-50 text-rose-700',
+  review: 'border-amber-200 bg-amber-50 text-amber-700',
+  sensitive: 'border-violet-200 bg-violet-50 text-violet-700',
+  legacy: 'border-slate-200 bg-slate-100 text-slate-600',
+  routine: 'border-emerald-200 bg-emerald-50 text-emerald-700'
+};
+
+const riskLabels: Record<AuditRisk, string> = {
+  failed: 'Recorded failure',
+  review: 'Review / unknown',
+  sensitive: 'Sensitive action',
+  legacy: 'No event hash',
+  routine: 'Routine'
+};
 
 function elapsedSincePreviousEvent(current: AuditLog, previous?: AuditLog) {
   if (
@@ -46,9 +89,13 @@ function elapsedSincePreviousEvent(current: AuditLog, previous?: AuditLog) {
     || current.resource_id !== previous.resource_id
   ) return null;
 
+  const currentTimestamp = Date.parse(current.created_at || '');
+  const previousTimestamp = Date.parse(previous.created_at || '');
+  if (!Number.isFinite(currentTimestamp) || !Number.isFinite(previousTimestamp)) return null;
+
   const elapsedSeconds = Math.max(
     0,
-    Math.floor((Date.parse(current.created_at) - Date.parse(previous.created_at)) / 1000)
+    Math.floor((currentTimestamp - previousTimestamp) / 1000)
   );
   const hours = Math.floor(elapsedSeconds / 3600);
   const minutes = Math.floor((elapsedSeconds % 3600) / 60);
@@ -210,9 +257,27 @@ export default function AdminAuditPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [riskFilter, setRiskFilter] = useState<AuditRiskFilter>('all');
+  const [outcomeFilter, setOutcomeFilter] = useState('all');
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [timeline, setTimeline] = useState<AuditLog[]>([]);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineError, setTimelineError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [storageStatus, setStorageStatus] = useState('');
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [integrity, setIntegrity] = useState<{
+    valid: boolean;
+    checked_events?: number;
+    broken_event_id?: string | null;
+  } | null>(null);
+  const [integrityError, setIntegrityError] = useState('');
+  const [integrityLoading, setIntegrityLoading] = useState(false);
+  const timelineRequest = useRef<AbortController | null>(null);
 
-  const fetchLogs = async (query = '') => {
+  const fetchLogs = useCallback(async (query = '') => {
     setLoading(true);
+    setLoadError('');
     try {
       const params = new URLSearchParams();
       if (query.trim()) params.set('q', query.trim());
@@ -220,68 +285,151 @@ export default function AdminAuditPage() {
       const response = await fetch(`/api/admin/audit-logs${suffix}`, { cache: 'no-store' });
       const result = await response.json() as { logs?: AuditLog[]; error?: string };
       if (!response.ok) throw new Error(result.error || 'Audit logs could not be loaded.');
-      setLogs(result.logs || []);
+      const nextLogs = result.logs || [];
+      setLogs(nextLogs);
+      setSelectedLog(previous => previous
+        ? nextLogs.find(log => log.id === previous.id) || null
+        : null);
     } catch (err: unknown) {
-      const error = err as { message?: string, stack?: string };
-      console.error("[OB_OS] Audit Fetch Failure:", error);
-
-      const isFetchError = error.message?.toLowerCase().includes('failed to fetch') || !error.message;
-      const alertMsg = isFetchError
-        ? "Cannot connect to Supabase. Verify the project URL and Supabase publishable/anon key in your environment settings."
-        : error.message;
-
-      alert(alertMsg);
+      const message = err instanceof Error ? err.message : 'Audit logs could not be loaded.';
+      console.error('[AdminAudit] Could not load audit logs:', err);
+      setLoadError(message);
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchLogs();
   }, []);
 
-  const runNuclearPing = async () => {
-      try {
-          const response = await fetch('/api/admin/audit-logs', { method: 'POST' });
-          const result = await response.json() as { error?: string };
-          if (!response.ok) throw new Error(result.error || 'Audit log health check failed.');
-          alert("Grid Uplink: HEALTHY. Audit node is online.");
-      } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : 'Unknown error.';
-          alert(`Grid Uplink: FAILED.\nMessage: ${message}`);
-      }
+  useEffect(() => {
+    void fetchLogs();
+  }, [fetchLogs]);
+
+  const checkStorage = async () => {
+    setStorageLoading(true);
+    setStorageStatus('');
+    try {
+      const response = await fetch('/api/admin/audit-logs', { method: 'POST' });
+      const result = await response.json() as { healthy?: boolean; count?: number; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Audit storage check failed.');
+      if (!result.healthy) throw new Error('Audit storage did not confirm a healthy status.');
+      setStorageStatus(`Connected · ${result.count ?? 0} records stored`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Audit storage check failed.';
+      setStorageStatus(`Check failed · ${message}`);
+    } finally {
+      setStorageLoading(false);
+    }
   };
 
   const verifyAuditChain = async () => {
-      try {
-          const response = await fetch('/api/admin/audit-logs?verify=true', { cache: 'no-store' });
-          const result = await response.json() as {
-            integrity?: { valid?: boolean; checked_events?: number; broken_event_id?: string | null };
-            error?: string;
-          };
-          if (!response.ok) throw new Error(result.error || 'Audit integrity check failed.');
-          if (!result.integrity) throw new Error('The integrity check returned no result.');
-          if (result.integrity.valid) {
-            alert(`Audit chain verified: ${result.integrity.checked_events ?? 0} events checked.`);
-          } else {
-            alert(`Audit chain integrity failure after ${result.integrity.checked_events ?? 0} events. First broken event: ${result.integrity.broken_event_id || 'unknown'}.`);
-          }
-      } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : 'Unknown error.';
-          alert(`Audit integrity check failed.\nMessage: ${message}`);
+    setIntegrityLoading(true);
+    setIntegrityError('');
+    setIntegrity(null);
+    try {
+      const response = await fetch('/api/admin/audit-logs?verify=true', { cache: 'no-store' });
+      const result = await response.json() as {
+        integrity?: { valid?: boolean; checked_events?: number; broken_event_id?: string | null };
+        error?: string;
+      };
+      if (!response.ok) throw new Error(result.error || 'Audit integrity check failed.');
+      if (!result.integrity || typeof result.integrity.valid !== 'boolean') {
+        throw new Error('The integrity check returned no verifiable result.');
       }
+      setIntegrity({
+        valid: result.integrity.valid,
+        checked_events: result.integrity.checked_events,
+        broken_event_id: result.integrity.broken_event_id
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Audit integrity check failed.';
+      setIntegrityError(message);
+    } finally {
+      setIntegrityLoading(false);
+    }
   };
 
-  const filteredLogs = logs.filter(l =>
-    (l.staff_email || '').toLowerCase().includes((searchQuery || '').toLowerCase()) ||
-    (l.action || '').toLowerCase().includes((searchQuery || '').toLowerCase()) ||
-    (l.resource_id || '').toLowerCase().includes((searchQuery || '').toLowerCase())
+  const showRelatedEvents = async (log: AuditLog) => {
+    timelineRequest.current?.abort();
+    setSelectedLog(log);
+    setTimeline([]);
+    setTimelineError('');
+    const params = new URLSearchParams();
+    if (log.resource_id) {
+      params.set('resourceId', log.resource_id);
+      if (log.resource_type) params.set('resourceType', log.resource_type);
+    } else if (log.correlation_id) {
+      params.set('correlationId', log.correlation_id);
+    } else if (log.request_id) {
+      params.set('requestId', log.request_id);
+    } else {
+      setTimelineLoading(false);
+      setTimelineError('No resource, correlation, or request identifier was recorded for this event.');
+      return;
+    }
+
+    const controller = new AbortController();
+    timelineRequest.current = controller;
+    setTimelineLoading(true);
+    try {
+      const response = await fetch(`/api/admin/audit-logs?${params.toString()}`, {
+        cache: 'no-store',
+        signal: controller.signal
+      });
+      const result = await response.json() as { logs?: AuditLog[]; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Related audit events could not be loaded.');
+      setTimeline((result.logs || []).sort((first, second) =>
+        Date.parse(first.created_at || '') - Date.parse(second.created_at || '')
+      ));
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      const message = err instanceof Error ? err.message : 'Related audit events could not be loaded.';
+      setTimelineError(message);
+    } finally {
+      if (timelineRequest.current === controller) {
+        timelineRequest.current = null;
+        setTimelineLoading(false);
+      }
+    }
+  };
+
+  const exportCsv = () => {
+    const csv = serializeAuditLogsCsv(filteredLogs);
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `onlinebar-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const filteredLogs = logs.filter(log =>
+    matchesAuditSearch(log, searchQuery)
+    && matchesAuditRiskFilter(log, riskFilter)
+    && (
+      outcomeFilter === 'all'
+      || (outcomeFilter === 'not-recorded' ? !log.outcome : log.outcome?.trim().toUpperCase() === outcomeFilter)
+    )
   );
-  const orderTimeline = filteredLogs.length > 0
-    && filteredLogs.every(log =>
-      log.resource_type === 'order'
-      && log.resource_id === filteredLogs[0].resource_id
-    );
+  const outcomeOptions = Array.from(new Set(
+    logs.map(log => log.outcome?.trim().toUpperCase()).filter((outcome): outcome is string => Boolean(outcome))
+  )).sort();
+  const failedCount = logs.filter(log => classifyAuditRisk(log) === 'failed').length;
+  const reviewCount = logs.filter(log => classifyAuditRisk(log) === 'review').length;
+  const sensitiveCount = logs.filter(log => classifyAuditRisk(log) === 'sensitive').length;
+  const legacyCount = logs.filter(log => !log.event_hash).length;
+  const selectedRisk = selectedLog ? classifyAuditRisk(selectedLog) : null;
+  const selectedMetadata: Array<[string, string]> = selectedLog ? [
+    ['Timestamp', selectedLog.created_at ? new Date(selectedLog.created_at).toLocaleString() : 'Not recorded'],
+    ['Actor', selectedLog.actor_label || selectedLog.staff_email || selectedLog.actor_type || 'Not recorded'],
+    ['Actor ID', selectedLog.actor_id || 'Not recorded'],
+    ['Role / type', [selectedLog.actor_role, selectedLog.actor_type].filter(Boolean).join(' · ') || 'Not recorded'],
+    ['Resource', selectedLog.resource_type && selectedLog.resource_id ? `${selectedLog.resource_type} · ${selectedLog.resource_id}` : 'Not recorded'],
+    ['IP address', selectedLog.ip_address || 'Not recorded'],
+    ['Correlation ID', selectedLog.correlation_id || 'Not recorded'],
+    ['Request ID', selectedLog.request_id || 'Not recorded']
+  ] : [];
+  const selectedValues: Array<[string, unknown]> = selectedLog
+    ? [['Before', selectedLog.old_value], ['After', selectedLog.new_value]]
+    : [];
 
   if (role !== 'owner' && !permissions.can_view_audit_logs) {
       return (
@@ -301,41 +449,138 @@ export default function AdminAuditPage() {
               <Shield className="h-4 w-4 text-primary" />
               <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary italic">Protocol Integrity Monitor</span>
           </div>
-          <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter">Security <span className="text-primary">Audit.</span></h1>
-          <p className="text-slate-500 text-sm font-medium mt-1 italic">&quot;Review administrative maneuvers and maintain the bar&apos;s digital sovereignty.&quot;</p>
+          <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter">Forensic <span className="text-primary">Audit.</span></h1>
+          <p className="mt-2 max-w-2xl text-sm font-medium text-slate-500">Investigate recorded admin events, trace related activity, and verify the integrity of the audit chain.</p>
         </div>
-        <div className="flex gap-2">
-            <Button onClick={runNuclearPing} variant="outline" className="rounded-xl h-12 px-6 border-primary/20 bg-primary/5 text-primary font-black uppercase text-[10px] tracking-widest hover:bg-primary hover:text-white transition-all shadow-sm">
-                Test Uplink
+        <div className="flex flex-wrap gap-2">
+            <Button onClick={checkStorage} disabled={storageLoading} variant="outline" className="h-11 rounded-xl border-primary/20 bg-primary/5 px-4 text-[10px] font-black uppercase tracking-widest text-primary hover:bg-primary hover:text-white">
+                <Database className={cn("mr-2 h-4 w-4", storageLoading && "animate-pulse")} /> Test storage
             </Button>
-            <Button onClick={verifyAuditChain} variant="outline" className="rounded-xl h-12 px-6 border-emerald-200 bg-emerald-50 text-emerald-700 font-black uppercase text-[10px] tracking-widest">
-                <ShieldCheck className="h-4 w-4 mr-2" /> Verify Chain
+            <Button onClick={verifyAuditChain} disabled={integrityLoading} variant="outline" className="h-11 rounded-xl border-emerald-200 bg-emerald-50 px-4 text-[10px] font-black uppercase tracking-widest text-emerald-700">
+                <ShieldCheck className={cn("mr-2 h-4 w-4", integrityLoading && "animate-pulse")} /> Verify chain
             </Button>
-            <Button onClick={() => fetchLogs(searchQuery)} variant="outline" className="rounded-xl h-12 px-6 border-slate-200 bg-white font-black uppercase text-[10px] tracking-widest">
-                <RefreshCcw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} /> Sync Node
+            <Button onClick={() => void fetchLogs(searchQuery)} disabled={loading} variant="outline" className="h-11 rounded-xl border-slate-200 bg-white px-4 text-[10px] font-black uppercase tracking-widest">
+                <RefreshCcw className={cn("mr-2 h-4 w-4", loading && "animate-spin")} /> Refresh
+            </Button>
+            <Button onClick={exportCsv} disabled={filteredLogs.length === 0} variant="outline" className="h-11 rounded-xl border-slate-200 bg-white px-4 text-[10px] font-black uppercase tracking-widest">
+                <Download className="mr-2 h-4 w-4" /> Export CSV
             </Button>
         </div>
       </header>
 
-      <div className="relative">
+      {(loadError || storageStatus || integrity || integrityError) && (
+        <div className="space-y-2" aria-live="polite">
+          {loadError && (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
+              Audit records could not be loaded: {loadError}
+            </div>
+          )}
+          {storageStatus && (
+            <div className={cn(
+              "rounded-2xl border px-5 py-4 text-sm font-medium",
+              storageStatus.startsWith('Connected')
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            )}>
+              Storage health: {storageStatus}
+            </div>
+          )}
+          {integrity && (
+            <div className={cn(
+              "rounded-2xl border px-5 py-4 text-sm font-medium",
+              integrity.valid
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            )}>
+              Chain {integrity.valid ? 'verified' : 'integrity failure'} · {integrity.checked_events ?? 0} records checked
+              {!integrity.valid && ` · First broken event: ${integrity.broken_event_id || 'not identified'}`}
+            </div>
+          )}
+          {integrityError && (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm font-medium text-rose-800">
+              Chain verification failed: {integrityError}
+            </div>
+          )}
+        </div>
+      )}
+
+      <section aria-label="Loaded audit record summary" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: 'Records loaded', count: logs.length, hint: 'Latest server result', icon: Activity, tone: 'text-primary' },
+          { label: 'Recorded failures', count: failedCount, hint: 'Failure outcome/action', icon: AlertTriangle, tone: 'text-rose-600' },
+          { label: 'Review / unknown', count: reviewCount, hint: 'Not confirmed successful', icon: Clock3, tone: 'text-amber-600' },
+          { label: 'Sensitive actions', count: sensitiveCount, hint: `${legacyCount} have no event hash`, icon: Shield, tone: 'text-violet-600' }
+        ].map(card => {
+          const Icon = card.icon;
+          return (
+            <div key={card.label} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{card.label}</span>
+                <Icon className={cn("h-4 w-4", card.tone)} />
+              </div>
+              <p className="mt-3 text-3xl font-black tracking-tight text-foreground">{card.count}</p>
+              <p className="mt-1 text-[10px] font-medium text-slate-400">{card.hint} · loaded records only</p>
+            </div>
+          );
+        })}
+      </section>
+
+      <section aria-label="Search and filter audit records" className="space-y-4">
+        <div className="relative">
           <Input
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') fetchLogs(searchQuery);
+              if (e.key === 'Enter') void fetchLogs(searchQuery);
             }}
-            placeholder="Investigate by order ID, staff email, or action..."
-            className="h-14 rounded-2xl border-slate-100 bg-white pl-12 text-sm font-medium shadow-sm"
+            placeholder="Search actor, action, resource, receipt, request ID, IP, or recorded details..."
+            className="h-14 rounded-2xl border-slate-100 bg-white pl-12 pr-36 text-sm font-medium shadow-sm"
           />
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
+          <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-300" />
           <Button
-            onClick={() => fetchLogs(searchQuery)}
+            onClick={() => void fetchLogs(searchQuery)}
             disabled={loading}
             className="absolute right-2 top-1/2 h-10 -translate-y-1/2 rounded-xl px-5 text-[10px] font-black uppercase tracking-widest"
           >
-            Investigate
+            Search records
           </Button>
-      </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[10px] font-black uppercase tracking-widest text-slate-400">Risk view</span>
+          {riskFilters.map(filter => (
+            <Button
+              key={filter.value}
+              type="button"
+              variant="outline"
+              aria-pressed={riskFilter === filter.value}
+              onClick={() => setRiskFilter(filter.value)}
+              className={cn(
+                "h-9 rounded-xl px-3 text-[9px] font-black uppercase tracking-wider",
+                riskFilter === filter.value
+                  ? "border-primary bg-primary text-white hover:bg-primary/90"
+                  : "border-slate-200 bg-white text-slate-600"
+              )}
+            >
+              {filter.label}
+            </Button>
+          ))}
+          <label className="flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-[9px] font-black uppercase tracking-wider text-slate-500">
+            Outcome
+            <select
+              value={outcomeFilter}
+              onChange={event => setOutcomeFilter(event.target.value)}
+              className="max-w-40 bg-transparent text-[10px] font-bold text-foreground outline-none"
+            >
+              <option value="all">All outcomes</option>
+              <option value="not-recorded">Not recorded</option>
+              {outcomeOptions.map(outcome => <option key={outcome} value={outcome}>{outcome}</option>)}
+            </select>
+          </label>
+          <span className="ml-auto text-[10px] font-medium text-slate-400">
+            Server returns up to 200 matching records; summary counts use the loaded set.
+          </span>
+        </div>
+      </section>
 
       <div className="bg-white rounded-[3rem] border border-slate-100 shadow-sm overflow-hidden">
           <div className="p-8 border-b border-slate-50 flex items-center justify-between">
@@ -343,7 +588,7 @@ export default function AdminAuditPage() {
                   <Activity className="h-6 w-6 text-primary" />
                   <h2 className="text-2xl font-black text-foreground uppercase tracking-tighter">Activity Stream</h2>
               </div>
-              <span className="text-[10px] font-black uppercase text-slate-400 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">{filteredLogs.length} Events</span>
+              <span className="text-[10px] font-black uppercase text-slate-400 bg-slate-50 px-3 py-1.5 rounded-full border border-slate-100">{filteredLogs.length} shown · {logs.length} loaded</span>
           </div>
 
           {loading ? (
@@ -371,17 +616,32 @@ export default function AdminAuditPage() {
                           <tr className="bg-slate-50 text-slate-400 font-black uppercase text-[9px] tracking-[0.2em]">
                               <th className="whitespace-nowrap px-6 py-6">Admin</th>
                               <th className="whitespace-nowrap px-6 py-6">Action</th>
+                              <th className="whitespace-nowrap px-6 py-6">Classification</th>
                               <th className="px-6 py-6">Details</th>
                               <th className="whitespace-nowrap px-6 py-6 text-right">Time</th>
                           </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-50">
-                          {filteredLogs.map((log, index) => {
-                            const elapsed = orderTimeline
-                              ? elapsedSincePreviousEvent(log, filteredLogs[index + 1])
-                              : null;
+                          {filteredLogs.map(log => {
+                            const risk = classifyAuditRisk(log);
                             return (
-                              <tr key={log.id} className="hover:bg-slate-50/50 transition-colors group">
+                              <tr
+                                key={log.id}
+                                role="button"
+                                tabIndex={0}
+                                aria-pressed={selectedLog?.id === log.id}
+                                onClick={() => void showRelatedEvents(log)}
+                                onKeyDown={event => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
+                                    void showRelatedEvents(log);
+                                  }
+                                }}
+                                className={cn(
+                                  "group cursor-pointer transition-colors hover:bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                                  selectedLog?.id === log.id && "bg-primary/5"
+                                )}
+                              >
                                   <td className="whitespace-nowrap px-6 py-8">
                                       <div className="flex items-center gap-4">
                                           <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center text-white font-black text-[10px] shadow-lg shadow-primary/20 transition-transform group-hover:scale-110">
@@ -390,7 +650,7 @@ export default function AdminAuditPage() {
                                           <div>
                                               <span className="font-black text-foreground uppercase text-[11px] block whitespace-nowrap">{log.actor_label || log.staff_email || log.actor_type || 'System'}</span>
                                               <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest mt-1.5 block whitespace-nowrap">
-                                                  {log.actor_type || 'staff'} · {log.ip_address || '0.0.0.0'} &bull; {log.device_info || 'Unknown'}
+                                                  {log.actor_type || 'staff'} · {log.ip_address || 'IP not recorded'} &bull; {log.device_info || 'Device not recorded'}
                                               </span>
                                           </div>
                                       </div>
@@ -400,7 +660,12 @@ export default function AdminAuditPage() {
                                           {(log?.action || 'ACTIVITY').replace(/_/g, ' ')}
                                       </span>
                                       <span className="mt-2 block text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                                          {log.actor_role || 'staff'} · {log.outcome || 'SUCCESS'}
+                                          {log.actor_role || 'role not recorded'} · {log.outcome || 'Outcome not recorded'}
+                                      </span>
+                                  </td>
+                                  <td className="whitespace-nowrap px-6 py-8">
+                                      <span className={cn("inline-flex rounded-full border px-3 py-1.5 text-[9px] font-black uppercase tracking-wider", riskStyles[risk])}>
+                                          {riskLabels[risk]}
                                       </span>
                                   </td>
                                   <td className="px-6 py-8 min-w-[300px]">
@@ -418,14 +683,13 @@ export default function AdminAuditPage() {
                                             </p>
                                           )}
                                           <p className="mt-1 font-mono text-[8px] uppercase tracking-wider text-emerald-600">
-                                            {log.event_hash ? `Hash chained · ${log.event_hash.slice(0, 12)}` : 'Legacy event · no hash'}
+                                            {log.event_hash ? `Hash chained · ${log.event_hash.slice(0, 12)}${log.chain_position != null ? ` · #${log.chain_position}` : ''}` : 'Hash not recorded'}
                                           </p>
                                       </div>
                                   </td>
                                   <td className="whitespace-nowrap px-6 py-8 text-right">
-                                      <p className="text-xs font-black text-foreground uppercase tracking-tighter">{log?.created_at ? new Date(log.created_at).toLocaleTimeString() : 'N/A'}</p>
-                                      <p className="text-[9px] font-bold text-slate-400 uppercase">{log?.created_at ? new Date(log.created_at).toLocaleDateString() : 'N/A'}</p>
-                                      {elapsed && <p className="mt-1 text-[9px] font-bold text-amber-600">Elapsed: {elapsed}</p>}
+                                      <p className="text-xs font-black text-foreground uppercase tracking-tighter">{log.created_at ? new Date(log.created_at).toLocaleTimeString() : 'Time not recorded'}</p>
+                                      <p className="text-[9px] font-bold text-slate-400 uppercase">{log.created_at ? new Date(log.created_at).toLocaleDateString() : ''}</p>
                                   </td>
                               </tr>
                             );
@@ -434,12 +698,26 @@ export default function AdminAuditPage() {
                   </table>
               </div>
               <div className="space-y-3 p-4 md:hidden">
-                  {filteredLogs.map((log, index) => {
-                    const elapsed = orderTimeline
-                      ? elapsedSincePreviousEvent(log, filteredLogs[index + 1])
-                      : null;
+                  {filteredLogs.map(log => {
+                    const risk = classifyAuditRisk(log);
                     return (
-                      <article key={log.id} className="min-w-0 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                      <article
+                        key={log.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={selectedLog?.id === log.id}
+                        onClick={() => void showRelatedEvents(log)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            void showRelatedEvents(log);
+                          }
+                        }}
+                        className={cn(
+                          "min-w-0 cursor-pointer rounded-2xl border bg-white p-4 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                          selectedLog?.id === log.id ? "border-primary/40 bg-primary/5" : "border-slate-100"
+                        )}
+                      >
                           <div className="flex min-w-0 items-start justify-between gap-3">
                               <div className="flex min-w-0 items-center gap-3">
                                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-[10px] font-black text-white">
@@ -455,10 +733,12 @@ export default function AdminAuditPage() {
                               {(log.action || 'ACTIVITY').replace(/_/g, ' ')}
                           </p>
                           <p className="mt-1 text-[9px] font-bold uppercase text-slate-400">
-                              {log.actor_type || log.actor_role || 'staff'} · {log.outcome || 'SUCCESS'}
+                              {log.actor_type || log.actor_role || 'staff'} · {log.outcome || 'Outcome not recorded'}
                               {log.resource_id ? ` · ${log.resource_type || 'resource'} #${log.resource_id}` : ''}
                           </p>
-                          {elapsed && <p className="mt-2 text-[10px] font-bold text-amber-600">Elapsed since previous event: {elapsed}</p>}
+                          <span className={cn("mt-2 inline-flex rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wider", riskStyles[risk])}>
+                            {riskLabels[risk]}
+                          </span>
                           <div className="mt-3 min-w-0 break-words">
                               <DetailRenderer log={log} />
                               {(log.old_value !== null && log.old_value !== undefined
@@ -469,10 +749,10 @@ export default function AdminAuditPage() {
                               )}
                           </div>
                           <p className="mt-2 font-mono text-[8px] uppercase tracking-wider text-emerald-600">
-                            {log.event_hash ? `Hash chained · ${log.event_hash.slice(0, 12)}` : 'Legacy event · no hash'}
+                            {log.event_hash ? `Hash chained · ${log.event_hash.slice(0, 12)}${log.chain_position != null ? ` · #${log.chain_position}` : ''}` : 'Hash not recorded'}
                           </p>
                           <p className="mt-3 break-words text-[9px] font-medium text-slate-400">
-                              {log.ip_address || '0.0.0.0'} · {log.device_info || 'Unknown'}
+                              {log.ip_address || 'IP not recorded'} · {log.device_info || 'Device not recorded'}
                           </p>
                       </article>
                     );
@@ -481,6 +761,129 @@ export default function AdminAuditPage() {
               </>
           )}
       </div>
+      {selectedLog && selectedRisk && (
+        <section aria-labelledby="audit-event-detail-title" className="overflow-hidden rounded-[2rem] border border-slate-100 bg-white shadow-sm">
+          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 p-6 sm:p-8">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-primary">Selected event · {selectedLog.id}</p>
+              <h2 id="audit-event-detail-title" className="mt-2 text-2xl font-black uppercase tracking-tight text-foreground">
+                {(selectedLog.action || 'Unspecified event').replace(/_/g, ' ')}
+              </h2>
+              <span className={cn("mt-3 inline-flex rounded-full border px-3 py-1.5 text-[9px] font-black uppercase tracking-wider", riskStyles[selectedRisk])}>
+                {riskLabels[selectedRisk]} · outcome {selectedLog.outcome || 'not recorded'}
+              </span>
+            </div>
+            <Button type="button" variant="outline" onClick={() => {
+              timelineRequest.current?.abort();
+              timelineRequest.current = null;
+              setTimelineLoading(false);
+              setSelectedLog(null);
+            }} className="h-10 rounded-xl">
+              <X className="mr-2 h-4 w-4" /> Close details
+            </Button>
+          </header>
+
+          <div className="grid gap-8 p-6 sm:p-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
+            <div className="min-w-0 space-y-6">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {selectedMetadata.map(([label, value]) => (
+                  <div key={label} className="min-w-0 rounded-xl bg-slate-50 p-4">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">{label}</p>
+                    <p className="mt-2 break-all text-xs font-semibold text-foreground">{value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <section className="space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Recorded event details</h3>
+                <DetailRenderer log={selectedLog} />
+                <pre className="max-h-72 overflow-auto rounded-xl border border-slate-100 bg-slate-50 p-4 text-[11px] leading-relaxed text-slate-700">
+                  {JSON.stringify(selectedLog.details ?? null, null, 2)}
+                </pre>
+              </section>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {selectedValues.map(([label, value]) => (
+                  <section key={label} className="min-w-0 space-y-2">
+                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">{label} value</h3>
+                    <pre className="max-h-56 overflow-auto break-all rounded-xl border border-slate-100 bg-slate-50 p-4 text-[11px] leading-relaxed text-slate-700">
+                      {value === null || value === undefined ? 'Not recorded' : JSON.stringify(value, null, 2)}
+                    </pre>
+                  </section>
+                ))}
+              </div>
+
+              <section className="space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">Integrity metadata</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Chain position</p>
+                    <p className="mt-2 text-xs font-semibold text-foreground">{selectedLog.chain_position ?? 'Not recorded'}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-100 p-4">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Device</p>
+                    <p className="mt-2 break-words text-xs font-semibold text-foreground">{selectedLog.device_info || 'Not recorded'}</p>
+                  </div>
+                </div>
+                <div className="space-y-2 rounded-xl border border-slate-100 p-4">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Previous hash</p>
+                  <code className="block break-all text-[10px] text-slate-700">{selectedLog.previous_hash || 'Not recorded'}</code>
+                  <p className="pt-2 text-[9px] font-black uppercase tracking-widest text-slate-400">Event hash</p>
+                  <code className="block break-all text-[10px] text-slate-700">{selectedLog.event_hash || 'Not recorded'}</code>
+                </div>
+              </section>
+            </div>
+
+            <aside className="min-w-0">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-primary" />
+                <h3 className="text-xs font-black uppercase tracking-widest text-slate-600">Related event timeline</h3>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+                Events are linked by the recorded resource, correlation ID, or request ID. Only recorded events are shown.
+              </p>
+              {timelineLoading ? (
+                <div className="py-8 text-center text-xs font-semibold text-slate-400">Loading related records…</div>
+              ) : timelineError ? (
+                <p role="status" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">{timelineError}</p>
+              ) : timeline.length === 0 ? (
+                <p className="mt-4 rounded-xl bg-slate-50 p-4 text-xs text-slate-500">No related records were returned for the identifiers on this event.</p>
+              ) : (
+                <ol className="mt-5 space-y-0">
+                  {timeline.map((event, index) => {
+                    const elapsed = elapsedSincePreviousEvent(event, timeline[index - 1]);
+                    return (
+                      <li key={event.id} className="relative border-l border-slate-200 pb-5 pl-5 last:border-l-transparent last:pb-0">
+                        <span className={cn(
+                          "absolute -left-[5px] top-1 h-2.5 w-2.5 rounded-full border-2 border-white",
+                          event.id === selectedLog.id ? "bg-primary" : "bg-slate-300"
+                        )} />
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLog(event)}
+                          className="w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <span className="text-[9px] font-bold uppercase text-slate-400">
+                            {event.created_at ? new Date(event.created_at).toLocaleString() : 'Time not recorded'}
+                          </span>
+                          <span className="mt-1 block text-xs font-black uppercase text-foreground">
+                            {(event.action || 'Unspecified event').replace(/_/g, ' ')}
+                          </span>
+                          <span className="mt-1 block text-[10px] text-slate-500">
+                            {event.actor_label || event.staff_email || event.actor_type || 'Actor not recorded'}
+                            {' · '}{event.outcome || 'Outcome not recorded'}
+                          </span>
+                          {elapsed && <span className="mt-1 block text-[9px] font-semibold text-amber-600">+{elapsed} since previous order event</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </aside>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

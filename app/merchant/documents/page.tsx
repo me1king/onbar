@@ -25,6 +25,23 @@ interface UploadChecklist {
   documentsDueAt?: string | null;
 }
 
+async function readJsonResponse<T>(response: Response, operation: string): Promise<T> {
+  const text = await response.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const status = response.status ? ` (HTTP ${response.status})` : '';
+    if (response.status === 413) {
+      throw new Error(`${operation} was rejected because the request is too large. Select fewer or smaller files and try again.`);
+    }
+    const contentType = response.headers.get('content-type') || '';
+    const hint = contentType.startsWith('text/plain')
+      ? `: ${text.trim().replace(/\s+/g, ' ').slice(0, 120)}`
+      : '';
+    throw new Error(`${operation} returned an unexpected response${status}${hint}. Try again, or contact OnBar support if it continues.`);
+  }
+}
+
 export default function MerchantDocumentsPage() {
   return (
     <Suspense fallback={
@@ -65,7 +82,7 @@ function MerchantDocumentsContent() {
       cache: 'no-store',
       referrerPolicy: 'no-referrer'
     }).then(async response => {
-      const result = await response.json() as UploadChecklist & { error?: string };
+      const result = await readJsonResponse<UploadChecklist & { error?: string }>(response, 'The document checklist');
       if (!response.ok) throw new Error(result.error || 'The document checklist could not be loaded.');
       if (active) {
         setChecklist(result);
@@ -117,32 +134,68 @@ function MerchantDocumentsContent() {
     setUploading(true);
     setError('');
     setNotice('');
+    const selectedFiles = Object.entries(files);
     try {
-      const payload = new FormData();
-      payload.set('token', token);
-      for (const [type, file] of Object.entries(files)) {
+      let remainingCount = 0;
+      for (const [type, file] of selectedFiles) {
+        const payload = new FormData();
+        payload.set('token', token);
         payload.set(`document:${type}`, file);
         if (expiries[type]) payload.set(`expiry:${type}`, expiries[type]);
+        const response = await fetch('/api/merchant-applications/documents', { method: 'POST', body: payload });
+        const result = await readJsonResponse<{
+          success?: boolean;
+          complete?: boolean;
+          remainingCount?: number;
+          error?: string;
+        }>(response, 'Document upload');
+        if (!response.ok || !result.success) throw new Error(result.error || 'Documents could not be uploaded.');
+        remainingCount = result.remainingCount || 0;
+        setFiles(current => {
+          const next = { ...current };
+          delete next[type];
+          return next;
+        });
+        if (result.complete) {
+          setComplete(true);
+          return;
+        }
       }
-      const response = await fetch('/api/merchant-applications/documents', { method: 'POST', body: payload });
-      const result = await response.json() as { success?: boolean; complete?: boolean; remainingCount?: number; error?: string };
-      if (!response.ok || !result.success) throw new Error(result.error || 'Documents could not be uploaded.');
-      if (result.complete) {
-        setComplete(true);
-        setFiles({});
-        return;
-      }
-      setFiles({});
-      setNotice(`Upload received. ${result.remainingCount || 0} required document(s) still need attention.`);
+      setNotice(`Upload received. ${remainingCount} required document(s) still need attention.`);
       const checklistResponse = await fetch(`/api/merchant-applications/documents?token=${encodeURIComponent(token)}`, {
         cache: 'no-store',
         referrerPolicy: 'no-referrer'
       });
-      const nextChecklist = await checklistResponse.json() as UploadChecklist & { error?: string };
+      const nextChecklist = await readJsonResponse<UploadChecklist & { error?: string }>(checklistResponse, 'The document checklist');
       if (!checklistResponse.ok) throw new Error(nextChecklist.error || 'Remaining document requirements could not be refreshed.');
       setChecklist(nextChecklist);
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'Documents could not be uploaded.');
+      const message = uploadError instanceof Error ? uploadError.message : 'Documents could not be uploaded.';
+      try {
+        const checklistResponse = await fetch(`/api/merchant-applications/documents?token=${encodeURIComponent(token)}`, {
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer'
+        });
+        const nextChecklist = await readJsonResponse<UploadChecklist & { error?: string }>(checklistResponse, 'The document checklist');
+        if (!checklistResponse.ok) throw new Error(nextChecklist.error || 'The document checklist could not be refreshed.');
+        setChecklist(nextChecklist);
+        const stillRequired = new Set(nextChecklist.requirements.map(item => item.type));
+        setFiles(current => Object.fromEntries(Object.entries(current).filter(([type]) => stillRequired.has(type))));
+        if (!stillRequired.size) {
+          setComplete(true);
+          setNotice('All required documents have been received.');
+          return;
+        }
+        const receivedCount = selectedFiles.filter(([type]) => !stillRequired.has(type)).length;
+        if (receivedCount > 0) {
+          setNotice(`${receivedCount} document(s) were received. The remaining selected files are ready to retry.`);
+        }
+      } catch (refreshError) {
+        const refreshMessage = refreshError instanceof Error ? refreshError.message : 'The document checklist could not be refreshed.';
+        setError(`${message} ${refreshMessage} Refresh the page before retrying.`);
+        return;
+      }
+      setError(message);
     } finally {
       setUploading(false);
     }

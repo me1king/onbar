@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/context/CartContext";
 import { isAlcoholProduct } from "@/lib/alcoholCompliance";
+import { createCheckoutClientFingerprint } from "@/lib/checkoutClientFingerprint";
 import { supabase } from "@/lib/supabaseClient";
 import { formatPrice, cn } from "@/lib/utils";
 import { validateCoupon } from "@/lib/couponService";
@@ -833,10 +834,58 @@ function CheckoutContent() {
         : null;
       const sessionId = localStorage.getItem('ob_session_id');
       if (!sessionId) throw new Error('Your checkout session expired. Refresh the page and try again.');
+      const checkoutRequest = {
+        items: cart.map(item => ({
+          productId: item.id,
+          quantity: item.quantity,
+          size: item.size || 'Standard',
+          addonIds: (item.addons || []).map(addon => addon.id),
+          ...(item.engraving ? { engraving: item.engraving } : {})
+        })),
+        customerName,
+        customerPhone,
+        customerEmail: customerEmail.trim() || null,
+        paymentMethod: paymentMethod === 'M-Pesa'
+          ? onlinePaymentProvider === 'payhero'
+            ? 'PayHero'
+            : onlinePaymentProvider === 'daraja' ? 'Daraja' : 'Paystack'
+          : 'COD',
+        sessionId,
+        deliveryZoneId: selectedZone?.id || null,
+        coordinates: coords.lat !== null && coords.lng !== null
+          ? { lat: coords.lat, lng: coords.lng }
+          : profile?.latitude != null && profile.longitude != null
+            ? { lat: profile.latitude, lng: profile.longitude }
+            : null,
+        deliveryBuilding: deliveryBuilding.trim() || null,
+        deliveryLandmark: deliveryLandmark.trim() || null,
+        deliveryInstructions: deliveryInstructions.trim() || null,
+        couponCode: activeCoupon?.code || null,
+        merchantOfferCode: validatedMerchantOffer?.code || null,
+        usePoints,
+        referralCode,
+        attributionId: sessionStorage.getItem('ob_attribution_id'),
+        isGift,
+        alcoholAgeConfirmed,
+        giftMessage: giftMessage.trim() || null,
+        giftRecipient: giftRecipient.trim() || null,
+        giftOccasion: giftOccasion.trim() || null,
+        ...(splitPayment && paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider)
+          ? { splitPayment: true }
+          : {})
+      };
+      const requestFingerprint = await createCheckoutClientFingerprint(
+        checkoutRequest,
+        session?.user.id ?? null
+      );
       let idempotencyKey = sessionStorage.getItem('ob_checkout_idempotency_key');
-      if (!idempotencyKey || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      const storedFingerprint = sessionStorage.getItem('ob_checkout_idempotency_fingerprint');
+      if (!idempotencyKey
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)
+        || storedFingerprint !== requestFingerprint) {
         idempotencyKey = uuidv4();
         sessionStorage.setItem('ob_checkout_idempotency_key', idempotencyKey);
+        sessionStorage.setItem('ob_checkout_idempotency_fingerprint', requestFingerprint);
       }
       const orderResponse = await withTimeout(fetch('/api/checkout/orders', {
           method: 'POST',
@@ -846,46 +895,7 @@ function CheckoutContent() {
               ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
           },
           signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({
-              items: cart.map(item => ({
-                  productId: item.id,
-                  quantity: item.quantity,
-                  size: item.size || 'Standard',
-                  addonIds: (item.addons || []).map(addon => addon.id),
-                  ...(item.engraving ? { engraving: item.engraving } : {})
-              })),
-              customerName,
-              customerPhone,
-              customerEmail: customerEmail.trim() || null,
-              paymentMethod: paymentMethod === 'M-Pesa'
-                ? onlinePaymentProvider === 'payhero'
-                  ? 'PayHero'
-                  : onlinePaymentProvider === 'daraja' ? 'Daraja' : 'Paystack'
-                : 'COD',
-              sessionId,
-              deliveryZoneId: selectedZone?.id || null,
-              coordinates: coords.lat !== null && coords.lng !== null
-                  ? { lat: coords.lat, lng: coords.lng }
-                  : profile?.latitude != null && profile.longitude != null
-                      ? { lat: profile.latitude, lng: profile.longitude }
-                      : null,
-              deliveryBuilding: deliveryBuilding.trim() || null,
-              deliveryLandmark: deliveryLandmark.trim() || null,
-              deliveryInstructions: deliveryInstructions.trim() || null,
-              couponCode: activeCoupon?.code || null,
-              merchantOfferCode: validatedMerchantOffer?.code || null,
-              usePoints,
-              referralCode,
-              attributionId: sessionStorage.getItem('ob_attribution_id'),
-              isGift,
-              alcoholAgeConfirmed,
-              giftMessage: giftMessage.trim() || null,
-              giftRecipient: giftRecipient.trim() || null,
-              giftOccasion: giftOccasion.trim() || null,
-              ...(splitPayment && paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider)
-                ? { splitPayment: true }
-                : {})
-          })
+          body: JSON.stringify(checkoutRequest)
       }), 16000, 'The order service did not respond within 15 seconds. Your order may still be processing; check Orders before retrying to avoid a duplicate.');
       const orderResult = await orderResponse.json() as {
           error?: string;

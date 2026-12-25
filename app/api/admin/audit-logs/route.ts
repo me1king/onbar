@@ -48,6 +48,8 @@ export async function GET(request: Request) {
     const resourceId = searchParams.get('resourceId')?.trim();
     const resourceType = searchParams.get('resourceType')?.trim();
     const action = searchParams.get('action')?.trim();
+    const correlationId = searchParams.get('correlationId')?.trim();
+    const requestId = searchParams.get('requestId')?.trim();
     const search = searchParams.get('q')?.trim();
     if (actorId && !/^[0-9a-f-]{36}$/i.test(actorId)) {
         return NextResponse.json({ error: 'A valid staff actor ID is required.' }, { status: 400 });
@@ -56,24 +58,43 @@ export async function GET(request: Request) {
         (resourceId && resourceId.length > 200)
         || (resourceType && !/^[a-z0-9_-]{1,100}$/i.test(resourceType))
         || (action && !/^[a-z0-9_-]{1,100}$/i.test(action))
+        || (correlationId && correlationId.length > 200)
+        || (requestId && requestId.length > 200)
         || (search && search.length > 100)
     ) {
         return NextResponse.json({ error: 'Audit search filters are invalid.' }, { status: 400 });
     }
     let query = result.client
         .from('audit_logs')
-        .select('id, staff_email, actor_id, actor_type, actor_label, actor_role, action, outcome, details, resource_type, resource_id, old_value, new_value, previous_hash, event_hash, correlation_id, request_id, ip_address, device_info, created_at')
+        .select('id, staff_email, actor_id, actor_type, actor_label, actor_role, action, outcome, details, resource_type, resource_id, old_value, new_value, previous_hash, event_hash, chain_position, correlation_id, request_id, ip_address, device_info, created_at')
         .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
         .limit(200);
     if (actorId) query = query.eq('actor_id', actorId);
     if (resourceId) query = query.eq('resource_id', resourceId);
     if (resourceType) query = query.eq('resource_type', resourceType);
     if (action) query = query.eq('action', action);
+    if (correlationId) query = query.eq('correlation_id', correlationId);
+    if (requestId) query = query.eq('request_id', requestId);
     if (search) {
         const safeSearch = search.replace(/[^a-zA-Z0-9@._:+\- ]/g, '').trim();
         if (safeSearch) {
             const pattern = `%${safeSearch}%`;
-            query = query.or(`staff_email.ilike.${pattern},action.ilike.${pattern},resource_id.ilike.${pattern}`);
+            query = query.or([
+                `staff_email.ilike.${pattern}`,
+                `actor_label.ilike.${pattern}`,
+                `actor_type.ilike.${pattern}`,
+                `actor_role.ilike.${pattern}`,
+                `action.ilike.${pattern}`,
+                `resource_type.ilike.${pattern}`,
+                `resource_id.ilike.${pattern}`,
+                `ip_address.ilike.${pattern}`,
+                `correlation_id.ilike.${pattern}`,
+                `request_id.ilike.${pattern}`,
+                `details::text.ilike.${pattern}`,
+                `old_value::text.ilike.${pattern}`,
+                `new_value::text.ilike.${pattern}`
+            ].join(','));
         }
     }
     const { data, error } = await query;
