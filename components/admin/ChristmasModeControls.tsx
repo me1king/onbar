@@ -254,20 +254,20 @@ export default function ChristmasModeControls({
                             <Music2 aria-hidden="true" className="h-4 w-4" /> Christmas music
                         </h3>
                         <p className="mt-1 text-xs leading-5 text-emerald-50/70">
-                            Upload an MP3, M4A, OGG, or WAV up to 20 MB, or paste a public audio URL. Storefront playback fades in over five seconds; visitors may need to tap Play because browsers block automatic sound.
+                            Upload an MP3, M4A, OGG, or WAV up to 20 MB, or paste a public audio URL. This soundtrack appears only on Find Your Pour during active Christmas dates. Visitors tap the small music button to expand the player, then tap Play; playback fades in over five seconds.
                         </p>
                     </div>
                     <label className="inline-flex min-h-11 shrink-0 items-center gap-3 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-emerald-50">
                         <input
                             type="checkbox"
                             role="switch"
-                            aria-label="Enable Christmas music"
+                            aria-label="Enable Christmas music on Find Your Pour"
                             checked={draft.musicEnabled}
                             disabled={saving}
                             onChange={event => setDraft(current => ({ ...current, musicEnabled: event.target.checked }))}
                             className="h-4 w-4 accent-amber-300"
                         />
-                        {draft.musicEnabled ? 'Enabled' : 'Off'}
+                        {draft.musicEnabled ? 'Enabled on quiz' : 'Off'}
                     </label>
                 </div>
 

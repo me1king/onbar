@@ -173,6 +173,7 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
 
     const isAdmin = pathname?.startsWith('/lord');
     const isRider = pathname?.startsWith('/rider/');
+    const isFocusedQuiz = pathname === '/find-your-pour';
     const isMarket = pathname?.startsWith('/market')
         || pathname === '/merchant/register'
         || pathname?.startsWith('/merchant/dashboard')
@@ -207,36 +208,45 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
             theme={settings.christmas_mode.theme}
             allowedThemes={settings.christmas_mode.allowedThemes}
         >
-        <>
-            <CustomerAnnouncementHost />
-            {isChristmasModeActive(settings.christmas_mode)
-                && settings.christmas_mode.musicEnabled
-                && settings.christmas_mode.musicUrl
-                && <ChristmasMusicPlayer src={settings.christmas_mode.musicUrl} volume={settings.christmas_mode.musicVolume} />}
-            {isChristmasMomentEnabled(settings.christmas_mode, 'banner') && <ChristmasModeBanner />}
-            {isChristmasMomentEnabled(settings.christmas_mode, 'basketToast') && <ChristmasBasketToast />}
-            {isChristmasMomentEnabled(settings.christmas_mode, 'basketTree') && <ChristmasBasketTree />}
-            {isChristmasMomentEnabled(settings.christmas_mode, 'adventCalendar') && (
-                <ChristmasAdventCalendar startsOn={settings.christmas_mode.startsOn} />
+            {isFocusedQuiz ? (
+                <>
+                    <AgeVerification />
+                    <CookieConsentBanner compactLauncher />
+                    <ThemeSynchronizer />
+                    <main className="min-h-[100svh] flex-grow">{children}</main>
+                    {isChristmasModeActive(settings.christmas_mode)
+                        && settings.christmas_mode.musicEnabled
+                        && settings.christmas_mode.musicUrl
+                        && <ChristmasMusicPlayer src={settings.christmas_mode.musicUrl} volume={settings.christmas_mode.musicVolume} />}
+                </>
+            ) : (
+                <>
+                    <CustomerAnnouncementHost />
+                    {isChristmasMomentEnabled(settings.christmas_mode, 'banner') && <ChristmasModeBanner />}
+                    {isChristmasMomentEnabled(settings.christmas_mode, 'basketToast') && <ChristmasBasketToast />}
+                    {isChristmasMomentEnabled(settings.christmas_mode, 'basketTree') && <ChristmasBasketTree />}
+                    {isChristmasMomentEnabled(settings.christmas_mode, 'adventCalendar') && (
+                        <ChristmasAdventCalendar startsOn={settings.christmas_mode.startsOn} />
+                    )}
+                    <LocationOnboarding suppressLauncher={suppressFloatingLaunchers} />
+                    <CustomerLiveLocationSharing suppressLauncher={suppressFloatingLaunchers} />
+                    <CookieConsentBanner />
+                    <LevelUpCelebration />
+                    <AgeVerification />
+                    <ThemeSynchronizer />
+                    <AbandonedCartBar />
+                    <Suspense fallback={<div className="h-20 bg-white border-b border-slate-50" />}>
+                        <Header initialSettings={settings} />
+                    </Suspense>
+                    <main className="flex-grow">{children}</main>
+                    <Footer initialSettings={settings} />
+                    <ExitIntentPopup />
+                    <CompareBar />
+                    <CartMotion />
+                    <SupportBubble suppressLauncher={suppressFloatingLaunchers} />
+                    <AIConcierge suppressLauncher={suppressFloatingLaunchers} />
+                </>
             )}
-            <LocationOnboarding suppressLauncher={suppressFloatingLaunchers} />
-            <CustomerLiveLocationSharing suppressLauncher={suppressFloatingLaunchers} />
-            <CookieConsentBanner />
-            <LevelUpCelebration />
-            <AgeVerification />
-            <ThemeSynchronizer />
-            <AbandonedCartBar />
-            <Suspense fallback={<div className="h-20 bg-white border-b border-slate-50" />}>
-                <Header initialSettings={settings} />
-            </Suspense>
-            <main className="flex-grow">{children}</main>
-            <Footer initialSettings={settings} />
-            <ExitIntentPopup />
-            <CompareBar />
-            <CartMotion />
-            <SupportBubble suppressLauncher={suppressFloatingLaunchers} />
-            <AIConcierge suppressLauncher={suppressFloatingLaunchers} />
-        </>
         </ChristmasThemeProvider>
     );
 }

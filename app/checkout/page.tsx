@@ -25,6 +25,7 @@ import { DeliveryArea, findDeliveryZone, findDeliveryZones, parseDeliveryAreas, 
 import DeliveryPushPreferences from "@/components/profile/DeliveryPushPreferences";
 import { ChristmasLoader } from "@/components/christmas/ChristmasAnimations";
 import { isChristmasMomentEnabled } from "@/lib/christmasMode";
+import EmptyCartSuggestions from "@/components/checkout/EmptyCartSuggestions";
 
 const LocationPicker = dynamic(() => import("@/components/profile/LocationPicker"), {
     ssr: false,
@@ -1118,11 +1119,17 @@ function CheckoutContent() {
   if (cart.length === 0 && checkoutStatus.type !== "success") {
     return (
       <div className="container mx-auto px-4 py-24 text-center">
-        <h1 className="text-4xl font-black uppercase tracking-tighter">Your Cart is Empty</h1>
-        <p className="mt-4 text-slate-500 font-medium text-left mx-auto max-w-sm italic">Add some beverages to your bag before checking out.</p>
-        <Button className="mt-8 rounded-2xl px-12 h-16 font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-primary/20 transition-all active:scale-95" asChild>
-          <Link href="/shop">Browse Menu</Link>
-        </Button>
+        <span className="empty-cart-roll" aria-hidden="true">🛒</span>
+        <h1 className="empty-cart-rise text-4xl font-black uppercase tracking-tighter" style={{ animationDelay: '.05s' }}>Your Cart is Empty</h1>
+        <p className="empty-cart-rise mt-4 text-slate-500 font-medium text-left mx-auto max-w-sm italic" style={{ animationDelay: '.15s' }}>
+          Add some beverages to your bag before checking out.
+        </p>
+        <div className="empty-cart-rise" style={{ animationDelay: '.3s' }}>
+          <Button className="mt-8 rounded-2xl px-12 h-16 font-black uppercase tracking-widest text-[10px] shadow-2xl shadow-primary/20 transition-all active:scale-95" asChild>
+            <Link href="/shop">Browse Menu</Link>
+          </Button>
+        </div>
+        <EmptyCartSuggestions />
       </div>
     );
   }

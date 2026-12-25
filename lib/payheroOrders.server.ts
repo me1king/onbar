@@ -101,7 +101,7 @@ export async function initializePayHeroOrderPayment(input: {
   };
 }
 
-export async function verifyPayHeroOrderPayment(reference: string) {
+export async function verifyPayHeroOrderPayment(reference: string, signal?: AbortSignal) {
   if (!reference || reference.length > 160) {
     throw new Error('PayHero transaction reference is invalid.');
   }
@@ -111,7 +111,7 @@ export async function verifyPayHeroOrderPayment(reference: string) {
   const response = await fetch(url, {
     headers: { Authorization: authorization },
     cache: 'no-store',
-    signal: AbortSignal.timeout(15000)
+    signal: signal ?? AbortSignal.timeout(15000)
   });
   let payload: unknown;
   try {

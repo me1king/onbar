@@ -898,7 +898,7 @@ export default function FindYourPourPage() {
                   <section aria-labelledby="quiz-profile-title" className="mt-6 rounded-2xl border border-[#d9a520] bg-[linear-gradient(135deg,#fffdf8,#ffeecb)] p-4 text-[#4a0416] shadow-[0_14px_30px_rgba(0,0,0,0.3)] sm:p-5">
                     <h3 className="text-lg font-black text-[#4a0416]" id="quiz-profile-title">Email me these picks</h3>
                     <p className="mt-1 text-sm leading-6 text-[#4a0416]/80">
-                      Your recommendations are ready without signing up. If you opt in, we’ll save your taste profile and email you product picks and occasional offers. You can unsubscribe at any time.
+                      Your recommendations are ready without signing up. Opt in with your name and Gmail or another email to save your taste profile and receive picks and occasional offers. Reusing the same email refreshes your profile with your latest answers and recommendations. You can unsubscribe at any time.
                     </p>
                     <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-6 text-[#4a0416]">
                       <input
@@ -924,7 +924,7 @@ export default function FindYourPourPage() {
                             />
                           </label>
                           <label className="text-sm font-bold">
-                            Email address
+                            Gmail or email address
                             <input
                               autoComplete="email"
                               className="mt-2 min-h-12 w-full rounded-xl border border-[#d9a520] bg-white px-4 font-normal outline-none focus:border-[#b30d2e] focus:ring-2 focus:ring-[#ffd84d]"

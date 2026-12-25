@@ -6,7 +6,6 @@ import { supabase } from '@/lib/supabaseClient';
 import { OB_OS } from '@/lib/onlineBarOS';
 import {
     Wine,
-    ChevronRight,
     ArrowRight,
     Zap,
     Sparkles,
@@ -15,7 +14,6 @@ import {
     GlassWater,
     Beer,
     Star,
-    X,
     Loader2,
     Music,
     Martini,
@@ -26,7 +24,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import AuthForm from './AuthForm';
 
-type OnboardingStep = 'INTRO' | 'AUTH' | 'PERSONALIZE' | 'COMPLETE';
+type OnboardingStep = 'AUTH' | 'PERSONALIZE' | 'COMPLETE';
 const ONBOARDING_REQUEST_TIMEOUT_MS = 8_000;
 
 function continueAffiliateInvitation(router: ReturnType<typeof useRouter>): boolean {
@@ -54,8 +52,8 @@ export default function PremiumOnboarding({
     returnTo?: string;
 }) {
     const router = useRouter();
-    const [step, setStep] = React.useState<OnboardingStep>(initialMode === 'signin' ? 'AUTH' : 'INTRO');
-    const [authMode, setAuthMode] = React.useState<'signin' | 'signup'>(initialMode);
+    const [step, setStep] = React.useState<OnboardingStep>('AUTH');
+    const authMode = initialMode;
     const [interests, setInterests] = React.useState<string[]>([]);
     const [preferredVibe, setPreferredVibe] = React.useState<string | null>(null);
     const [loading, setLoading] = React.useState(false);
@@ -114,7 +112,7 @@ export default function PremiumOnboarding({
         if (!client) return;
 
         client.auth.getSession().then(({ data: { session } }) => {
-            if (session?.user && (step === 'INTRO' || step === 'AUTH')) {
+            if (session?.user && step === 'AUTH') {
                 void continueForUser(session.user.id);
             }
         }).catch(error => {
@@ -123,7 +121,7 @@ export default function PremiumOnboarding({
         });
 
         const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
-            if (event === 'SIGNED_IN' && session?.user && (step === 'INTRO' || step === 'AUTH')) {
+            if (event === 'SIGNED_IN' && session?.user && step === 'AUTH') {
                 void continueForUser(session.user.id);
             }
         });
@@ -175,61 +173,11 @@ export default function PremiumOnboarding({
         }
     };
 
-    // 1. BRAND INTRO
-    if (step === 'INTRO') {
-        return (
-            <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4 sm:p-6 text-center animate-in fade-in duration-1000">
-                <div className="w-full max-w-md space-y-10 sm:space-y-14">
-                    <div className="space-y-6">
-                        <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-[1.5rem] sm:rounded-[2rem] bg-slate-50 border border-slate-100 mx-auto flex items-center justify-center text-primary shadow-sm animate-pulse">
-                            <Wine size={32} className="sm:w-10 sm:h-10" />
-                        </div>
-                        <div className="space-y-2">
-                            <h1 className="text-4xl sm:text-5xl font-black text-foreground tracking-tighter uppercase leading-none">
-                                Online <br /> <span className="text-primary italic">Bar OS</span>
-                            </h1>
-                            <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.5em]">Establish Identity</p>
-                        </div>
-                    </div>
-
-                    <div className="aspect-[4/5] bg-slate-50 rounded-[2.5rem] sm:rounded-[3rem] border border-slate-100 relative overflow-hidden group">
-                        <div className="absolute inset-0 bg-slate-200/20 opacity-10" style={{ backgroundImage: 'radial-gradient(circle, #000 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
-                        <div className="absolute inset-0 flex flex-col items-center justify-center p-8 sm:p-12 space-y-6">
-                            <Zap className="h-12 w-12 sm:h-16 sm:w-16 text-primary" fill="currentColor" />
-                            <h2 className="text-xl sm:text-2xl font-black text-foreground uppercase tracking-tight leading-tight">Your Drinks. <br />Your Way.</h2>
-                            <p className="text-slate-500 text-sm font-medium italic leading-relaxed px-2">
-                                &quot;Nairobi&apos;s premium cellar, synchronized to your terminal. Chilled, genuine, and absolute.&quot;
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="space-y-6">
-                        <Button
-                            onClick={() => { setStep('AUTH'); setAuthMode('signup'); }}
-                            className="w-full h-16 sm:h-20 rounded-[1.5rem] sm:rounded-[1.8rem] bg-primary text-white font-black uppercase text-xs tracking-widest shadow-xl shadow-primary/20 btn-premium"
-                        >
-                            Get Started <ChevronRight className="ml-2 h-5 w-5" />
-                        </Button>
-                        <button
-                            onClick={() => { setStep('AUTH'); setAuthMode('signin'); }}
-                            className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 hover:text-primary transition-colors"
-                        >
-                            Already have an account? Sign In
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
-
-    // 2. AUTHENTICATION
+    // 1. AUTHENTICATION
     if (step === 'AUTH') {
         return (
-            <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-6 animate-in slide-in-from-bottom-8 duration-700">
-                <button onClick={() => setStep('INTRO')} className="mb-6 sm:mb-8 text-slate-400 hover:text-primary transition-colors flex items-center gap-2">
-                    <X size={20} /> <span className="text-[10px] font-black uppercase tracking-widest">Abort Initialization</span>
-                </button>
-                <div className="w-full max-w-md">
+            <div className="min-h-screen bg-[radial-gradient(circle_at_20%_0%,#fff1d1,#f8fafc_45%)] flex flex-col items-center justify-center p-4 sm:p-6">
+                <div className="w-full max-w-[380px]">
                     <AuthForm
                         initialMode={authMode}
                         onSuccess={handleAuthSuccess}
@@ -240,7 +188,7 @@ export default function PremiumOnboarding({
         );
     }
 
-    // 3. PERSONALIZE
+    // 2. PERSONALIZE
     if (step === 'PERSONALIZE') {
         const categories = [
             { id: 'whiskey', label: 'Whiskey', icon: Heart },
@@ -323,7 +271,7 @@ export default function PremiumOnboarding({
         );
     }
 
-    // 4. COMPLETE
+    // 3. COMPLETE
     if (step === 'COMPLETE') {
         return (
             <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4 sm:p-6 text-center animate-in fade-in zoom-in-95 duration-1000 overflow-hidden">

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
+import { rankPopularCatalogProducts } from '@/lib/popularCatalogProducts.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,10 @@ type PublicCatalogProduct = {
   stock: number | null;
   image_url: string | null;
   category: string | null;
+  created_at?: string | null;
+  is_featured?: boolean | null;
+  is_bite?: boolean | null;
+  is_snack?: boolean | null;
   is_souvenir: boolean | null;
   engraving_enabled?: boolean | null;
   engraving_fee?: number | string | null;
@@ -31,8 +36,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const category = url.searchParams.get('category')?.trim().slice(0, 60);
   const inStockOnly = url.searchParams.get('in_stock') === 'true';
+  const sortPopular = url.searchParams.get('sort') === 'popular';
   const requestedLimit = Number(url.searchParams.get('limit') || 200);
   const limit = Number.isSafeInteger(requestedLimit) ? Math.min(500, Math.max(1, requestedLimit)) : 200;
+  const queryLimit = sortPopular ? 1000 : limit;
 
   let query = database.from('products')
     .select(publicProductColumns)
@@ -40,7 +47,7 @@ export async function GET(request: Request) {
     .or('is_available_now.is.null,is_available_now.eq.true')
     .or('status.is.null,status.not.in.(draft,hidden,inactive,archived,deleted)')
     .order('created_at', { ascending: false })
-    .limit(limit)
+    .limit(queryLimit)
     .abortSignal(AbortSignal.timeout(8_000));
   if (category) query = query.ilike('category', `%${category}%`);
   if (inStockOnly) query = query.gt('stock', 0);
@@ -56,7 +63,7 @@ export async function GET(request: Request) {
       .or('is_available_now.is.null,is_available_now.eq.true')
       .or('status.is.null,status.not.in.(draft,hidden,inactive,archived,deleted)')
       .order('created_at', { ascending: false })
-      .limit(limit)
+      .limit(queryLimit)
       .abortSignal(AbortSignal.timeout(8_000));
     if (category) legacyQuery = legacyQuery.ilike('category', `%${category}%`);
     if (inStockOnly) legacyQuery = legacyQuery.gt('stock', 0);
@@ -72,6 +79,9 @@ export async function GET(request: Request) {
 
   const products = (data || [])
     .filter(isStorefrontProductVisible)
+    .filter(product => !sortPopular || (
+      product.is_bite !== true && product.is_snack !== true && product.is_souvenir !== true
+    ))
     .filter(product => !inStockOnly || Number(product.stock || 0) > 0)
     .map(product => ({
       ...product,
@@ -83,6 +93,25 @@ export async function GET(request: Request) {
       engraving_fee: Number(product.engraving_fee || 0),
       gift_packaging_fee: Number(product.gift_packaging_fee || 0)
     }));
+
+  if (sortPopular && products.length > 0) {
+    const { data: orderItems, error: popularityError } = await database.from('order_items')
+      .select('product_id,quantity,orders!inner(status,created_at)')
+      .in('orders.status', ['Paid', 'paid', 'Delivered', 'delivered', 'Completed', 'completed'])
+      .gte('orders.created_at', new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString())
+      .in('product_id', products.map(product => product.id))
+      .order('created_at', { foreignTable: 'orders', ascending: false })
+      .limit(10_000)
+      .abortSignal(AbortSignal.timeout(8_000))
+      .returns<Array<{ product_id: number | string | null; quantity: number | string | null }>>();
+    if (popularityError) {
+      console.error('[PublicCatalog] Could not rank popular drinks:', popularityError.message);
+      return NextResponse.json({ error: 'Popular drinks could not be ranked. Please try again.' }, { status: 503 });
+    }
+    return NextResponse.json({
+      products: rankPopularCatalogProducts(products, orderItems || []).slice(0, limit)
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  }
 
   return NextResponse.json({ products }, {
     headers: { 'Cache-Control': 'no-store' }

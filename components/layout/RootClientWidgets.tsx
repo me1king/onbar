@@ -10,7 +10,8 @@ import MobileBottomNav from './MobileBottomNav';
 export default function RootClientWidgets() {
   const pathname = usePathname();
   const isRider = pathname?.startsWith('/rider/') === true;
-  if (isRider) return null;
+  const isFocusedQuiz = pathname === '/find-your-pour';
+  if (isRider || isFocusedQuiz) return null;
 
   return (
     <>

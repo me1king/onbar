@@ -7,14 +7,14 @@ import {
     Mail,
     Lock,
     Loader2,
-    Key,
     Smartphone,
-    Globe,
-    ShieldCheck,
     MapPin,
     AlertCircle,
     ArrowRight,
-    WifiOff
+    Eye,
+    EyeOff,
+    UserRound,
+    Check
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -27,7 +27,7 @@ function withRequestTimeout<T>(request: PromiseLike<T>, action: string): Promise
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const timeoutRequest = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => {
-      reject(new Error(`${action} is taking too long. Check your connection and try again, or use Mobile OTP.`));
+      reject(new Error(`${action} is taking too long. Check your connection and try again.`));
     }, AUTH_REQUEST_TIMEOUT_MS);
   });
 
@@ -53,6 +53,9 @@ interface AuthError {
 export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }: AuthFormProps) {
   const [method, setAuthMethod] = useState<AuthMethod>('email');
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
+  const [signupStep, setSignupStep] = useState<1 | 2>(1);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
 
   // Form State
   const [fullName, setFullName] = useState('');
@@ -60,13 +63,10 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
   const [password, setPassword] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [address, setAddress] = useState('');
-  const [otp, setOtp] = useState('');
-  const [showOtpField, setShowOtpField] = useState(false);
 
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'idle', text: string }>({ type: 'idle', text: '' });
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  const [isDiagnosticRunning, setIsDiagnosticRunning] = useState(false);
 
   useEffect(() => {
     const invitedEmail = new URLSearchParams(window.location.search).get('email')?.trim();
@@ -92,22 +92,6 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
     }
   };
 
-  const checkNetworkNode = async () => {
-    setIsDiagnosticRunning(true);
-    try {
-        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        if (!url) throw new Error("Supabase URL undefined.");
-        const start = Date.now();
-        await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(AUTH_REQUEST_TIMEOUT_MS) });
-        const latency = Date.now() - start;
-        alert(`Network Uplink: Healthy (${latency}ms)`);
-    } catch {
-        alert(`Network Error: Connection to Supabase failed. Check your internet or ad-blocker.`);
-    } finally {
-        setIsDiagnosticRunning(false);
-    }
-  };
-
   useEffect(() => {
     if (cooldown > 0) {
       const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
@@ -117,6 +101,7 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
 
   useEffect(() => {
     setIsSignUp(initialMode === 'signup');
+    setSignupStep(1);
   }, [initialMode]);
 
   useEffect(() => {
@@ -179,6 +164,29 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    if (isSignUp) {
+      const normalizedPhone = phoneNumber.trim().replace(/[\s()-]/g, '');
+      if (!fullName.trim()) {
+        setMessage({ type: 'error', text: 'Tell us your name.' });
+        return;
+      }
+      if (password.length < 8) {
+        setMessage({ type: 'error', text: 'Password needs at least 8 characters.' });
+        return;
+      }
+      if (!/^(\+?254|0)[17]\d{8}$/.test(normalizedPhone)) {
+        setMessage({ type: 'error', text: 'Enter a Kenyan mobile number, like 0712 345 678.' });
+        return;
+      }
+      if (!address.trim()) {
+        setMessage({ type: 'error', text: 'Add your delivery area.' });
+        return;
+      }
+      if (!ageConfirmed) {
+        setMessage({ type: 'error', text: 'Confirm that you are 18 or over to create an account.' });
+        return;
+      }
+    }
 
     setLoading(true);
     setMessage({ type: 'idle', text: '' });
@@ -216,6 +224,7 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
                   full_name: fullName.trim() || null,
                   phone_number: phoneNumber.trim() || null,
                   address: address.trim() || null,
+                  age_confirmed: ageConfirmed,
                   ...(referralCode ? { referred_by_code: referralCode } : {})
               }
           }
@@ -252,7 +261,7 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
 
         if (error) {
             let errorText = error.message || "Uplink Failure";
-            if (error.message?.includes("Invalid login credentials")) errorText = "Credential Mismatch. Incorrect key or identity not found.";
+            if (error.message?.includes("Invalid login credentials")) errorText = "Email or password is incorrect.";
             setMessage({ type: 'error', text: errorText });
             setLoading(false);
             return;
@@ -281,11 +290,11 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
           errorText = "Network error: Could not reach Supabase. Check your connection and Supabase project URL/key configuration, then try again.";
       }
       if (errorText.toLowerCase().includes('taking too long')) {
-          errorText = err.message || 'Sign-in timed out. Check your connection and try again, or use Mobile OTP.';
+          errorText = err.message || 'Sign-in timed out. Check your connection and try again.';
       }
 
-      if (err.code === 'over_email_send_rate_limit' || err.code === 'over_sms_send_rate_limit') {
-          errorText = "Rate Limit Node Active. Please wait or try Google Social Login below.";
+      if (err.code === 'over_email_send_rate_limit') {
+          errorText = "Too many email requests. Please wait before trying again.";
           setCooldown(60);
       }
 
@@ -295,117 +304,12 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
       }
 
       if (err.message?.includes("Invalid login credentials")) {
-          errorText = "Credential Mismatch. Incorrect key or identity not found.";
+          errorText = "Email or password is incorrect.";
       }
 
       setMessage({ type: 'error', text: errorText });
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handlePhoneOTP = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (loading) return;
-
-    setLoading(true);
-    setMessage({ type: 'idle', text: '' });
-
-    try {
-        if (!supabase) throw new Error('Supabase not configured.');
-
-        const cleanPhone = phoneNumber.startsWith('+') ? phoneNumber : `+254${phoneNumber.replace(/^0/, '')}`;
-
-        if (!showOtpField) {
-            const referralCode = isSignUp ? sessionStorage.getItem('ob_referral_code') : null;
-            const { error } = await withRequestTimeout(supabase.auth.signInWithOtp({
-                phone: cleanPhone,
-                options: {
-                    data: {
-                        phone_number: cleanPhone,
-                        ...(isSignUp ? {
-                            full_name: fullName.trim() || null,
-                            address: address.trim() || null
-                        } : {}),
-                        ...(referralCode ? { referred_by_code: referralCode } : {})
-                    }
-                }
-            }), 'Verification code request');
-            if (error) throw error;
-
-            setShowOtpField(true);
-            setMessage({ type: 'success', text: 'Verification code sent via SMS.' });
-        } else {
-            const { data, error } = await withRequestTimeout(supabase.auth.verifyOtp({
-                phone: cleanPhone,
-                token: otp.trim(),
-                type: 'sms'
-            }), 'Phone verification');
-            if (error) throw error;
-
-            if (data.user) {
-                const profileUpdates = {
-                    phone_number: cleanPhone,
-                    ...(isSignUp && fullName.trim() ? { full_name: fullName.trim() } : {}),
-                    ...(isSignUp && address.trim() ? { address: address.trim() } : {})
-                };
-                let profileSaved = true;
-                const { data: existingProfile, error: profileError } = await withRequestTimeout(supabase.from('profiles')
-                    .update(profileUpdates)
-                    .eq('id', data.user.id)
-                    .select('id')
-                    .maybeSingle(), 'Profile update');
-                if (profileError) {
-                    console.error('[AuthForm] Could not save verified phone account details:', profileError);
-                    profileSaved = false;
-                } else if (!existingProfile) {
-                    const { error: insertError } = await withRequestTimeout(supabase.from('profiles').insert({
-                        id: data.user.id,
-                        email: data.user.email || null,
-                        ...profileUpdates
-                    }), 'Profile creation');
-                    if (insertError) {
-                        console.error('[AuthForm] Could not create profile for verified phone account:', insertError);
-                        profileSaved = false;
-                    }
-                }
-                void handleIdentityStitching(data.user.id);
-                void OB_OS.track('USER_LOGIN', { userId: data.user.id })
-                  .catch(trackError => console.warn('[AuthForm] Sign-in analytics could not be recorded:', trackError));
-                void syncWaitlistConversion(data.session?.access_token);
-                void registerReferral(data.session?.access_token, data.user.user_metadata?.referred_by_code);
-                if (!profileSaved) {
-                    setMessage({
-                        type: 'error',
-                        text: 'Your account is ready, but your contact details could not be saved to the profile. You can continue and update them in Profile.'
-                    });
-                } else {
-                    setMessage({ type: 'success', text: isSignUp ? 'Identity Established! Synchronizing...' : 'Access Granted. Entering Vault...' });
-                }
-                if (onSuccess) {
-                    setTimeout(() => onSuccess(data.user!.id), 500);
-                }
-            }
-        }
-    } catch (error: unknown) {
-        const err = error as AuthError;
-        let errorText = err.message || "Uplink Failure";
-
-        if (errorText.toLowerCase().includes('failed to fetch')) {
-            errorText = "Network Error: Cannot reach Supabase. Check your connection.";
-        }
-        if (errorText.toLowerCase().includes('taking too long')) {
-            errorText = err.message || 'This request timed out. Check your connection and try again.';
-        }
-
-        if (err.code === 'over_sms_send_rate_limit') {
-            errorText = "SMS Rate Limit Hit. Try again in 60 seconds.";
-            setCooldown(60);
-        }
-
-        setMessage({ type: 'error', text: errorText });
-    } finally {
-        setLoading(false);
     }
   };
 
@@ -433,283 +337,342 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
     }
   };
 
+  const continueSignup = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setMessage({ type: 'idle', text: '' });
+    setSignupStep(2);
+  };
+
+  const switchAuthMode = (signup: boolean) => {
+    setIsSignUp(signup);
+    setSignupStep(1);
+    setAgeConfirmed(false);
+    setAuthMethod('email');
+    setIsRecovering(false);
+    setMessage({ type: 'idle', text: '' });
+  };
+
   return (
-    <div className="w-full max-w-md mx-auto p-6 sm:p-10 bg-white rounded-[2rem] sm:rounded-[3.5rem] border border-slate-100 shadow-[0_40px_100px_-20px_rgba(0,0,0,0.1)] space-y-8 sm:y-12 animate-in zoom-in-95 duration-700">
-
-      {/* HEADER NODE */}
-      <div className="text-center space-y-4">
-          <div className="mx-auto h-16 w-16 rounded-3xl bg-primary/10 flex items-center justify-center text-primary shadow-sm border border-primary/10 animate-in fade-in slide-in-from-top-4 duration-1000">
-              <ShieldCheck size={36} strokeWidth={2.5} />
-          </div>
-          <div className="space-y-1">
-              <h2 className="text-4xl font-black text-[#1A202C] uppercase tracking-tighter leading-none italic">
-                {isSignUp ? 'Join Grid' : 'Enter Vault'}
-              </h2>
-              <p className="text-[10px] font-black uppercase text-slate-400 tracking-[0.4em]">Establish Protocol Connection</p>
-          </div>
+    <div className="mx-auto w-full max-w-[380px] rounded-3xl border border-slate-100 bg-white p-6 shadow-[0_24px_60px_rgba(15,23,42,0.12)] sm:p-7">
+      <div className="text-xl font-extrabold tracking-tight text-slate-900">
+        ONLINE<span className="text-amber-500">BAR</span>
       </div>
 
-      {/* METHOD SELECTOR */}
-      <div className="flex p-1.5 bg-slate-50 rounded-[1.5rem] border border-slate-100 shadow-inner">
-          <button
-            onClick={() => { setAuthMethod('email'); setShowOtpField(false); }}
-            className={cn(
-                "flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all",
-                method === 'email' ? "bg-white text-[#1A202C] shadow-md scale-[1.02]" : "text-slate-400 hover:text-slate-600"
-            )}
-          >
-              Secure Email
-          </button>
-          <button
-            onClick={() => { setAuthMethod('phone'); setShowOtpField(false); }}
-            className={cn(
-                "flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all",
-                method === 'phone' ? "bg-white text-[#1A202C] shadow-md scale-[1.02]" : "text-slate-400 hover:text-slate-600"
-            )}
-          >
-              Mobile OTP
-          </button>
-      </div>
+      <header className="mb-5 mt-4">
+        <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-slate-900">
+          {isRecovering ? 'Forgot password?' : isSignUp ? (signupStep === 1 ? 'Join the bar 🥂' : 'Where do we deliver? 🛵') : 'Welcome back'}
+        </h1>
+        <p className="mt-1 text-sm text-slate-600">
+          {isRecovering
+            ? 'Enter your email and we’ll send a password reset link.'
+            : isSignUp
+              ? signupStep === 1 ? 'Create your account in two quick steps.' : 'Almost there. Add your delivery details.'
+              : 'Sign in to order and track your drinks.'}
+        </p>
+      </header>
 
-      {/* FORM INTERFACE */}
-      <div className="min-h-[300px]">
-          {isRecovering ? (
-              <form onSubmit={handleRecovery} className="space-y-6 sm:space-y-8 animate-in zoom-in-95 duration-500 text-left">
-                  <div className="space-y-2 text-center">
-                      <h3 className="text-2xl font-black text-[#1A202C] uppercase tracking-tighter">Retrieve Account</h3>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Enter your registered email to receive a secure recovery key</p>
-                  </div>
-
-                  <div className="space-y-3">
-                      <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Protocol Email</label>
-                      <div className="relative">
-                          <Input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="PATRON@ONLINEBAR.CO.KE" className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black uppercase text-sm focus:bg-white transition-all shadow-inner" />
-                          <Mail className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                      </div>
-                  </div>
-
-                  <Button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full h-20 rounded-[1.8rem] bg-slate-900 text-white font-black uppercase text-xs tracking-[0.3em] shadow-2xl hover:bg-primary transition-all active:scale-95 flex items-center justify-center gap-3 border-none"
-                  >
-                      {loading ? <Loader2 className="animate-spin h-5 w-5" /> : 'Transmit Recovery Key'}
-                  </Button>
-
-                  <button
-                      type="button"
-                      onClick={() => { setIsRecovering(false); setMessage({ type: 'idle', text: '' }); }}
-                      className="w-full text-center text-[10px] font-black uppercase text-slate-400 hover:text-primary transition-colors tracking-widest"
-                  >
-                      &larr; Return to Vault Login
-                  </button>
-              </form>
-          ) : method === 'email' ? (
-              <form onSubmit={handleEmailAuth} className="space-y-6 sm:space-y-8">
-                {isSignUp && (
-                  <div className="space-y-6 animate-in slide-in-from-top-4 duration-500">
-                    <div className="space-y-3">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Patron Name</label>
-                        <div className="relative">
-                            <Input value={fullName} onChange={e => setFullName(e.target.value)} placeholder="FULL NAME" required className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black uppercase text-sm focus:bg-white transition-all shadow-inner" />
-                            <Globe className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                        </div>
-                    </div>
-                    <div className="space-y-3">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Phone Number</label>
-                        <div className="relative">
-                            <Input type="tel" inputMode="tel" autoComplete="tel" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="07XXXXXXXX" required maxLength={40} className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-bold text-sm focus:bg-white transition-all shadow-inner" />
-                            <Smartphone className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                        </div>
-                    </div>
-                    <div className="space-y-3">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Delivery Node</label>
-                        <div className="relative">
-                            <Input required value={address} onChange={e => setAddress(e.target.value)} placeholder="E.G. KILIMANI, NAIROBI" className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black uppercase text-sm focus:bg-white transition-all shadow-inner" />
-                            <MapPin className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                        </div>
-                    </div>
-                  </div>
-                )}
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Protocol Email</label>
-                  <div className="relative">
-                      <Input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="PATRON@ONLINEBAR.CO.KE" className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black uppercase text-sm focus:bg-white transition-all shadow-inner" />
-                      <Mail className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Secret Key</label>
-                  <div className="relative">
-                      <Input type="password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black text-sm focus:bg-white transition-all shadow-inner" />
-                      <Lock className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                  </div>
-                </div>
-
-                {!isSignUp && (
-                    <div className="flex justify-between items-center px-1">
-                        <button
-                            type="button"
-                            onClick={() => { setIsRecovering(true); setMessage({ type: 'idle', text: '' }); }}
-                            className="text-[9px] font-black uppercase text-primary hover:underline tracking-widest"
-                        >
-                            Retrieve Account?
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => { setIsRecovering(true); setMessage({ type: 'idle', text: '' }); }}
-                            className="text-[9px] font-black uppercase text-slate-300 hover:text-primary transition-colors tracking-widest"
-                        >
-                            Lost your key?
-                        </button>
-                    </div>
-                )}
-
-                <Button
-                    type="submit"
-                    disabled={loading || cooldown > 0}
-                    className="w-full h-20 rounded-[1.8rem] bg-slate-900 text-white font-black uppercase text-xs tracking-[0.3em] shadow-2xl hover:bg-primary transition-all active:scale-95 flex items-center justify-center gap-3 mt-6 border-none"
-                >
-                    {loading
-                      ? <><Loader2 className="h-5 w-5 animate-spin" /> <span>{isSignUp ? 'Creating account…' : 'Signing in…'}</span></>
-                      : cooldown > 0 ? `LOCKED (${cooldown}s)` : (isSignUp ? 'Initialize Profile' : 'Authorize Entrance')}
-                </Button>
-              </form>
-          ) : (
-              <form onSubmit={handlePhoneOTP} className="space-y-8">
-                  {isSignUp && (
-                    <>
-                      <div className="space-y-3">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Full Name</label>
-                        <Input required maxLength={120} value={fullName} onChange={event => setFullName(event.target.value)} placeholder="FULL NAME" className="h-14 rounded-2xl bg-slate-50 border-slate-100 px-5 font-bold focus:bg-white transition-all shadow-inner" />
-                      </div>
-                      <div className="space-y-3">
-                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Delivery Address</label>
-                        <Input required maxLength={300} value={address} onChange={event => setAddress(event.target.value)} placeholder="BUILDING OR ESTATE, NAIROBI" className="h-14 rounded-2xl bg-slate-50 border-slate-100 px-5 font-bold focus:bg-white transition-all shadow-inner" />
-                      </div>
-                    </>
-                  )}
-                  <div className="space-y-3">
-                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1 tracking-widest">Mobile Uplink</label>
-                    <div className="relative">
-                        <Input required value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="07XXXXXXXX" className="h-16 rounded-2xl bg-slate-50 border-slate-100 pl-14 font-black text-xl tracking-widest focus:bg-white transition-all shadow-inner" disabled={showOtpField} />
-                        <Smartphone className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-300" />
-                    </div>
-                  </div>
-                  {showOtpField && (
-                    <div className="space-y-4 animate-in slide-in-from-top-4 duration-500">
-                        <label className="text-[10px] font-black uppercase text-primary ml-1 animate-pulse tracking-[0.2em]">Synchronizing: Enter Code</label>
-                        <div className="relative">
-                            <Input required value={otp} onChange={e => setOtp(e.target.value)} placeholder="XXXXXX" maxLength={6} className="h-20 rounded-3xl bg-primary/5 border-primary/20 text-center font-black text-3xl tracking-[0.6em] text-primary focus:ring-4 focus:ring-primary/10 transition-all shadow-inner" />
-                            <Key className="absolute left-5 top-1/2 -translate-y-1/2 h-5 w-5 text-primary/30" />
-                        </div>
-                    </div>
-                  )}
-                  <Button
-                    type="submit"
-                    disabled={loading || cooldown > 0}
-                    className="w-full h-20 rounded-[1.8rem] bg-slate-900 text-white font-black uppercase text-xs tracking-[0.3em] shadow-2xl hover:bg-primary transition-all active:scale-95 border-none"
-                >
-                      {loading ? <Loader2 className="animate-spin h-5 w-5" /> : (showOtpField ? 'Verify Identity' : 'Transmit Access Code')}
-                  </Button>
-                  {showOtpField && <button type="button" onClick={() => setShowOtpField(false)} className="w-full text-[9px] font-black uppercase text-slate-300 hover:text-primary transition-colors tracking-widest">Change Phone Node</button>}
-              </form>
-          )}
-      </div>
-
-      {/* FEEDBACK NODE */}
-      {message.text && (
-          <div className="space-y-6 animate-in fade-in zoom-in-95 duration-500">
-              <div className={cn(
-                  "p-8 rounded-[2rem] border-2 text-center relative overflow-hidden",
-                  message.type === 'success' ? "bg-emerald-50 border-emerald-100 text-emerald-600" : "bg-rose-50 border-rose-100 text-rose-600"
-              )}>
-                  <div className="relative z-10 space-y-4">
-                      <div className="flex justify-center">
-                          {message.type === 'error' ? <AlertCircle size={32} /> : <ShieldCheck size={32} />}
-                      </div>
-                      <p className="text-[11px] font-black uppercase tracking-widest leading-relaxed italic">{message.text}</p>
-
-                      {message.text.includes("already exists") && (
-                          <div className="space-y-4 animate-in slide-in-from-bottom-2 duration-700">
-                              <div className="h-px bg-rose-200/50 w-full" />
-                              <p className="text-[9px] font-bold text-rose-400 uppercase tracking-widest">Protocol Signal: Identity detected in vault.</p>
-                              <Button
-                                onClick={() => { setIsSignUp(false); setMessage({ type: 'idle', text: '' }); }}
-                                className="w-full h-14 rounded-xl bg-rose-600 text-white font-black uppercase text-[10px] shadow-xl shadow-rose-200 hover:bg-rose-700 transition-all active:scale-95 border-none flex items-center justify-center gap-2"
-                              >
-                                Switch to Vault Login <ArrowRight size={14} className="ml-2" />
-                              </Button>
-                          </div>
-                      )}
-
-                      {(message.text.toLowerCase().includes("network error") || message.text.toLowerCase().includes("critical error")) && (
-                          <Button
-                            variant="outline"
-                            onClick={checkNetworkNode}
-                            disabled={isDiagnosticRunning}
-                            className="h-12 rounded-xl border-rose-200 text-rose-600 font-black uppercase text-[10px] px-6 hover:bg-rose-100 transition-all flex items-center gap-2 mx-auto mt-4"
-                          >
-                            {isDiagnosticRunning ? <Loader2 className="animate-spin h-3 w-3" /> : <WifiOff size={14} />}
-                            {isDiagnosticRunning ? 'Pinging Node...' : 'Run Network Diagnostic'}
-                          </Button>
-                      )}
-                  </div>
-              </div>
-
-          </div>
-      )}
-
-      {/* FOOTER ACTIONS */}
-      <div className="pt-8 border-t border-slate-100 space-y-6">
-          <div className="relative flex justify-center text-[9px] uppercase font-black tracking-[0.5em] text-slate-300">
-              <span className="bg-white px-6">Social Uplink</span>
-          </div>
-
+      {!isRecovering && (
+        <div role="tablist" aria-label="Sign-in method" className="mb-5 flex rounded-xl bg-slate-100 p-1">
           <button
             type="button"
-          disabled={loading}
-          onClick={async () => {
-              if (!supabase) return;
+            role="tab"
+            aria-selected={method === 'email'}
+            onClick={() => { setAuthMethod('email'); setMessage({ type: 'idle', text: '' }); }}
+            className={cn(
+              'flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition',
+              method === 'email' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            Email
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={method === 'phone'}
+            aria-label="Phone sign-in, coming soon"
+            onClick={() => { setAuthMethod('phone'); setMessage({ type: 'idle', text: '' }); }}
+            className={cn(
+              'flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition',
+              method === 'phone' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            )}
+          >
+            Phone <span className="text-xs text-slate-500">· soon</span>
+          </button>
+        </div>
+      )}
+
+      {isSignUp && !isRecovering && method === 'email' && (
+        <div className="mb-5" aria-label={`Sign-up step ${signupStep} of 2`}>
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <div className={cn('h-full rounded-full bg-amber-400 transition-all', signupStep === 1 ? 'w-1/2' : 'w-full')} />
+          </div>
+        </div>
+      )}
+
+      {isRecovering ? (
+        <form onSubmit={handleRecovery} className="space-y-4">
+          <label htmlFor="auth-email" className="block text-sm font-semibold text-slate-800">Email</label>
+          <div className="relative">
+            <Input
+              id="auth-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              className="h-12 rounded-xl border-slate-300 pr-10 text-base"
+            />
+            <Mail className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <Button type="submit" disabled={loading} className="h-12 w-full rounded-xl bg-amber-400 font-extrabold text-slate-900 hover:bg-amber-500">
+            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Send reset link'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => { setIsRecovering(false); setMessage({ type: 'idle', text: '' }); }}
+            className="w-full py-2 text-sm font-semibold text-amber-800 hover:underline"
+          >
+            Back to sign in
+          </button>
+        </form>
+      ) : method === 'phone' ? (
+        <div className="space-y-4 rounded-xl bg-amber-50 p-4 text-sm text-slate-800" role="status">
+          <p><strong>Coming soon.</strong> Phone sign-in isn’t ready yet. Use your email to sign in for now.</p>
+          <Button
+            type="button"
+            onClick={() => setAuthMethod('email')}
+            className="h-12 w-full rounded-xl bg-amber-400 font-extrabold text-slate-900 hover:bg-amber-500"
+          >
+            Use email instead
+          </Button>
+        </div>
+      ) : isSignUp ? signupStep === 1 ? (
+        <form onSubmit={continueSignup} className="space-y-3">
+          <label htmlFor="auth-name" className="block text-sm font-semibold text-slate-800">Full name</label>
+          <div className="relative">
+            <Input
+              id="auth-name"
+              autoComplete="name"
+              maxLength={120}
+              required
+              value={fullName}
+              onChange={event => setFullName(event.target.value)}
+              placeholder="Jane Wanjiku"
+              className="h-12 rounded-xl border-slate-300 pl-10 text-base"
+            />
+            <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <label htmlFor="auth-email" className="block pt-1 text-sm font-semibold text-slate-800">Email</label>
+          <div className="relative">
+            <Input
+              id="auth-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              className="h-12 rounded-xl border-slate-300 pr-10 text-base"
+            />
+            <Mail className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <label htmlFor="auth-password" className="block pt-1 text-sm font-semibold text-slate-800">Password</label>
+          <div className="relative">
+            <Input
+              id="auth-password"
+              type={passwordVisible ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              placeholder="At least 8 characters"
+              className="h-12 rounded-xl border-slate-300 px-10 pr-12 text-base"
+            />
+            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <button type="button" onClick={() => setPasswordVisible(visible => !visible)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" aria-label={passwordVisible ? 'Hide password' : 'Show password'}>
+              {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          <Button type="submit" className="mt-2 h-[50px] w-full rounded-xl bg-amber-400 font-extrabold text-slate-900 hover:bg-amber-500">
+            Continue <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={handleEmailAuth} className="space-y-3">
+          <label htmlFor="auth-phone" className="block text-sm font-semibold text-slate-800">Phone number</label>
+          <div className="relative">
+            <Input
+              id="auth-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={40}
+              required
+              value={phoneNumber}
+              onChange={event => setPhoneNumber(event.target.value)}
+              placeholder="0712 345 678"
+              className="h-12 rounded-xl border-slate-300 pl-10 text-base"
+            />
+            <Smartphone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <label htmlFor="auth-address" className="block pt-1 text-sm font-semibold text-slate-800">Delivery area</label>
+          <div className="relative">
+            <Input
+              id="auth-address"
+              autoComplete="address-level2"
+              maxLength={300}
+              required
+              value={address}
+              onChange={event => setAddress(event.target.value)}
+              placeholder="e.g. Kilimani"
+              className="h-12 rounded-xl border-slate-300 pl-10 text-base"
+            />
+            <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <label className="flex items-start gap-2 py-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              required
+              checked={ageConfirmed}
+              onChange={event => setAgeConfirmed(event.target.checked)}
+              className="mt-1 h-4 w-4 accent-amber-500"
+            />
+            I’m 18 or over
+          </label>
+          <div className="flex gap-3 pt-1">
+            <Button type="button" variant="outline" onClick={() => setSignupStep(1)} className="h-[50px] flex-1 rounded-xl border-slate-300">
+              Back
+            </Button>
+            <Button type="submit" disabled={loading || cooldown > 0} className="h-[50px] flex-[2] rounded-xl bg-amber-400 font-extrabold text-slate-900 hover:bg-amber-500">
+              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Create account'}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <form onSubmit={handleEmailAuth} className="space-y-3">
+          <label htmlFor="auth-email" className="block text-sm font-semibold text-slate-800">Email</label>
+          <div className="relative">
+            <Input
+              id="auth-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              placeholder="you@example.com"
+              className="h-12 rounded-xl border-slate-300 pr-10 text-base"
+            />
+            <Mail className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          </div>
+          <div className="flex items-center justify-between pt-1">
+            <label htmlFor="auth-password" className="text-sm font-semibold text-slate-800">Password</label>
+            <button type="button" onClick={() => { setIsRecovering(true); setMessage({ type: 'idle', text: '' }); }} className="text-sm font-semibold text-amber-800 hover:underline">
+              Forgot password?
+            </button>
+          </div>
+          <div className="relative">
+            <Input
+              id="auth-password"
+              type={passwordVisible ? 'text' : 'password'}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              placeholder="Your password"
+              className="h-12 rounded-xl border-slate-300 px-10 pr-12 text-base"
+            />
+            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <button type="button" onClick={() => setPasswordVisible(visible => !visible)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500" aria-label={passwordVisible ? 'Hide password' : 'Show password'}>
+              {passwordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          <Button type="submit" disabled={loading || cooldown > 0} className="mt-2 h-[50px] w-full rounded-xl bg-amber-400 font-extrabold text-slate-900 hover:bg-amber-500">
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Signing in…</> : cooldown > 0 ? `Try again in ${cooldown}s` : 'Sign in'}
+          </Button>
+        </form>
+      )}
+
+      {message.text && (
+        <div role={message.type === 'error' ? 'alert' : 'status'} className={cn(
+          'mt-4 rounded-xl border px-3 py-2 text-sm',
+          message.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+        )}>
+          <div className="flex items-start gap-2">
+            {message.type === 'error'
+              ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              : <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            <p>{message.text}</p>
+          </div>
+          {message.text.includes('already exists') && (
+            <button type="button" onClick={() => switchAuthMode(false)} className="mt-2 font-semibold underline">
+              Sign in instead
+            </button>
+          )}
+        </div>
+      )}
+
+      {method === 'email' && !isRecovering && (
+        <>
+          <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            OR CONTINUE WITH
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={async () => {
+              if (!supabase) {
+                setMessage({ type: 'error', text: 'Google sign-in is not configured. Use email instead.' });
+                return;
+              }
               setLoading(true);
               try {
-                    const redirectUrl = new URL('/auth/callback', window.location.origin);
-                    redirectUrl.searchParams.set('next', returnTo || '/profile');
-                    const referralCode = sessionStorage.getItem('ob_referral_code');
-                    if (isSignUp && referralCode) redirectUrl.searchParams.set('ref', referralCode);
-                    const { error } = await withRequestTimeout(supabase.auth.signInWithOAuth({
-                      provider: 'google',
-                      options: { redirectTo: redirectUrl.toString() }
-                    }), 'Google sign-in');
-                    if (error) throw error;
-                } catch (err: unknown) {
-                    setMessage({ type: 'error', text: (err as Error).message });
-                } finally {
-                    setLoading(false);
-                }
+                const redirectUrl = new URL('/auth/callback', window.location.origin);
+                redirectUrl.searchParams.set('next', returnTo || '/profile');
+                const referralCode = sessionStorage.getItem('ob_referral_code');
+                if (isSignUp && referralCode) redirectUrl.searchParams.set('ref', referralCode);
+                const { error } = await withRequestTimeout(supabase.auth.signInWithOAuth({
+                  provider: 'google',
+                  options: { redirectTo: redirectUrl.toString() }
+                }), 'Google sign-in');
+                if (error) throw error;
+              } catch (error: unknown) {
+                setMessage({ type: 'error', text: (error as Error).message || 'Google sign-in could not be started.' });
+              } finally {
+                setLoading(false);
+              }
             }}
-            className="w-full h-18 bg-white border-2 border-slate-100 rounded-2xl flex items-center justify-center gap-4 hover:bg-slate-50 hover:border-slate-200 transition-all group active:scale-[0.98] shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <svg className="h-5 w-5 group-hover:scale-110 transition-transform" viewBox="0 0 24 24">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+              <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                 <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                 <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
                 <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-            </svg>}
-            <span className="text-[11px] font-black uppercase tracking-widest text-[#1A202C]">{loading ? 'Connecting…' : 'Authenticate with Google'}</span>
+              </svg>
+            )}
+            Continue with Google
           </button>
+        </>
+      )}
 
-          <button
-            onClick={() => { setIsSignUp(!isSignUp); setMessage({ type: 'idle', text: '' }); }}
-            className="w-full text-center text-[10px] font-black uppercase text-slate-400 hover:text-primary transition-colors tracking-[0.2em] italic"
-          >
-            {isSignUp ? 'Member already? Enter Vault' : 'New Patron? Initialize Identity'}
-          </button>
-      </div>
+      {!isRecovering && method === 'email' && (
+        <button
+          type="button"
+          onClick={() => switchAuthMode(!isSignUp)}
+          className="mt-5 w-full py-2 text-sm font-semibold text-amber-800 hover:underline"
+        >
+          {isSignUp ? 'Already have an account? Sign in' : 'New here? Create account'}
+        </button>
+      )}
 
-      {/* Decorative Accents */}
-      <div className="absolute -top-10 -right-10 h-40 w-40 bg-primary/5 rounded-full blur-3xl -z-10 animate-pulse" />
-      <div className="absolute -bottom-10 -left-10 h-40 w-40 bg-indigo-50/20 rounded-full blur-3xl -z-10" />
+      <p className="mt-4 text-center text-xs text-slate-500">
+        18+ only for alcohol products. Phone sign-in is coming soon.
+      </p>
     </div>
   );
 }

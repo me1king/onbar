@@ -42,7 +42,7 @@ const preferenceOptions: Array<{
     }
 ];
 
-export default function CookieConsentBanner() {
+export default function CookieConsentBanner({ compactLauncher = false }: { compactLauncher?: boolean }) {
     const [isVisible, setIsVisible] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const [prefs, setPrefs] = useState<ConsentPreferences>(getLocalConsent());
@@ -120,6 +120,22 @@ export default function CookieConsentBanner() {
     };
 
     if (!isVisible) {
+        if (compactLauncher) {
+            return (
+                <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-[2000] flex max-w-[min(24rem,calc(100vw-2rem))] flex-col items-end gap-2">
+                    {saveError && <p role="status" className="rounded-lg bg-white p-3 text-xs text-rose-800 shadow-lg">{saveError}</p>}
+                    <button
+                        type="button"
+                        onClick={() => setIsVisible(true)}
+                        aria-label="Privacy settings"
+                        title="Privacy settings"
+                        className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-lg hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                        <Settings size={17} aria-hidden="true" />
+                    </button>
+                </div>
+            );
+        }
         return (
             <div className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-[2000] flex max-w-[min(24rem,calc(100vw-2rem))] flex-col items-end gap-2 sm:bottom-24 sm:right-6">
                 {saveError && <p role="status" className="rounded-lg bg-white p-3 text-xs text-rose-800 shadow-lg">{saveError}</p>}

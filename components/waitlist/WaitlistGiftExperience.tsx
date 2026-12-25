@@ -13,6 +13,7 @@ export default function WaitlistGiftExperience() {
   const pathname = usePathname();
   const previousPathname = useRef(pathname);
   const isAdminRoute = pathname?.startsWith('/lord') || pathname?.startsWith('/admin');
+  const isFocusedQuiz = pathname === '/find-your-pour';
 
   const loadGiftStatus = useCallback(async (session: Session | null) => {
     if (!session) {
@@ -127,7 +128,7 @@ export default function WaitlistGiftExperience() {
 
   return (
     <>
-      {eligible && !isAdminRoute && (
+      {eligible && !isAdminRoute && !isFocusedQuiz && (
         <div className="sticky top-0 z-[110] border-b border-amber-300 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-100 px-4 py-2.5 text-slate-950 shadow-sm">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs sm:text-sm">
             <Gift size={16} className="shrink-0 text-amber-900" />
@@ -139,7 +140,7 @@ export default function WaitlistGiftExperience() {
         </div>
       )}
 
-      {welcomeOpen && (
+      {welcomeOpen && !isFocusedQuiz && (
         <div className="fixed inset-0 z-[2200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" role="presentation">
           <section
             role="dialog"

@@ -52,6 +52,7 @@ import { isSpiritProductCategory, spiritCategoryPostgrestFilter } from '@/lib/pr
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
 import { setAnalyticsProvider } from '@/lib/analyticsProvider';
 import ConnectionDiagnostics from '@/components/admin/ConnectionDiagnostics';
+import PayHeroPaymentHealth from '@/components/admin/PayHeroPaymentHealth';
 import ChristmasModeControls from '@/components/admin/ChristmasModeControls';
 import { DEFAULT_CHRISTMAS_MODE, normalizeChristmasMode } from '@/lib/christmasMode';
 import {
@@ -1809,6 +1810,7 @@ export default function AdminSettingsPage() {
                     {activeTab === 'integrations' && (
                         <div className="space-y-8 animate-in fade-in slide-in-from-left-4 duration-500 text-left">
                             <ConnectionDiagnostics />
+                            <PayHeroPaymentHealth />
 
                             <Card className="space-y-6 rounded-[2rem] border border-violet-100 bg-gradient-to-br from-white to-violet-50 p-6 shadow-sm sm:p-8">
                                 <div>
