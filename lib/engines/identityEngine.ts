@@ -122,3 +122,22 @@ export function canAccessRoute(
     );
     return match ? isAllowed(match[1]) : false;
 }
+
+export function getAdminLandingPath(
+    role: Role | string,
+    permissions: Record<string, boolean | string[]> = {}
+): string {
+    const candidates = [
+        '/lord',
+        '/lord/orders',
+        '/lord/inventory',
+        '/lord/communications',
+        '/lord/marketing',
+        '/lord/payouts',
+        '/lord/staff',
+        '/lord/audit',
+        '/lord/settings'
+    ];
+    return candidates.find(path => canAccessRoute(role, path, permissions))
+        || '/lord/login?reason=no-access';
+}

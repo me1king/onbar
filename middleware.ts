@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionCookie } from '@/lib/adminAuth';
-import { canAccessRoute } from '@/lib/engines/identityEngine';
+import { canAccessRoute, getAdminLandingPath } from '@/lib/engines/identityEngine';
 import { isPublicSiteLocked, parsePublicLaunchGate } from '@/lib/publicLaunchGate';
 
 const launchGateExemptPaths = [
@@ -181,7 +181,10 @@ export async function middleware(request: NextRequest) {
           // Enhanced RBAC Check
           if (!canAccessRoute(sessionData.role, pathname, sessionData.permissions)) {
               console.warn(`🛑 RBAC REJECTION: Role ${sessionData.role} attempted to access ${pathname}`);
-              return NextResponse.redirect(new URL('/lord', request.url));
+              return NextResponse.redirect(new URL(
+                getAdminLandingPath(sessionData.role, sessionData.permissions),
+                request.url
+              ));
           }
       }
 

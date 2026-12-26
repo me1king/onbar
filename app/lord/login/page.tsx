@@ -93,6 +93,12 @@ function AdminLoginContent() {
           </p>
         </div>
 
+        {searchParams?.get('reason') === 'no-access' && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center text-sm text-amber-900" role="alert">
+            This account has no admin sections assigned. Contact an owner or sign in with an authorized account.
+          </div>
+        )}
+
         <div className="flex p-1 bg-slate-50 rounded-2xl border border-slate-100">
             <button
                 onClick={() => setMode('pin')}
