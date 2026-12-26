@@ -18,7 +18,6 @@ const PERMISSION_FIELDS = [
   'can_manage_marketing',
   'can_manage_kitchen'
 ] as const;
-
 function sanitizeRoute(value: unknown) {
   if (typeof value !== 'string' || value.length > 1000 || !value.startsWith('/lord')) return null;
   const pathname = value.split(/[?#]/, 1)[0];
@@ -36,6 +35,31 @@ function sanitizeRoute(value: unknown) {
     return segment;
   });
   return safeSegments.join('/').slice(0, 200);
+}
+
+function sanitizeMutationTarget(value: unknown) {
+  if (typeof value !== 'string' || value.length > 1000) return null;
+  const pathname = value.split(/[?#]/, 1)[0];
+  if (
+    (!pathname.startsWith('/api/admin/') && !pathname.startsWith('/rest/v1/'))
+    || ['/api/admin/audit-logs', '/api/admin/staff-activity', '/api/admin/login', '/api/admin/logout', '/api/admin/staff'].includes(pathname)
+    || pathname.startsWith('/api/admin/staff/')
+    || pathname.startsWith('/rest/v1/audit_logs')
+  ) return null;
+  const segments = pathname.split('/');
+  const safeSegments = segments.map((segment, index) => {
+    if (!segment) return '';
+    if (index > 3 && (
+      /^[0-9]+$/.test(segment)
+      || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(segment)
+      || segment.includes('@')
+      || segment.length > 60
+      || !/^[a-z0-9._~-]+$/i.test(segment)
+    )) return ':id';
+    return segment;
+  });
+  const safePath = safeSegments.join('/');
+  return safePath.length <= 300 ? safePath : null;
 }
 
 function migrationError(error: { code?: string; message?: string }) {
@@ -57,7 +81,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Staff activity database access is not configured.' }, { status: 503 });
   }
 
-  let body: { event?: unknown; sessionId?: unknown; route?: unknown; activeSeconds?: unknown };
+  let body: {
+    event?: unknown;
+    sessionId?: unknown;
+    route?: unknown;
+    activeSeconds?: unknown;
+    mutation?: unknown;
+  };
   try {
     const text = await request.text();
     if (text.length > 4096) return NextResponse.json({ error: 'Activity event is too large.' }, { status: 413 });
@@ -69,13 +99,33 @@ export async function POST(request: Request) {
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
   const route = sanitizeRoute(body.route);
   const activeSeconds = body.activeSeconds === undefined ? 0 : body.activeSeconds;
+  const mutation = typeof body.mutation === 'object' && body.mutation !== null && !Array.isArray(body.mutation)
+    ? body.mutation as Record<string, unknown>
+    : null;
+  const method = mutation?.method;
+  const target = sanitizeMutationTarget(mutation?.target);
+  const source = mutation?.source;
+  const status = mutation?.status;
+  const resourceIdValue = mutation?.resourceId;
+  const resourceId = typeof resourceIdValue === 'string'
+      && (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(resourceIdValue) || /^\d{1,20}$/.test(resourceIdValue))
+    ? resourceIdValue
+    : null;
   if (
-    !['start', 'heartbeat', 'end'].includes(String(event))
+    !['start', 'heartbeat', 'end', 'action'].includes(String(event))
     || !SESSION_ID_PATTERN.test(sessionId)
     || !route
     || !Number.isSafeInteger(activeSeconds)
     || (activeSeconds as number) < 0
     || (activeSeconds as number) > 60
+    || (event === 'action' && (
+      !['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method))
+      || !target
+      || !['admin_api', 'supabase_rest'].includes(String(source))
+      || !Number.isSafeInteger(status)
+      || ((status as number) !== 0 && (status as number) < 100)
+      || (status as number) > 599
+    ))
   ) {
     return NextResponse.json({ error: 'Invalid staff activity event.' }, { status: 400 });
   }
@@ -105,6 +155,39 @@ export async function POST(request: Request) {
     staff.role,
     ...PERMISSION_FIELDS.map(field => staff[field] === true)
   ]);
+
+  if (event === 'action') {
+    const action = method === 'DELETE'
+      ? 'ADMIN_RESOURCE_DELETE'
+      : method === 'PATCH' || method === 'PUT'
+        ? 'ADMIN_RESOURCE_UPDATE'
+        : 'ADMIN_RESOURCE_WRITE';
+    const resourceType = target?.split('/').filter(Boolean)[2] || 'admin';
+    const { error } = await database.from('audit_logs').insert({
+      staff_email: session.email || 'Admin',
+      actor_id: staff.id,
+      actor_type: 'staff',
+      actor_label: session.email || 'Staff',
+      actor_role: staff.role,
+      action,
+      outcome: status === 0
+        ? 'UNKNOWN'
+        : (status as number) >= 200 && (status as number) < 300 ? 'SUCCESS' : 'FAILURE',
+      details: { page: route, target, method, source, status },
+      resource_type: resourceType.slice(0, 100),
+      resource_id: resourceId,
+      ip_address: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim().slice(0, 100) || 'unknown',
+      device_info: request.headers.get('user-agent')?.slice(0, 512) || 'Unknown'
+    });
+    if (error) {
+      console.error('[StaffActivity] Could not record admin mutation:', error);
+      return NextResponse.json({ error: `Could not record admin mutation: ${error.message}` }, { status: 503 });
+    }
+    return NextResponse.json(
+      { success: true, permissionSignature },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
 
   if (event === 'start') {
     const { error } = await database.from('staff_page_activity').insert({

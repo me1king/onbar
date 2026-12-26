@@ -112,7 +112,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff profile loaded, but audit history could not be loaded. Check AUTH_SECURITY_MIGRATION.sql.' }, { status: 503 });
     }
     const { data: presence, error: presenceError } = await access.database.from('staff_page_activity')
-      .select('last_seen_at')
+      .select('last_seen_at,route')
       .eq('staff_id', staffId)
       .is('ended_at', null)
       .gt('last_seen_at', new Date(Date.now() - STAFF_ONLINE_WINDOW_MS).toISOString())
@@ -131,7 +131,7 @@ export async function GET(request: Request) {
       ? await access.database.from('staff_page_activity')
         .select('session_id,route,started_at,last_seen_at,ended_at,active_seconds')
         .eq('staff_id', staffId)
-        .order('started_at', { ascending: false })
+        .order('last_seen_at', { ascending: false })
         .limit(100)
       : { data: [], error: null };
     if (activityResult.error) {
@@ -142,6 +142,7 @@ export async function GET(request: Request) {
           : 'Staff activity could not be loaded.'
       }, { status: 503 });
     }
+    const latestActivity = activityResult.data?.[0] ?? null;
     const { data: orders, error: ordersError } = await access.database.from('orders')
       .select('id,total_price,created_at,status')
       .eq('captured_by', member.email)
@@ -152,7 +153,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff profile loaded, but order history could not be loaded.' }, { status: 503 });
     }
     return NextResponse.json({
-      staff: { ...member, is_online: Boolean(presence) },
+      staff: {
+        ...member,
+        is_online: Boolean(presence),
+        current_route: presence?.route || latestActivity?.route || null,
+        presence_last_seen_at: presence?.last_seen_at || latestActivity?.last_seen_at || null
+      },
       logs: auditResult.data || [],
       activity: activityResult.data || [],
       orders: orders || [],
@@ -173,7 +179,7 @@ export async function GET(request: Request) {
       : `Could not load team records: ${error.message}` }, { status: 500 });
   }
   const { data: presence, error: presenceError } = await access.database.from('staff_page_activity')
-    .select('staff_id')
+    .select('staff_id,last_seen_at,route')
     .is('ended_at', null)
     .gt('last_seen_at', new Date(Date.now() - STAFF_ONLINE_WINDOW_MS).toISOString());
   if (presenceError) {
@@ -184,11 +190,29 @@ export async function GET(request: Request) {
         : `Staff presence could not be loaded: ${presenceError.message}`
     }, { status: 503 });
   }
-  const onlineStaffIds = new Set((presence || []).map(session => session.staff_id));
+  const presenceByStaff = new Map<string, { lastSeenAt: string; route: string }>();
+  for (const session of presence || []) {
+    const current = presenceByStaff.get(session.staff_id);
+    if (!current || Date.parse(session.last_seen_at) > Date.parse(current.lastSeenAt)) {
+      presenceByStaff.set(session.staff_id, {
+        lastSeenAt: session.last_seen_at,
+        route: session.route
+      });
+    }
+  }
+  if (new URL(request.url).searchParams.get('summary') === 'presence') {
+    return NextResponse.json({
+      onlineCount: presenceByStaff.size,
+      totalCount: data?.length || 0
+    }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+  }
   const staff = (data || []).map(member => {
+    const presenceData = presenceByStaff.get(member.id);
     const staffWithPresence = {
       ...member,
-      is_online: onlineStaffIds.has(member.id)
+      is_online: Boolean(presenceData),
+      current_route: presenceData?.route || null,
+      presence_last_seen_at: presenceData?.lastSeenAt || null
     };
     if (!['ADMIN', 'SUPER_ADMIN'].includes(String(member.role).toUpperCase())) return staffWithPresence;
     return {

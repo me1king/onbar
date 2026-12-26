@@ -17,6 +17,9 @@ export async function logAuditAction(
     });
     const result = await response.json() as { error?: string };
     if (!response.ok) throw new Error(result.error || 'Could not record the audit event.');
+    window.dispatchEvent(new CustomEvent('admin-audit-recorded', {
+      detail: { resourceId: resource?.id }
+    }));
   } catch (error) {
     console.error('[AdminAudit] Could not record staff activity:', error);
   }

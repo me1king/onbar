@@ -30,6 +30,8 @@ interface StaffProfile {
     role: string;
     status: string;
     is_online: boolean;
+    current_route: string | null;
+    presence_last_seen_at: string | null;
     last_activity_at: string;
     completed_tasks: number;
     overdue_tasks: number;
@@ -309,10 +311,23 @@ export default function StaffProfilePage() {
 
                     <Card className="p-10 rounded-[3.5rem] bg-white border border-slate-100 shadow-sm space-y-6 text-left relative overflow-hidden group">
                         <div className="relative z-10 space-y-6">
-                            <h3 className="text-sm font-black uppercase tracking-widest text-slate-400 flex items-center gap-2"><Clock size={16} /> Last Heartbeat</h3>
+                            <h3 className="text-sm font-black uppercase tracking-widest text-slate-400 flex items-center gap-2"><Clock size={16} /> Latest Tracked Activity</h3>
                             <div>
-                                <p className="text-2xl font-black text-foreground uppercase tracking-tight">{new Date(staff.last_activity_at).toLocaleTimeString()}</p>
-                                <p className="text-[9px] font-bold text-slate-400 uppercase mt-1 tracking-widest">{new Date(staff.last_activity_at).toLocaleDateString()}</p>
+                                <p className="text-2xl font-black text-foreground uppercase tracking-tight">
+                                    {staff.presence_last_seen_at
+                                        ? new Date(staff.presence_last_seen_at).toLocaleTimeString()
+                                        : 'No tracked session'}
+                                </p>
+                                {staff.presence_last_seen_at && (
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase mt-1 tracking-widest">
+                                        {new Date(staff.presence_last_seen_at).toLocaleDateString()}
+                                    </p>
+                                )}
+                                {staff.current_route && (
+                                    <p className="mt-3 break-all text-xs font-semibold text-slate-500">
+                                        Last page: {staff.current_route}
+                                    </p>
+                                )}
                             </div>
                         </div>
                         <Activity className="absolute -bottom-10 -right-10 h-48 w-48 text-primary/5 rotate-12 -z-0" />

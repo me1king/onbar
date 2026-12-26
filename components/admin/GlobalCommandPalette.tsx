@@ -43,7 +43,15 @@ const PAGE_SEARCH_ALIASES: Record<string, string> = {
     '/lord/demand': 'location map areas zones coverage demand',
     '/lord/operations': 'customer location map delivery operations control',
     '/lord/waitlist': 'leads lead locations launch early access customers',
-    '/lord/customers': 'customer customers patrons directory profiles'
+    '/lord/customers': 'customer customers patrons directory profiles',
+    '/lord/upload': 'catalog catalogs products stock inventory cellar beverages wine beer spirits',
+    '/lord/upload?category=extras': 'catalog catalogs extras options add-ons addons toppings modifiers',
+    '/lord/inventory/beverages': 'catalog drinks juices soft drinks soda water non-alcoholic nonalcoholic beverages',
+    '/lord/bites': 'catalog snacks food bites',
+    '/lord/munchies': 'catalog snacks crisps candy sweets',
+    '/lord/kitchen': 'catalog kitchen food menu prepared meals',
+    '/lord/marketing/experiments': 'a/b ab testing tests experiment experiments split split-test checkout screen conversion variants rollout',
+    '/lord/drink-quiz': 'quiz experiments a/b testing product recommendations audience variants'
 };
 
 function matchesPage(page: NavigationPage, query: string) {
@@ -210,7 +218,7 @@ export default function GlobalCommandPalette({ isOpen, setIsOpen, pages }: Comma
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder="Search pages, leads, orders, products, riders..."
+                        placeholder="Search pages, catalogs, A/B tests, orders, products, riders..."
                         className="flex-1 bg-transparent border-none outline-none text-sm font-black uppercase tracking-widest text-foreground placeholder:text-muted"
                     />
                     <div className="flex items-center gap-2">
@@ -221,7 +229,7 @@ export default function GlobalCommandPalette({ isOpen, setIsOpen, pages }: Comma
                     </div>
                 </div>
 
-                <div className="max-h-[400px] overflow-y-auto p-4 no-scrollbar">
+                <div className="max-h-[min(55vh,400px)] overflow-y-auto overscroll-contain p-4 [scrollbar-width:thin]">
                     {results.length === 0 ? (
                         <div className="py-12 text-center space-y-4">
                             <Zap className="h-10 w-10 text-secondary mx-auto" />

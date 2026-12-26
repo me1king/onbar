@@ -1,63 +1,52 @@
 'use client';
 
 import * as React from 'react';
-import { supabase } from '@/lib/supabaseClient';
 import { Activity, ExternalLink, GlassWater } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import Link from 'next/link';
+import { useAdmin } from '@/context/AdminContext';
 
 interface AdminSession {
-    session_id: string;
-    customer_name: string | null;
-    current_page: string;
-    last_active_at: string;
-    latest_action?: string;
+    id: string;
+    email: string;
+    is_online: boolean;
+    current_route: string | null;
+    presence_last_seen_at: string | null;
 }
 
 export default function ActiveAdmins() {
+    const { permissions } = useAdmin();
     const [activeAdmins, setActiveAdmins] = React.useState<AdminSession[]>([]);
     const [loading, setLoading] = React.useState(true);
+    const [error, setError] = React.useState('');
 
     const fetchAdmins = React.useCallback(async () => {
-        if (!supabase) return;
+        if (!permissions.can_manage_staff) {
+            setLoading(false);
+            return;
+        }
         try {
-            const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-            const { data: visitors } = await supabase
-                .from('active_visitors')
-                .select('*')
-                .gte('last_active_at', fiveMinsAgo)
-                .like('current_page', '/lord%')
-                .order('last_active_at', { ascending: false });
-
-            // Enhance with latest audit log
-            const logsResponse = await fetch('/api/admin/audit-logs', { cache: 'no-store' });
-            const logsResult = logsResponse.ok
-                ? await logsResponse.json() as { logs?: Array<{ staff_email: string; action: string }> }
-                : { logs: [] };
-
-            const enhanced = (visitors || []).map(v => {
-                const latestLog = logsResult.logs?.find(l => l.staff_email === v.customer_name);
-                return {
-                    ...v,
-                    latest_action: latestLog?.action || 'Active Session'
-                };
-            });
-
-            setActiveAdmins(enhanced);
+            const response = await fetch('/api/admin/staff', { cache: 'no-store' });
+            const result = await response.json() as { staff?: AdminSession[]; error?: string };
+            if (!response.ok) throw new Error(result.error || 'Staff presence could not be loaded.');
+            setActiveAdmins((result.staff || []).filter(staff => staff.is_online));
+            setError('');
         } catch (err) {
-            console.error("Admin tracking failed:", err);
+            console.error('[ActiveStaff] Could not load live staff presence:', err);
+            setError(err instanceof Error ? err.message : 'Staff presence could not be loaded.');
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [permissions.can_manage_staff]);
 
     React.useEffect(() => {
-        fetchAdmins();
-        const interval = setInterval(fetchAdmins, 30000);
+        if (!permissions.can_manage_staff) return;
+        void fetchAdmins();
+        const interval = window.setInterval(() => void fetchAdmins(), 30_000);
         return () => clearInterval(interval);
-    }, [fetchAdmins]);
+    }, [fetchAdmins, permissions.can_manage_staff]);
 
-    if (loading && activeAdmins.length === 0) return null;
+    if (!permissions.can_manage_staff) return null;
 
     return (
         <Card className="p-8 rounded-[3rem] bg-white border border-slate-100 shadow-sm space-y-8 relative overflow-hidden group text-left">
@@ -65,34 +54,41 @@ export default function ActiveAdmins() {
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><GlassWater size={20} /></div>
-                        <h3 className="text-[10px] font-black uppercase text-muted-foreground tracking-[0.4em]">Active Staff On-Shift</h3>
+                        <h3 className="text-[10px] font-black uppercase text-muted-foreground tracking-[0.4em]">Staff Online Now</h3>
                     </div>
                     <div className="flex items-center gap-2 px-3 py-1 bg-emerald-50 text-emerald-600 rounded-full text-[9px] font-black uppercase border border-emerald-100">
-                        <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> {activeAdmins.length} On Duty
+                        <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> {loading && activeAdmins.length === 0 ? 'Checking' : activeAdmins.length} Online
                     </div>
                 </div>
 
                 <div className="space-y-4">
+                    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
                     {activeAdmins.length === 0 ? (
-                        <p className="py-6 text-center text-[10px] font-black text-slate-300 uppercase italic">Shift change in progress.</p>
+                        <p className="py-6 text-center text-[10px] font-black text-slate-300 uppercase italic">
+                            {loading ? 'Checking live staff sessions…' : error ? 'Presence is unavailable.' : 'No staff are currently online.'}
+                        </p>
                     ) : activeAdmins.map((admin) => (
-                        <div key={admin.session_id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between group/session transition-all hover:bg-white hover:shadow-lg">
+                        <div key={admin.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between group/session transition-all hover:bg-white hover:shadow-lg">
                             <div className="flex items-center gap-4">
                                 <div className="h-10 w-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-foreground font-black text-[10px] uppercase shadow-sm">
-                                    {(admin.customer_name || 'ST').substring(0, 2)}
+                                    {admin.email.substring(0, 2)}
                                 </div>
-                                <div>
-                                    <p className="text-xs font-black text-foreground uppercase">{admin.customer_name || 'Staff Member'}</p>
+                                <div className="min-w-0">
+                                    <p className="text-xs font-black text-foreground uppercase truncate">{admin.email}</p>
                                     <div className="flex items-center gap-2 mt-1">
-                                        <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">At: {admin.current_page.split('/').pop() || 'Bar Floor'}</p>
-                                        <div className="h-1 w-1 rounded-full bg-slate-200" />
-                                        <p className="text-[8px] font-black text-primary uppercase">{admin.latest_action?.replace(/_/g, ' ')}</p>
+                                        <p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest truncate">
+                                            At: {admin.current_route || 'Page not detected'}
+                                        </p>
                                     </div>
                                 </div>
                             </div>
                             <div className="flex items-center gap-4">
-                                <p className="text-[8px] font-black text-slate-300 uppercase">{new Date(admin.last_active_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-                                <Link href="/lord/audit" className="opacity-0 group-hover/session:opacity-100 transition-opacity">
+                                <p className="text-[8px] font-black text-slate-300 uppercase">
+                                    {admin.presence_last_seen_at
+                                        ? new Date(admin.presence_last_seen_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                                        : ''}
+                                </p>
+                                <Link href={`/lord/staff/${admin.id}`} aria-label={`View activity for ${admin.email}`}>
                                     <ExternalLink size={14} className="text-primary" />
                                 </Link>
                             </div>

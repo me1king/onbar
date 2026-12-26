@@ -56,6 +56,8 @@ interface StaffMember {
   role: Role;
   status: string;
   is_online: boolean;
+  current_route: string | null;
+  presence_last_seen_at: string | null;
   access_suspended: boolean;
   last_activity_at: string;
   completed_tasks: number;
@@ -393,6 +395,16 @@ export default function AdminStaffPage() {
                                                       {member.is_online ? 'Online' : 'Offline'}
                                                   </span>
                                               </div>
+                                              {member.is_online && member.current_route && (
+                                                  <p className="max-w-48 truncate text-[9px] font-bold text-slate-500" title={member.current_route}>
+                                                      {member.current_route}
+                                                  </p>
+                                              )}
+                                              {member.presence_last_seen_at && (
+                                                  <p className="text-[8px] text-slate-400">
+                                                      Seen {new Date(member.presence_last_seen_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                  </p>
+                                              )}
                                               <div className="flex items-center gap-4">
                                                   <div className="space-y-1">
                                                       <p className="text-[8px] font-black text-slate-400 uppercase">SLA</p>

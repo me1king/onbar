@@ -90,6 +90,7 @@ export default function AdminLayoutClient({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [pendingSubmissions, setPendingSubmissions] = useState<number | null>(null);
   const [pendingMarketSubmissions, setPendingMarketSubmissions] = useState<number | null>(null);
+  const [onlineStaffCount, setOnlineStaffCount] = useState<number | null>(null);
 
   useEffect(() => {
       const syncSidebarForViewport = () => {
@@ -215,6 +216,34 @@ export default function AdminLayoutClient({
     };
   }, [isAdmin]);
 
+  useEffect(() => {
+    if (!permissions.can_manage_staff) {
+      setOnlineStaffCount(null);
+      return;
+    }
+    let active = true;
+    const loadStaffPresence = async () => {
+      try {
+        const response = await fetch('/api/admin/staff?summary=presence', { cache: 'no-store' });
+        const result = await response.json() as { onlineCount?: unknown; error?: string };
+        if (!response.ok || typeof result.onlineCount !== 'number') {
+          throw new Error(result.error || 'Staff presence could not be loaded.');
+        }
+        if (active) setOnlineStaffCount(result.onlineCount);
+      } catch (error) {
+        console.error('[AdminNavigation] Could not refresh live staff presence:', error);
+        if (active) setOnlineStaffCount(null);
+      }
+    };
+
+    void loadStaffPresence();
+    const interval = window.setInterval(() => void loadStaffPresence(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [permissions.can_manage_staff]);
+
   const allNavItems = [
     { group: 'SHIFT CONTROL', items: [
       { name: 'Shift Console', href: '/lord', icon: LayoutDashboard, minRole: 'viewer' },
@@ -280,6 +309,7 @@ export default function AdminLayoutClient({
       { name: 'Marketing Hub', href: '/lord/marketing', icon: TrendingUp, permission: 'can_manage_marketing' },
       { name: 'Leads & Acquisition', href: '/lord/leads', icon: Users, permission: 'can_manage_marketing' },
       { name: 'AI Ad Agency', href: '/lord/marketing/ai-agency', icon: Target, permission: 'can_manage_marketing' },
+      { name: 'Checkout A/B Testing', href: '/lord/marketing/experiments', icon: Activity, permission: 'can_manage_marketing' },
       { name: 'Affiliates', href: '/lord/affiliates', icon: Users, permission: 'can_manage_affiliates' },
       { name: 'Drink Deals', href: '/lord/coupons', icon: Tag, permission: 'can_manage_marketing' },
     ]},
@@ -362,6 +392,29 @@ export default function AdminLayoutClient({
               <span className="font-black text-foreground uppercase tracking-tighter text-sm">Bar Admin</span>
             </div>
             <div className="flex items-center gap-2">
+                {onlineStaffCount !== null && (
+                  <Link
+                    href="/lord/staff"
+                    title={`${onlineStaffCount} staff currently online`}
+                    className="inline-flex h-9 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-[9px] font-black uppercase text-emerald-800 sm:px-3"
+                  >
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                    <span>{onlineStaffCount}<span className="hidden sm:inline"> staff online</span></span>
+                  </Link>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-xl h-11 w-11 text-foreground"
+                  aria-label="Search admin pages and catalogs"
+                  onClick={() => {
+                    setIsSidebarOpen(false);
+                    setIsSearchOpen(true);
+                  }}
+                >
+                  <Search className="h-5 w-5" />
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -391,7 +444,7 @@ export default function AdminLayoutClient({
             isSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
             isSidebarCollapsed && "lg:w-20"
           )} id="admin-navigation" aria-label="Admin navigation">
-            <div className="h-full flex flex-col">
+            <div className="h-full min-h-0 flex flex-col">
               {/* Sidebar Header */}
                 <div className={cn("p-4 sm:p-8 border-b border-border flex items-center justify-between", isSidebarCollapsed && "lg:p-6")}>
                 <div className="flex items-center gap-3">
@@ -423,7 +476,7 @@ export default function AdminLayoutClient({
               </div>
 
               {/* Nav Links */}
-              <nav className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6 sm:space-y-8">
+              <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-6 sm:space-y-8 [scrollbar-width:thin]">
                 {visibleNavGroups.map((group) => (
                   <div key={group.group} className="space-y-3">
                     {!isSidebarCollapsed && (
@@ -548,6 +601,16 @@ export default function AdminLayoutClient({
 
                   <div className="flex items-center gap-4 lg:gap-6">
                       <div className="flex items-center gap-2 lg:gap-3">
+                          {onlineStaffCount !== null && (
+                            <Link
+                              href="/lord/staff"
+                              title={`${onlineStaffCount} staff currently online`}
+                              className="inline-flex h-9 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-[9px] font-black uppercase text-emerald-800"
+                            >
+                              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                              {onlineStaffCount} staff online
+                            </Link>
+                          )}
                           <Button onClick={() => setIsActivityOpen(true)} variant="ghost" size="icon" className="h-10 w-10 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/5 relative">
                               <Activity className="h-4 w-4" />
                           </Button>
