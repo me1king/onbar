@@ -6,9 +6,9 @@ import { planKitchenStageAdvance } from '@/lib/kitchenQueue.mjs';
 
 export const dynamic = 'force-dynamic';
 
-function canManageOrders(session: NonNullable<Awaited<ReturnType<typeof getAdminSession>>>) {
+function canManageKitchen(session: NonNullable<Awaited<ReturnType<typeof getAdminSession>>>) {
   return ['owner', 'admin'].includes(session.role.toLowerCase())
-    || session.permissions.can_manage_orders === true;
+    || session.permissions.can_manage_kitchen === true;
 }
 
 type KitchenProduct = {
@@ -42,7 +42,7 @@ function isFoodProduct(product: KitchenProduct | KitchenProduct[] | null) {
 export async function GET(request: Request) {
   const session = await getAdminSession();
   if (!session) return NextResponse.json({ error: 'Admin access required.' }, { status: 401 });
-  if (!canManageOrders(session)) return NextResponse.json({ error: 'Order management access required.' }, { status: 403 });
+  if (!canManageKitchen(session)) return NextResponse.json({ error: 'Kitchen management access required.' }, { status: 403 });
 
   const database = createServerSupabaseClient();
   if (!database) {
@@ -86,7 +86,7 @@ export async function PATCH(request: Request) {
 
   const session = await getAdminSession();
   if (!session) return NextResponse.json({ error: 'Admin access required.' }, { status: 401 });
-  if (!canManageOrders(session)) return NextResponse.json({ error: 'Order management access required.' }, { status: 403 });
+  if (!canManageKitchen(session)) return NextResponse.json({ error: 'Kitchen management access required.' }, { status: 403 });
 
   const database = createServerSupabaseClient();
   if (!database) {

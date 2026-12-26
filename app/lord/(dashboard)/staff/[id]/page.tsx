@@ -16,7 +16,9 @@ import {
   Smartphone,
   DollarSign,
   TrendingUp,
-  Package
+  Package,
+  Mail,
+  Copy
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -32,6 +34,16 @@ interface StaffProfile {
     overdue_tasks: number;
     sla_rating: number;
     created_at: string;
+    access_suspended: boolean;
+}
+
+interface StaffPageActivity {
+    session_id: string;
+    route: string;
+    started_at: string;
+    last_seen_at: string;
+    ended_at: string | null;
+    active_seconds: number;
 }
 
 interface AuditLog {
@@ -57,9 +69,13 @@ export default function StaffProfilePage() {
     const [staff, setStaff] = React.useState<StaffProfile | null>(null);
     const [logs, setLogs] = React.useState<AuditLog[]>([]);
     const [orders, setOrders] = React.useState<StaffOrder[]>([]);
+    const [activity, setActivity] = React.useState<StaffPageActivity[]>([]);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
     const [auditLogsVisible, setAuditLogsVisible] = React.useState(true);
+    const [controlAction, setControlAction] = React.useState('');
+    const [controlMessage, setControlMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [newPin, setNewPin] = React.useState('');
 
     const fetchData = React.useCallback(async () => {
         if (!id) {
@@ -74,6 +90,7 @@ export default function StaffProfilePage() {
             const result = await response.json() as {
                 staff?: StaffProfile;
                 logs?: AuditLog[];
+                activity?: StaffPageActivity[];
                 orders?: StaffOrder[];
                 auditLogsVisible?: boolean;
                 error?: string;
@@ -82,6 +99,7 @@ export default function StaffProfilePage() {
             if (!result.staff) throw new Error('Staff profile response was incomplete.');
             setStaff(result.staff);
             setLogs(result.logs || []);
+            setActivity(result.activity || []);
             setOrders(result.orders || []);
             setAuditLogsVisible(result.auditLogsVisible !== false);
         } catch (cause) {
@@ -100,6 +118,55 @@ export default function StaffProfilePage() {
     const totalSales = React.useMemo(() => {
         return orders.filter(o => o.status === 'Delivered' || o.status === 'Completed').reduce((sum, o) => sum + (o.total_price || 0), 0);
     }, [orders]);
+
+    const runSecurityAction = async (action: 'suspend' | 'restore' | 'revoke_sessions' | 'reset_pin' | 'send_password_reset') => {
+        const prompts: Record<typeof action, string> = {
+            suspend: 'Suspend this staff member and revoke all active sessions?',
+            restore: "Restore this staff member's access? They will need to sign in again.",
+            revoke_sessions: 'Sign this staff member out of all devices?',
+            reset_pin: 'Generate a new unique 8-digit PIN and revoke all active sessions?',
+            send_password_reset: 'Send a password reset link to this staff member and revoke all active sessions?'
+        };
+        if (!window.confirm(prompts[action])) return;
+
+        setControlAction(action);
+        setControlMessage(null);
+        setNewPin('');
+        try {
+            const response = await fetch('/api/admin/staff', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, id })
+            });
+            const result = await response.json() as {
+                success?: boolean;
+                error?: string;
+                temporaryPin?: string;
+                staff?: { access_suspended?: boolean };
+            };
+            if (!response.ok) throw new Error(result.error || 'Staff security action failed.');
+            const accessSuspended = result.staff?.access_suspended;
+            if (typeof accessSuspended === 'boolean') {
+                setStaff(current => current ? { ...current, access_suspended: accessSuspended } : current);
+            }
+            if (result.temporaryPin) setNewPin(result.temporaryPin);
+            const messages: Record<typeof action, string> = {
+                suspend: 'Staff access suspended. Existing sessions have been revoked.',
+                restore: 'Staff access restored. The staff member must sign in again.',
+                revoke_sessions: 'All staff sessions have been revoked.',
+                reset_pin: 'A new PIN was generated and all sessions were revoked. Copy the PIN now; it will not be shown again.',
+                send_password_reset: 'Password reset email sent. Existing sessions have been revoked.'
+            };
+            setControlMessage({ type: 'success', text: messages[action] });
+        } catch (cause) {
+            setControlMessage({
+                type: 'error',
+                text: cause instanceof Error ? cause.message : 'Staff security action failed.'
+            });
+        } finally {
+            setControlAction('');
+        }
+    };
 
     if (loading) return (
         <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-white">
@@ -159,6 +226,12 @@ export default function StaffProfilePage() {
                                 <p className="text-[8px] font-black uppercase text-slate-400">Node Established</p>
                                 <p className="text-sm font-black text-foreground">{new Date(staff.created_at).toLocaleDateString()}</p>
                             </div>
+                            <div className="space-y-1">
+                                <p className="text-[8px] font-black uppercase text-slate-400">Access</p>
+                                <p className={cn('text-sm font-black', staff.access_suspended ? 'text-rose-600' : 'text-emerald-600')}>
+                                    {staff.access_suspended ? 'Suspended' : 'Active'}
+                                </p>
+                            </div>
                         </div>
 
                         <div className="grid grid-cols-2 gap-4 pt-6 border-t border-slate-50">
@@ -191,6 +264,46 @@ export default function StaffProfilePage() {
                                 <span className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">{orders.length} Missions Logged</span>
                             </div>
                         </div>
+                    </Card>
+
+                    <Card className="p-6 sm:p-8 rounded-[2rem] bg-white border border-slate-100 shadow-sm space-y-5 text-left">
+                        <div className="flex items-center gap-3">
+                            <Activity className="h-5 w-5 text-primary" />
+                            <h3 className="text-lg font-black uppercase tracking-tight">Page Activity</h3>
+                        </div>
+                        {auditLogsVisible ? (
+                            <>
+                                <p className="text-sm font-bold text-foreground">
+                                    {activity.reduce((total, entry) => total + entry.active_seconds, 0) / 60 < 1
+                                        ? '<1'
+                                        : (activity.reduce((total, entry) => total + entry.active_seconds, 0) / 60).toFixed(1)} estimated active minutes
+                                </p>
+                                <p className="text-xs leading-relaxed text-slate-500">
+                                    Recent 100 page sessions. Active time is approximate and should not be treated as definitive payroll evidence.
+                                </p>
+                                <div className="max-h-72 space-y-2 overflow-y-auto">
+                                    {activity.map(entry => (
+                                        <div key={entry.session_id} className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 p-3">
+                                            <div className="min-w-0">
+                                                <p className="break-all text-xs font-black text-foreground">{entry.route}</p>
+                                                <p className="mt-1 text-[10px] text-slate-500">
+                                                    {new Date(entry.started_at).toLocaleString()}
+                                                    {!entry.ended_at ? ' · In progress' : ''}
+                                                </p>
+                                            </div>
+                                            <span className="shrink-0 text-xs font-black text-primary">
+                                                {(entry.active_seconds / 60).toFixed(1)} min
+                                            </span>
+                                        </div>
+                                    ))}
+                                    {activity.length === 0 && (
+                                        <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">No page activity has been recorded yet.</p>
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <p className="text-xs text-slate-500">Activity details require audit-log permission.</p>
+                        )}
                     </Card>
 
                     <Card className="p-10 rounded-[3.5rem] bg-white border border-slate-100 shadow-sm space-y-6 text-left relative overflow-hidden group">
@@ -311,6 +424,36 @@ export default function StaffProfilePage() {
                         </div>
                     </Card>
 
+                    {controlMessage && (
+                        <p role={controlMessage.type === 'error' ? 'alert' : 'status'} className={cn(
+                            'rounded-2xl border p-4 text-sm font-bold',
+                            controlMessage.type === 'error' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        )}>{controlMessage.text}</p>
+                    )}
+                    {newPin && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                            <div>
+                                <p className="text-xs font-black uppercase text-amber-900">New staff PIN - copy now</p>
+                                <p className="mt-1 font-mono text-2xl font-black tracking-[0.3em] text-amber-950">{newPin}</p>
+                            </div>
+                            <Button
+                                variant="outline"
+                                className="rounded-xl"
+                                onClick={async () => {
+                                    try {
+                                        await navigator.clipboard.writeText(newPin);
+                                        setControlMessage({ type: 'success', text: 'PIN copied to clipboard.' });
+                                    } catch (cause) {
+                                        console.error('[StaffProfile] Could not copy the new PIN:', cause);
+                                        setControlMessage({ type: 'error', text: 'Could not copy the PIN. Select and copy it manually.' });
+                                    }
+                                }}
+                            >
+                                <Copy size={16} className="mr-2" /> Copy PIN
+                            </Button>
+                        </div>
+                    )}
+
                     {/* COMMAND CONTROLS */}
                     <div className="grid md:grid-cols-2 gap-8">
                          <Card className="p-10 rounded-[3.5rem] bg-white border border-slate-100 shadow-sm space-y-8 text-left group hover:border-primary/20 transition-all">
@@ -319,8 +462,29 @@ export default function StaffProfilePage() {
                                  <h3 className="text-xl font-black uppercase tracking-tighter">Security Node</h3>
                              </div>
                              <div className="space-y-4">
-                                 <Button className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all shadow-xl shadow-primary/20">Reset Security PIN</Button>
-                                 <Button variant="outline" className="w-full h-14 rounded-2xl border-rose-100 text-rose-500 font-black uppercase text-[10px] tracking-widest hover:bg-rose-50">Revoke Session</Button>
+                                 <Button disabled={Boolean(controlAction)} onClick={() => runSecurityAction('reset_pin')} className="w-full h-14 rounded-2xl bg-primary text-white font-black uppercase text-[10px] tracking-widest active:scale-95 transition-all shadow-xl shadow-primary/20">
+                                     {controlAction === 'reset_pin' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Lock className="mr-2 h-4 w-4" />}
+                                     Generate New PIN
+                                 </Button>
+                                 <Button disabled={Boolean(controlAction)} onClick={() => runSecurityAction('send_password_reset')} variant="outline" className="w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest">
+                                     {controlAction === 'send_password_reset' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
+                                     Send Password Reset Link
+                                 </Button>
+                                 <Button disabled={Boolean(controlAction)} onClick={() => runSecurityAction('revoke_sessions')} variant="outline" className="w-full h-14 rounded-2xl border-rose-100 text-rose-500 font-black uppercase text-[10px] tracking-widest hover:bg-rose-50">
+                                     {controlAction === 'revoke_sessions' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                     Sign Out All Devices
+                                 </Button>
+                                 <Button
+                                     disabled={Boolean(controlAction)}
+                                     onClick={() => runSecurityAction(staff.access_suspended ? 'restore' : 'suspend')}
+                                     variant="outline"
+                                     className={cn(
+                                         'w-full h-14 rounded-2xl font-black uppercase text-[10px] tracking-widest',
+                                         staff.access_suspended ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50' : 'border-rose-100 text-rose-500 hover:bg-rose-50'
+                                     )}
+                                 >
+                                     {staff.access_suspended ? 'Restore Staff Access' : 'Suspend Staff Access'}
+                                 </Button>
                              </div>
                          </Card>
 

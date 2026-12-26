@@ -88,7 +88,9 @@ export async function createSessionCookie(
     role: string = 'owner',
     permissions: Record<string, boolean | string[]> = {},
     supplier_id: string | null = null,
-    email = ''
+    email = '',
+    staffId?: string,
+    sessionVersion = 0
 ) {
   const token = crypto.randomUUID();
   const issuedAt = Date.now();
@@ -97,6 +99,8 @@ export async function createSessionCookie(
     permissions,
     supplier_id,
     email,
+    staffId,
+    sessionVersion,
     issuedAt,
     expiresAt: issuedAt + ADMIN_SESSION_TTL_SECONDS * 1000
   });
@@ -115,6 +119,8 @@ export async function verifySessionCookie(value?: string): Promise<{
     permissions: Record<string, boolean | string[]>;
     supplier_id?: string | null;
     email?: string;
+    staff_id?: string;
+    session_version?: number;
 } | null> {
   if (!value || !getSessionSecret()) return null;
 
@@ -153,6 +159,8 @@ export async function verifySessionCookie(value?: string): Promise<{
       permissions?: unknown;
       supplier_id?: unknown;
       email?: unknown;
+      staffId?: unknown;
+      sessionVersion?: unknown;
       issuedAt?: unknown;
       expiresAt?: unknown;
     };
@@ -162,6 +170,9 @@ export async function verifySessionCookie(value?: string): Promise<{
       || session.permissions === null
       || typeof session.issuedAt !== 'number'
       || typeof session.expiresAt !== 'number'
+      || (session.staffId !== undefined && typeof session.staffId !== 'string')
+      || (session.sessionVersion !== undefined
+        && (!Number.isSafeInteger(session.sessionVersion) || (session.sessionVersion as number) < 0))
       || session.issuedAt > Date.now()
       || session.expiresAt <= Date.now()
       || session.expiresAt - session.issuedAt > ADMIN_SESSION_TTL_SECONDS * 1000
@@ -178,7 +189,9 @@ export async function verifySessionCookie(value?: string): Promise<{
         role: normalizedRole === 'super_admin' ? 'admin' : normalizedRole,
         permissions: effectivePermissions,
         supplier_id: typeof session.supplier_id === 'string' ? session.supplier_id : null,
-        email: typeof session.email === 'string' ? session.email : undefined
+        email: typeof session.email === 'string' ? session.email : undefined,
+        staff_id: typeof session.staffId === 'string' ? session.staffId : undefined,
+        session_version: typeof session.sessionVersion === 'number' ? session.sessionVersion : 0
     };
   } catch (err) {
     console.error("Auth Verification Error:", err);

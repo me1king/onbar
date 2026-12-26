@@ -60,6 +60,7 @@ import AdminErrorBoundary from '@/components/admin/AdminErrorBoundary';
 import GlobalCommandPalette from '@/components/admin/GlobalCommandPalette';
 import LiveActivitySidebar from '@/components/admin/LiveActivitySidebar';
 import NotificationCenter from '@/components/admin/NotificationCenter';
+import StaffActivityTracker from '@/components/admin/StaffActivityTracker';
 import { logAuditAction } from '@/lib/auditService';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -285,7 +286,7 @@ export default function AdminLayoutClient({
     { group: 'FINANCE', items: [
       { name: 'Finance Vault', href: '/lord/finance', icon: DollarSign, permission: 'can_view_revenue' },
       { name: 'Merchant Settlements', href: '/lord/merchant-payouts', icon: CreditCard, permission: 'can_execute_payouts' },
-      { name: 'Payout Requests', href: '/lord/payouts', icon: CreditCard, permission: 'can_view_revenue' },
+      { name: 'Payout Requests', href: '/lord/payouts', icon: CreditCard, permission: 'can_execute_payouts' },
       { name: 'Split Payment Usage', href: '/admin/reports', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Paid Merchant Subscriptions', href: '/admin/merchant-payments', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Merchant MRR Forecast', href: '/lord/merchant-revenue-forecast', icon: TrendingUp, permission: 'can_view_revenue' },
@@ -300,7 +301,7 @@ export default function AdminLayoutClient({
     ]},
     { group: 'ENTERPRISE', items: [
       { name: 'Launch Readiness', href: '/lord/launch', icon: ShieldCheck, minRole: 'admin' },
-      { name: 'Staff Control', href: '/lord/staff', icon: ShieldCheck, minRole: 'admin' },
+      { name: 'Staff Control', href: '/lord/staff', icon: ShieldCheck, permission: 'can_manage_staff' },
       { name: 'Audit Logs', href: '/lord/audit', icon: HistoryIcon, permission: 'can_view_audit_logs' },
       { name: 'Security Hub', href: '/lord/security', icon: SecurityIcon, permission: 'can_manage_settings' },
       { name: 'Bar Settings', href: '/lord/settings', icon: Settings, permission: 'can_manage_settings' },
@@ -312,6 +313,7 @@ export default function AdminLayoutClient({
       items: group.items.filter(item => {
           if (!role) return false;
           if (isOwner) return true;
+          if (item.href === '/lord') return permissions.can_view_revenue;
           if ('minRole' in item && item.minRole === 'viewer') return true;
           if (item.href === '/lord/waitlist'
             && (permissions.can_manage_communications || permissions.can_manage_customer_care)) return true;
@@ -574,6 +576,7 @@ export default function AdminLayoutClient({
 
               <main data-admin-content className="flex-1 min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain p-3 sm:p-6 lg:p-8 relative scroll-smooth break-words">
                 <div className="mx-auto w-full max-w-[1400px] space-y-5 sm:space-y-10">
+                  <StaffActivityTracker role={role} />
                   {children}
                 </div>
               </main>

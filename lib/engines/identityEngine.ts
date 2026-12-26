@@ -25,7 +25,8 @@ export type Permission =
     | 'CAN_MANAGE_STAFF'
     | 'CAN_VIEW_SENSITIVE_DATA'
     | 'CAN_MANAGE_COMMUNICATIONS'
-    | 'CAN_MANAGE_MARKETING';
+    | 'CAN_MANAGE_MARKETING'
+    | 'CAN_MANAGE_KITCHEN';
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'OWNER': [
@@ -98,29 +99,35 @@ export function canAccessRoute(
         CAN_MANAGE_STAFF: 'can_manage_staff',
         CAN_VIEW_SENSITIVE_DATA: 'can_view_sensitive_data',
         CAN_MANAGE_COMMUNICATIONS: 'can_manage_communications',
-        CAN_MANAGE_MARKETING: 'can_manage_marketing'
+        CAN_MANAGE_MARKETING: 'can_manage_marketing',
+        CAN_MANAGE_KITCHEN: 'can_manage_kitchen'
     };
     const isAllowed = (permission: Permission) =>
-        permissions[permissionKeys[permission]] === true || hasPermission(r, permission);
+        permissions[permissionKeys[permission]] === undefined
+            ? hasPermission(r, permission)
+            : permissions[permissionKeys[permission]] === true;
 
     if (pathname === '/lord') return isAllowed('CAN_VIEW_REVENUE');
 
     const routePermissions: [string[], Permission][] = [
-        [['/lord/finance', '/lord/reports', '/lord/analytics', '/lord/behavior', '/lord/pulse'], 'CAN_VIEW_REVENUE'],
-        [['/lord/payouts'], 'CAN_EXECUTE_PAYOUTS'],
+        [['/lord/finance', '/lord/reports', '/lord/analytics', '/lord/behavior', '/lord/pulse', '/lord/merchant-revenue-forecast', '/lord/merchant-payments', '/lord/customer-intelligence', '/lord/demand', '/lord/halloween-intelligence', '/lord/vault'], 'CAN_VIEW_REVENUE'],
+        [['/lord/payouts', '/lord/merchant-payouts'], 'CAN_EXECUTE_PAYOUTS'],
         [['/lord/staff'], 'CAN_MANAGE_STAFF'],
-        [['/lord/audit', '/lord/security'], 'CAN_VIEW_AUDIT_LOGS'],
-        [['/lord/settings', '/lord/ticketing'], 'CAN_MANAGE_SETTINGS'],
-        [['/lord/marketing', '/lord/growth', '/lord/broadcast', '/lord/blog', '/lord/content', '/lord/subscribers', '/lord/coupons', '/lord/spin-campaign', '/lord/media', '/lord/experience'], 'CAN_MANAGE_MARKETING'],
-        [['/lord/communications', '/lord/messages', '/lord/abandoned', '/lord/support', '/lord/customers'], 'CAN_MANAGE_COMMUNICATIONS'],
-        [['/lord/orders', '/lord/dispatch', '/lord/delivery', '/lord/riders', '/lord/operations', '/lord/merchants', '/lord/traceability'], 'CAN_MANAGE_ORDERS'],
-        [['/lord/inventory', '/lord/forge', '/lord/souvenirs', '/lord/bites', '/lord/munchies', '/lord/kitchen', '/lord/warranty', '/lord/ratings', '/lord/reviews', '/lord/upload', '/lord/vault'], 'CAN_MANAGE_INVENTORY']
+        [['/lord/audit'], 'CAN_VIEW_AUDIT_LOGS'],
+        [['/lord/security', '/lord/settings', '/lord/ticketing', '/lord/experience', '/lord/concierge-trainer', '/lord/delivery-zones', '/lord/operations/vendors', '/lord/gamification'], 'CAN_MANAGE_SETTINGS'],
+        [['/lord/marketing', '/lord/growth', '/lord/broadcast', '/lord/blog', '/lord/content', '/lord/subscribers', '/lord/coupons', '/lord/spin-campaign', '/lord/media', '/lord/updates', '/lord/buzz', '/lord/leads', '/lord/affiliates'], 'CAN_MANAGE_MARKETING'],
+        [['/lord/communications', '/lord/messages', '/lord/abandoned', '/lord/support', '/lord/customers', '/lord/waitlist', '/lord/reviews'], 'CAN_MANAGE_COMMUNICATIONS'],
+        [['/lord/orders', '/lord/dispatch', '/lord/delivery', '/lord/riders', '/lord/operations/tasks', '/lord/operations', '/lord/traceability', '/lord/engraving-production'], 'CAN_MANAGE_ORDERS'],
+        [['/lord/inventory', '/lord/forge', '/lord/souvenirs', '/lord/bites', '/lord/munchies', '/lord/warranty', '/lord/upload', '/lord/market', '/lord/operations/sourcing', '/lord/operations/suppliers'], 'CAN_MANAGE_INVENTORY'],
+        [['/lord/kitchen'], 'CAN_MANAGE_KITCHEN']
     ];
 
-    const match = routePermissions.find(([prefixes]) =>
-        prefixes.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))
-    );
-    return match ? isAllowed(match[1]) : false;
+    const match = routePermissions
+        .flatMap(([prefixes, permission]) => prefixes
+            .filter(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))
+            .map(prefix => ({ prefix, permission })))
+        .sort((left, right) => right.prefix.length - left.prefix.length)[0];
+    return match ? isAllowed(match.permission) : false;
 }
 
 export function getAdminLandingPath(
@@ -133,6 +140,7 @@ export function getAdminLandingPath(
         '/lord/inventory',
         '/lord/communications',
         '/lord/marketing',
+        '/lord/kitchen',
         '/lord/payouts',
         '/lord/staff',
         '/lord/audit',

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { cookies } from 'next/headers';
-import { verifySessionCookie } from '@/lib/adminAuth';
+import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 import { InvalidImageUploadError, normalizeImageToAvif } from '@/lib/imageStorage.server';
 
 export const dynamic = 'force-dynamic';
@@ -11,12 +10,8 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 
 async function getAuthorizedDatabase() {
-    const store = await cookies();
-    const session = await verifySessionCookie(store.get('admin_session')?.value);
-    if (!session || (
-        !['owner', 'admin'].includes(session.role)
-        && session.permissions?.can_manage_marketing !== true
-    )) return null;
+    const session = await getAdminSession();
+    if (!hasAdminPermission(session, 'can_manage_inventory')) return null;
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;

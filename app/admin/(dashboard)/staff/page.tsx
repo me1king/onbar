@@ -107,7 +107,8 @@ export default function AdminStaffPage() {
         'CAN_MANAGE_STAFF': 'can_manage_staff',
         'CAN_VIEW_SENSITIVE_DATA': 'can_view_sensitive_data',
         'CAN_MANAGE_COMMUNICATIONS': 'can_manage_communications',
-        'CAN_MANAGE_MARKETING': 'can_manage_marketing'
+        'CAN_MANAGE_MARKETING': 'can_manage_marketing',
+        'CAN_MANAGE_KITCHEN': 'can_manage_kitchen'
     };
 
     Object.values(map).forEach(key => newPerms[key] = false);

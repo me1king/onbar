@@ -36,11 +36,26 @@ function hasRoleBasedFullAccess(role: string) {
   return ['admin', 'super_admin'].includes(role.toLowerCase());
 }
 
+const permissionLabels: Record<string, string> = {
+  can_view_revenue: 'Revenue',
+  can_manage_inventory: 'Inventory',
+  can_manage_orders: 'Orders and dispatch',
+  can_execute_payouts: 'Payouts',
+  can_view_audit_logs: 'Audit logs',
+  can_manage_settings: 'Settings',
+  can_manage_staff: 'Staff management',
+  can_view_sensitive_data: 'Sensitive data',
+  can_manage_communications: 'Communications',
+  can_manage_marketing: 'Marketing',
+  can_manage_kitchen: 'Kitchen'
+};
+
 interface StaffMember {
   id: string;
   email: string;
   role: Role;
   status: string;
+  access_suspended: boolean;
   last_activity_at: string;
   completed_tasks: number;
   overdue_tasks: number;
@@ -107,7 +122,8 @@ export default function AdminStaffPage() {
         'CAN_MANAGE_STAFF': 'can_manage_staff',
         'CAN_VIEW_SENSITIVE_DATA': 'can_view_sensitive_data',
         'CAN_MANAGE_COMMUNICATIONS': 'can_manage_communications',
-        'CAN_MANAGE_MARKETING': 'can_manage_marketing'
+        'CAN_MANAGE_MARKETING': 'can_manage_marketing',
+        'CAN_MANAGE_KITCHEN': 'can_manage_kitchen'
     };
 
     Object.values(map).forEach(key => newPerms[key] = false);
@@ -174,16 +190,25 @@ export default function AdminStaffPage() {
   };
 
   const updatePermission = async (id: string, field: string, value: boolean) => {
+      const member = staff.find(entry => entry.id === id);
+      if (!member) return;
+      const previousValue = member[field as keyof StaffMember] === true;
+      if (previousValue === value) return;
       try {
           const response = await fetch('/api/admin/staff', {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ id, field, value })
           });
-          const result = await response.json() as { error?: string };
+          const result = await response.json() as { error?: string; changed?: boolean };
           if (!response.ok) throw new Error(result.error || 'Could not update permission.');
-          if (adminEmail) await logAuditAction(adminEmail, 'UPDATE_PERMISSION', { id, field, value });
-          setStaff(staff.map(s => s.id === id ? { ...s, [field]: value } : s));
+          setStaff(current => current.map(entry => entry.id === id ? { ...entry, [field]: value } : entry));
+          setMessage({
+              type: 'success',
+              text: result.changed === false
+                  ? `${permissionLabels[field] || field} access was already ${value ? 'enabled' : 'disabled'} for ${member.email}.`
+                  : `${permissionLabels[field] || field} access ${value ? 'granted to' : 'removed from'} ${member.email}. Changes apply on their next request.`
+          });
       } catch (err) {
           const error = err as Error;
           setMessage({ type: 'error', text: error.message });
@@ -268,12 +293,16 @@ export default function AdminStaffPage() {
                         <div className="space-y-2">
                             <label className="text-[9px] font-black uppercase text-slate-400 ml-1">Security PIN</label>
                             <Input
-                                maxLength={4}
+                                maxLength={12}
+                                minLength={6}
+                                inputMode="numeric"
+                                autoComplete="new-password"
                                 value={newPin}
-                                onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
-                                placeholder="0000"
+                                onChange={e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                                placeholder="6-12 digits"
                                 className="h-14 rounded-2xl bg-slate-50 border-slate-100 font-black text-center text-lg"
                             />
+                            <p className="text-[10px] text-slate-500">Optional. Avoid shared or repeated-digit PINs.</p>
                         </div>
                       </div>
 
@@ -339,6 +368,7 @@ export default function AdminStaffPage() {
                                               <div>
                                                   <span className="font-black text-foreground uppercase text-sm tracking-tight block">{member.email.split('@')[0]}</span>
                                                   <span className="text-[9px] font-bold text-primary uppercase tracking-widest mt-1 block italic">{member.role}</span>
+                                                  {member.access_suspended && <span className="mt-1 block text-[9px] font-black uppercase text-rose-600">Access suspended</span>}
                                               </div>
                                           </div>
                                       </td>
@@ -382,6 +412,8 @@ export default function AdminStaffPage() {
                                                     key={p.k}
                                                     onClick={() => updatePermission(member.id, p.k, !member[p.k as keyof StaffMember])}
                                                     disabled={hasRoleBasedFullAccess(member.role)}
+                                                    aria-label={`${member[p.k as keyof StaffMember] ? 'Remove' : 'Grant'} ${permissionLabels[p.k]} access for ${member.email}`}
+                                                    aria-pressed={Boolean(member[p.k as keyof StaffMember])}
                                                     className={cn(
                                                         "h-7 w-7 rounded-lg flex items-center justify-center border transition-all",
                                                         member[p.k as keyof StaffMember]
@@ -391,7 +423,7 @@ export default function AdminStaffPage() {
                                                     )}
                                                     title={hasRoleBasedFullAccess(member.role)
                                                         ? 'Full access is assigned by role.'
-                                                        : p.k.replace('can_', '').replace(/_/g, ' ')}
+                                                        : `${permissionLabels[p.k]}: ${member[p.k as keyof StaffMember] ? 'enabled' : 'disabled'}`}
                                                   >
                                                       <p.i size={12} strokeWidth={3} />
                                                   </button>

@@ -1,6 +1,5 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { verifySessionCookie } from '@/lib/adminAuth';
+import { getAdminSession } from '@/lib/adminAccess.server';
 import AdminLayoutClient from './layout-client';
 import { Permissions } from '@/context/AdminContext';
 
@@ -18,9 +17,7 @@ export default async function AdminLayout({
 }>) {
   let sessionData = null;
   try {
-    const cookieStore = await cookies();
-    const sessionCookie = cookieStore.get('admin_session')?.value;
-    sessionData = await verifySessionCookie(sessionCookie);
+    sessionData = await getAdminSession();
   } catch (err) {
     console.error("Layout Session Verification Error:", err);
   }

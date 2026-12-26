@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { ADMIN_SESSION_TTL_SECONDS, createSessionCookie } from '@/lib/adminAuth';
 import { supabase } from '@/lib/supabaseClient';
+import { hashStaffPin, isHashedStaffPin, isValidStaffPin, verifyStaffPin } from '@/lib/staffPin';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,13 @@ function getClientIp(request: Request) {
 
 function normalizeRole(role: string | null | undefined) {
   return role?.trim().toLowerCase() || 'staff';
+}
+
+function readStaffSessionVersion(value: unknown) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error('Staff session version is invalid. Verify supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.');
+  }
+  return value;
 }
 
 async function matchesSecret(input: string, configured: string) {
@@ -132,10 +140,18 @@ function createLoginResponse(
   role: string,
   permissions: Record<string, boolean | string[]>,
   email: string,
-  supplierId: string | null = null
+  supplierId: string | null = null,
+  staffAccess?: { id: string; sessionVersion: number }
 ) {
   const response = NextResponse.json({ ok: true, role });
-  return createSessionCookie(role, permissions, supplierId, email).then(value => {
+  return createSessionCookie(
+    role,
+    permissions,
+    supplierId,
+    email,
+    staffAccess?.id,
+    staffAccess?.sessionVersion ?? 0
+  ).then(value => {
     response.cookies.set('admin_session', value, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -278,23 +294,32 @@ export async function POST(request: Request) {
 
       const { data: staffData, error: staffError } = await database
         .from('staff')
-        .select('role, supplier_id, can_view_revenue, can_manage_inventory, can_manage_orders, can_execute_payouts, can_view_audit_logs, can_manage_settings, can_manage_staff, can_view_sensitive_data, can_manage_communications, can_manage_marketing, can_manage_kitchen')
+        .select('id, role, supplier_id, access_suspended, session_version, can_view_revenue, can_manage_inventory, can_manage_orders, can_execute_payouts, can_view_audit_logs, can_manage_settings, can_manage_staff, can_view_sensitive_data, can_manage_communications, can_manage_marketing, can_manage_kitchen')
         .eq('id', data.user.id)
         .maybeSingle();
 
       if (staffError || !staffData) {
+        if (staffError?.code === '42703' || staffError?.code === 'PGRST204') {
+          throw new Error('Staff access controls are not installed. Apply supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.');
+        }
         await recordAttempt(database, request, mode, email, false, 'Authenticated account is not authorized as staff');
         const count = await getRecentFailedAttempts(database, ip);
         await maybeRecordBruteForceThreat(database, request, count, threshold);
         return NextResponse.json({ error: 'Access denied. This account has no staff permissions.' }, { status: 403 });
       }
       const role = normalizeRole(staffData.role);
+      if (staffData.access_suspended) {
+        await recordAttempt(database, request, mode, email, false, 'Staff access is suspended');
+        return NextResponse.json({ error: 'Staff access is suspended. Contact an administrator.' }, { status: 403 });
+      }
+      const sessionVersion = readStaffSessionVersion(staffData.session_version);
       await recordAttempt(database, request, mode, email, true, 'Authenticated');
       return await createLoginResponse(
         role,
         staffPermissions(staffData, role),
         email,
-        typeof staffData.supplier_id === 'string' ? staffData.supplier_id : null
+        typeof staffData.supplier_id === 'string' ? staffData.supplier_id : null,
+        { id: staffData.id, sessionVersion }
       );
     }
 
@@ -302,16 +327,43 @@ export async function POST(request: Request) {
       if (!email || !password) return NextResponse.json({ error: 'Email and PIN are required.' }, { status: 400 });
       const { data: staffData, error: staffError } = await database
         .from('staff')
-        .select('id, email, role, pin, supplier_id, can_view_revenue, can_manage_inventory, can_manage_orders, can_execute_payouts, can_view_audit_logs, can_manage_settings, can_manage_staff, can_view_sensitive_data, can_manage_communications, can_manage_marketing, can_manage_kitchen')
+        .select('id, email, role, pin, supplier_id, access_suspended, session_version, can_view_revenue, can_manage_inventory, can_manage_orders, can_execute_payouts, can_view_audit_logs, can_manage_settings, can_manage_staff, can_view_sensitive_data, can_manage_communications, can_manage_marketing, can_manage_kitchen')
         .eq('email', email)
         .maybeSingle();
 
-      if (staffError) throw new Error(`Could not check staff account: ${staffError.message}`);
-      if (!staffData || !staffData.pin || !await matchesSecret(password, staffData.pin)) {
+      if (staffError) {
+        if (staffError.code === '42703' || staffError.code === 'PGRST204') {
+          throw new Error('Staff access controls are not installed. Apply supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.');
+        }
+        throw new Error(`Could not check staff account: ${staffError.message}`);
+      }
+      const pinMatches = staffData?.pin
+        ? isHashedStaffPin(staffData.pin)
+          ? await verifyStaffPin(password, staffData.pin)
+          : await matchesSecret(password, staffData.pin)
+        : false;
+      if (!staffData || !pinMatches) {
         await recordAttempt(database, request, mode, email, false, 'Invalid staff account or PIN');
         const count = await getRecentFailedAttempts(database, ip);
         await maybeRecordBruteForceThreat(database, request, count, threshold);
         return NextResponse.json({ error: 'Incorrect PIN or unauthorized account.' }, { status: 401 });
+      }
+      if (staffData.access_suspended) {
+        await recordAttempt(database, request, mode, email, false, 'Staff access is suspended');
+        return NextResponse.json({ error: 'Staff access is suspended. Contact an administrator.' }, { status: 403 });
+      }
+      const sessionVersion = readStaffSessionVersion(staffData.session_version);
+      if (!isHashedStaffPin(staffData.pin) && !isValidStaffPin(password)) {
+        await recordAttempt(database, request, mode, email, false, 'Legacy staff PIN must be reset');
+        return NextResponse.json({
+          error: 'This staff PIN is too weak for staff sign-in. Ask an administrator to generate a new PIN.'
+        }, { status: 403 });
+      }
+      if (!isHashedStaffPin(staffData.pin)) {
+        const { error: pinHashError } = await database.from('staff')
+          .update({ pin: await hashStaffPin(password) })
+          .eq('id', staffData.id);
+        if (pinHashError) throw new Error(`Could not secure the staff PIN: ${pinHashError.message}`);
       }
 
       const role = normalizeRole(staffData.role);
@@ -320,7 +372,8 @@ export async function POST(request: Request) {
         role,
         staffPermissions(staffData, role),
         staffData.email,
-        typeof staffData.supplier_id === 'string' ? staffData.supplier_id : null
+        typeof staffData.supplier_id === 'string' ? staffData.supplier_id : null,
+        { id: staffData.id, sessionVersion }
       );
     }
 

@@ -12,7 +12,7 @@ import { logAuditAction } from '@/lib/auditService';
 
 function AdminLoginContent() {
   const searchParams = useSearchParams();
-  const [mode, setMode] = useState<'pin' | 'email'>('pin');
+  const [mode, setMode] = useState<'pin' | 'staff_pin' | 'email'>('pin');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
 
@@ -22,7 +22,9 @@ function AdminLoginContent() {
           setMode('email');
       } else if (typeof window !== 'undefined') {
           const savedMode = localStorage.getItem('ob_admin_mode');
-          if (savedMode === 'email' || savedMode === 'pin') setMode(savedMode as 'pin' | 'email');
+          if (savedMode === 'email' || savedMode === 'pin' || savedMode === 'staff_pin') {
+              setMode(savedMode as 'pin' | 'email' | 'staff_pin');
+          }
 
           const savedEmail = localStorage.getItem('ob_admin_email');
           if (savedEmail) setEmail(savedEmail);
@@ -50,7 +52,7 @@ function AdminLoginContent() {
         body: JSON.stringify({
             mode,
             password,
-            email: mode === 'email' ? email : undefined
+            email: mode === 'pin' ? undefined : email
         }),
       });
 
@@ -64,7 +66,7 @@ function AdminLoginContent() {
       localStorage.setItem('ob_admin_mode', mode);
       if (mode === 'email') localStorage.setItem('ob_admin_email', email);
 
-      const adminEmail = mode === 'email' ? email : 'owner@onlinebar.co.ke';
+      const adminEmail = mode === 'pin' ? 'owner@onlinebar.co.ke' : email;
       await logAuditAction(adminEmail, 'OS_SESSION_START', { mode, ip: payload.ip || 'logged' });
 
       // Wait a moment for the cookie to be set before redirecting
@@ -98,8 +100,13 @@ function AdminLoginContent() {
             This account has no admin sections assigned. Contact an owner or sign in with an authorized account.
           </div>
         )}
+        {searchParams?.get('reason') === 'access-revoked' && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-center text-sm text-rose-800" role="alert">
+            Staff access was suspended or all devices were signed out. Sign in again if your access is still active.
+          </div>
+        )}
 
-        <div className="flex p-1 bg-slate-50 rounded-2xl border border-slate-100">
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-50 rounded-2xl border border-slate-100">
             <button
                 onClick={() => setMode('pin')}
                 className={cn(
@@ -110,18 +117,27 @@ function AdminLoginContent() {
                 Owner PIN
             </button>
             <button
+                onClick={() => setMode('staff_pin')}
+                className={cn(
+                    "py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all",
+                    mode === 'staff_pin' ? "bg-white text-foreground shadow-sm" : "text-slate-400 hover:text-slate-600"
+                )}
+            >
+                Staff PIN
+            </button>
+            <button
                 onClick={() => setMode('email')}
                 className={cn(
-                    "flex-1 py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all",
+                    "py-3 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all",
                     mode === 'email' ? "bg-white text-foreground shadow-sm" : "text-slate-400 hover:text-slate-600"
                 )}
             >
-                Staff Portal
+                Password
             </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {mode === 'email' && (
+          {mode !== 'pin' && (
               <div className="space-y-2">
                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Staff Email</label>
                 <div className="relative">
@@ -141,16 +157,18 @@ function AdminLoginContent() {
 
           <div className="space-y-2">
             <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">
-                {mode === 'pin' ? 'Secret PIN' : 'Password'}
+                {mode === 'pin' ? 'Owner PIN' : mode === 'staff_pin' ? 'Staff PIN' : 'Password'}
             </label>
             <div className="relative">
                 <Input
                 type="password"
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder={mode === 'pin' ? "••••••••" : "Your Password"}
+                onChange={(event) => setPassword(mode === 'staff_pin' ? event.target.value.replace(/\D/g, '').slice(0, 12) : event.target.value)}
+                placeholder={mode === 'staff_pin' ? 'Your staff PIN' : mode === 'pin' ? '••••••••' : 'Your Password'}
                 className="h-14 rounded-2xl border-slate-100 bg-slate-50/50 pl-12"
-                autoComplete="current-password"
+                autoComplete={mode === 'staff_pin' ? 'one-time-code' : 'current-password'}
+                inputMode={mode === 'staff_pin' ? 'numeric' : undefined}
+                maxLength={mode === 'staff_pin' ? 12 : undefined}
                 disabled={isSubmitting}
                 required
                 />

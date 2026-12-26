@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { cookies } from 'next/headers';
-import { verifySessionCookie } from '@/lib/adminAuth';
+import { getAdminSession } from '@/lib/adminAccess.server';
 import { getProductCreateVisibilityDefaults } from '@/lib/productVisibility';
 
 export const dynamic = 'force-dynamic';
@@ -26,8 +25,7 @@ type ProductSalesRow = {
 };
 
 async function getAuthorizedDatabase(): Promise<AuthorizedDatabase> {
-    const cookieStore = await cookies();
-    const session = await verifySessionCookie(cookieStore.get('admin_session')?.value);
+    const session = await getAdminSession();
     if (!session) return { response: NextResponse.json({ error: 'Admin access required.' }, { status: 401 }) };
     if (!['owner', 'admin'].includes(session.role) && session.permissions.can_manage_inventory !== true) {
         return { response: NextResponse.json({ error: 'Inventory management access required.' }, { status: 403 }) };

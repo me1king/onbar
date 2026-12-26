@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { cookies } from 'next/headers';
-import { verifySessionCookie } from '@/lib/adminAuth';
+import { getAdminSession, hasAdminPermission } from '@/lib/adminAccess.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,13 +13,8 @@ function getDatabase() {
 }
 
 async function isAdmin() {
-    const store = await cookies();
-    const session = await verifySessionCookie(store.get('admin_session')?.value);
-    return Boolean(session && (
-        session.role === 'owner'
-        || session.role === 'admin'
-        || session.permissions?.can_manage_marketing === true
-    ));
+    const session = await getAdminSession();
+    return hasAdminPermission(session, 'can_manage_inventory');
 }
 
 export async function GET() {

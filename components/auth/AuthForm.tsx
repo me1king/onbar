@@ -326,7 +326,7 @@ export default function AuthForm({ initialMode = 'signin', onSuccess, returnTo }
     try {
         if (!supabase) throw new Error('Supabase not configured.');
         const { error } = await withRequestTimeout(supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-            redirectTo: `${window.location.origin}/auth/callback?type=recovery`
+            redirectTo: `${window.location.origin}/auth/reset-password`
         }), 'Recovery email request');
         if (error) throw error;
         setMessage({ type: 'success', text: 'Account Recovery Key transmitted! Check your email inbox.' });
