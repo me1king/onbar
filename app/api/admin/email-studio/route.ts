@@ -28,7 +28,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PRODUCT_COLUMNS = 'id,name,price,description,short_description,image_url,category,stock,sizes,size_label,variant_prices,variant_stock,is_bite,is_snack,is_souvenir,status,hide_product,is_available_now';
+const PRODUCT_COLUMNS = 'id,name,price,description,short_description,image_url,category,sub_category,stock,sizes,size_label,variant_prices,variant_stock,is_bite,is_snack,is_souvenir,status,hide_product,is_available_now';
 type AdminDatabase = NonNullable<ReturnType<typeof createServerSupabaseClient>>;
 
 async function loadNewsletterRows(database: AdminDatabase) {
@@ -105,6 +105,7 @@ type StudioProduct = {
   short_description?: string | null;
   image_url?: string | null;
   category?: string | null;
+  sub_category?: string | null;
   stock?: number | null;
   variant_prices?: Record<string, number | string> | null;
   variant_stock?: Record<string, number> | null;

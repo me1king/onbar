@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, LoaderCircle, Mail, RefreshCw, Save, Send, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, LoaderCircle, Mail, RefreshCw, Save, Send, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -27,6 +27,7 @@ type StudioProduct = {
   price: number;
   image_url?: string | null;
   category?: string | null;
+  sub_category?: string | null;
   stock?: number | null;
   variant_prices?: Record<string, number | string> | null;
   variant_stock?: Record<string, number> | null;
@@ -107,6 +108,7 @@ export default function MailhouseStudio() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [productVariety, setProductVariety] = useState('__all__');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -130,6 +132,30 @@ export default function MailhouseStudio() {
   const selectedProducts = useMemo(() =>
     (data?.products || []).filter(product => design.productIds.includes(product.id)),
   [data?.products, design.productIds]);
+  const productVarieties = useMemo(() => {
+    const varieties = new Map<string, { label: string; count: number }>();
+    for (const product of data?.products || []) {
+      const productLabels = new Map<string, string>();
+      for (const value of [product.category, product.sub_category]) {
+        const label = value?.trim();
+        if (label) productLabels.set(label.toLowerCase(), label);
+      }
+      for (const [value, label] of productLabels) {
+        const existing = varieties.get(value);
+        varieties.set(value, { label, count: (existing?.count || 0) + 1 });
+      }
+    }
+    return [...varieties.entries()]
+      .map(([value, variety]) => ({ value, ...variety }))
+      .sort((left, right) => left.label.localeCompare(right.label));
+  }, [data?.products]);
+  const filteredProducts = useMemo(() => {
+    if (productVariety === '__all__') return data?.products || [];
+    return (data?.products || []).filter(product =>
+      [product.category, product.sub_category]
+        .some(value => value?.trim().toLowerCase() === productVariety)
+    );
+  }, [data?.products, productVariety]);
   const palette = MAILHOUSE_CAMPAIGN_PALETTES[design.theme];
 
   function update<K extends keyof Design>(key: K, value: Design[K]) {
@@ -326,23 +352,60 @@ export default function MailhouseStudio() {
               <div><h3 className="font-black">Live catalogue picks</h3><p className="text-xs text-slate-500">Choose up to 3 products; stock and prices are rechecked before sending.</p></div>
               <span className="text-xs font-bold text-slate-500">{design.productIds.length}/3 selected</span>
             </div>
+            <label className="mt-3 block text-xs font-bold text-slate-600">
+              Browse by product variety
+              <select
+                aria-label="Browse catalog products by category or subcategory"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                onChange={event => setProductVariety(event.target.value)}
+                value={productVariety}
+              >
+                <option value="__all__">All available products ({data?.products.length || 0})</option>
+                {productVarieties.map(variety => (
+                  <option key={variety.value} value={variety.value}>{variety.label} ({variety.count})</option>
+                ))}
+              </select>
+            </label>
+            {selectedProducts.length > 0 && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="text-xs font-bold text-amber-950">Selected for this campaign</p>
+                <ul className="mt-2 space-y-2">
+                  {selectedProducts.map(product => (
+                    <li className="flex min-w-0 items-center justify-between gap-2 text-sm" key={product.id}>
+                      <span className="min-w-0 truncate">{product.name}</span>
+                      <button
+                        aria-label={`Remove ${product.name} from campaign`}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-900 hover:bg-amber-100"
+                        onClick={() => toggleProduct(product.id)}
+                        type="button"
+                      >
+                        <X aria-hidden="true" size={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="mt-3 max-h-64 space-y-2 overflow-auto rounded-xl border border-slate-100 p-2">
-              {(data?.products || []).map(product => {
+              {filteredProducts.map(product => {
                 const checked = design.productIds.includes(product.id);
                 const variantPrices = Object.entries(product.variant_prices || {});
                 const availableVariant = variantPrices.find(([size]) => Number(product.variant_stock?.[size] || 0) > 0);
                 const price = availableVariant ? Number(availableVariant[1]) : product.price;
                 const available = availableVariant ? Number(product.variant_stock?.[availableVariant[0]] || 0) : Number(product.stock || 0);
+                const variety = [product.category?.trim(), product.sub_category?.trim()]
+                  .filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
+                  .join(' · ') || 'Product';
                 return (
                   <label className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 ${checked ? 'border-amber-400 bg-amber-50' : 'border-slate-100'}`} key={product.id}>
                     <input checked={checked} className="h-4 w-4 accent-amber-500" disabled={!checked && design.productIds.length >= 3} onChange={() => toggleProduct(product.id)} type="checkbox" />
                     {product.image_url ? <Image alt="" className="h-12 w-12 rounded-lg object-cover" height={48} src={product.image_url} unoptimized width={48} /> : <span aria-hidden="true" className="grid h-12 w-12 place-items-center rounded-lg bg-slate-100">🍸</span>}
-                    <span className="min-w-0 flex-1"><span className="block truncate font-bold text-slate-900">{product.name}</span><span className="text-xs text-slate-500">{product.category || 'Product'} · {available} available</span></span>
+                    <span className="min-w-0 flex-1"><span className="block truncate font-bold text-slate-900">{product.name}</span><span className="text-xs text-slate-500">{variety} · {available} available</span></span>
                     <span className="whitespace-nowrap text-sm font-black">{money(price)}</span>
                   </label>
                 );
               })}
-              {!loading && !data?.products.length && <p className="p-4 text-sm text-slate-500">No in-stock products are available for this campaign.</p>}
+              {!loading && !filteredProducts.length && <p className="p-4 text-sm text-slate-500">No in-stock products are available in this variety.</p>}
             </div>
           </div>
           <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4">

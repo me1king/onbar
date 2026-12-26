@@ -92,11 +92,17 @@ export default function AdminLayoutClient({
 
   useEffect(() => {
       const syncSidebarForViewport = () => {
-          const shouldCollapse = window.innerWidth >= 1024 && localStorage.getItem('admin_sidebar_collapsed') === 'true';
+          const isDesktop = window.innerWidth >= 1024;
+          const shouldCollapse = isDesktop && localStorage.getItem('admin_sidebar_collapsed') === 'true';
           setIsSidebarCollapsed(shouldCollapse);
+          if (isDesktop) setIsSidebarOpen(false);
       };
       syncSidebarForViewport();
       window.addEventListener('resize', syncSidebarForViewport);
+      const closeMobileNavigation = (event: KeyboardEvent) => {
+          if (event.key === 'Escape') setIsSidebarOpen(false);
+      };
+      window.addEventListener('keydown', closeMobileNavigation);
 
       const handleKeyDown = (e: KeyboardEvent) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
@@ -129,11 +135,21 @@ export default function AdminLayoutClient({
 
       return () => {
           window.removeEventListener('keydown', handleKeyDown);
+          window.removeEventListener('keydown', closeMobileNavigation);
           window.removeEventListener('resize', syncSidebarForViewport);
           delete (barWindow as unknown as Record<string, unknown>).onTitanOfflineSync;
           delete (barWindow as unknown as Record<string, unknown>).onTitanSyncOrder;
       };
   }, []);
+
+  useEffect(() => {
+      if (!isSidebarOpen) return;
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+          document.body.style.overflow = originalOverflow;
+      };
+  }, [isSidebarOpen]);
 
   const toggleSidebarCollapse = () => {
       const next = !isSidebarCollapsed;
@@ -324,7 +340,7 @@ export default function AdminLayoutClient({
   return (
     <AdminProvider role={role} email={email} permissions={permissions} supplier_id={supplier_id}>
       <AdminErrorBoundary>
-          <div className="min-h-screen bg-background flex flex-col lg:flex-row text-left">
+          <div className="min-h-[100dvh] overflow-x-clip bg-background flex flex-col lg:flex-row text-left">
 
           <GlobalCommandPalette isOpen={isSearchOpen} setIsOpen={setIsSearchOpen} pages={searchablePages} />
           <LiveActivitySidebar isOpen={isActivityOpen} setIsOpen={setIsActivityOpen} />
@@ -336,7 +352,7 @@ export default function AdminLayoutClient({
           />
 
           {/* Mobile Header */}
-          <div className="lg:hidden flex items-center justify-between px-4 py-4 bg-background border-b border-border sticky top-0 z-50 shadow-sm">
+          <div className="lg:hidden flex items-center justify-between px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] bg-background border-b border-border sticky top-0 z-50 shadow-sm">
             <div className="flex items-center gap-2">
               <div className="h-8 w-8 bg-primary rounded-lg flex items-center justify-center shadow-lg shadow-primary/20">
                 <Wine className="h-5 w-5 text-white" />
@@ -344,18 +360,35 @@ export default function AdminLayoutClient({
               <span className="font-black text-foreground uppercase tracking-tighter text-sm">Bar Admin</span>
             </div>
             <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="rounded-xl h-10 w-10 text-foreground" onClick={() => setIsSidebarOpen(!isSidebarOpen)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="rounded-xl h-11 w-11 text-foreground"
+                  aria-label={isSidebarOpen ? 'Close admin navigation' : 'Open admin navigation'}
+                  aria-expanded={isSidebarOpen}
+                  aria-controls="admin-navigation"
+                  onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                >
                   {isSidebarOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
                 </Button>
             </div>
           </div>
 
           {/* Sidebar */}
+          {isSidebarOpen && (
+            <button
+              type="button"
+              className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+              aria-label="Close admin navigation"
+              onClick={() => setIsSidebarOpen(false)}
+            />
+          )}
           <aside className={cn(
-            "fixed inset-y-0 left-0 z-50 w-[min(18rem,85vw)] transition-all duration-300 ease-in-out lg:relative lg:w-64 shadow-sm border-r border-border bg-background",
+            "fixed inset-y-0 left-0 z-50 w-[min(20rem,88vw)] transition-all duration-300 ease-in-out lg:relative lg:w-64 shadow-sm border-r border-border bg-background",
             isSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
             isSidebarCollapsed && "lg:w-20"
-          )}>
+          )} id="admin-navigation" aria-label="Admin navigation">
             <div className="h-full flex flex-col">
               {/* Sidebar Header */}
                 <div className={cn("p-4 sm:p-8 border-b border-border flex items-center justify-between", isSidebarCollapsed && "lg:p-6")}>
@@ -375,10 +408,20 @@ export default function AdminLayoutClient({
                         <PanelLeftClose className="h-4 w-4" />
                     </button>
                 )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-11 w-11 shrink-0 lg:hidden"
+                  aria-label="Close admin navigation"
+                  onClick={() => setIsSidebarOpen(false)}
+                >
+                  <X className="h-5 w-5" />
+                </Button>
               </div>
 
               {/* Nav Links */}
-              <nav className="flex-1 p-6 space-y-8 overflow-y-auto no-scrollbar">
+              <nav className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6 sm:space-y-8">
                 {visibleNavGroups.map((group) => (
                   <div key={group.group} className="space-y-3">
                     {!isSidebarCollapsed && (
@@ -443,7 +486,7 @@ export default function AdminLayoutClient({
               </nav>
 
               {/* Sidebar Footer */}
-              <div className="p-6 border-t border-border">
+              <div className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] border-t border-border">
                 <Button
                   variant="ghost"
                   className={cn(
@@ -486,7 +529,7 @@ export default function AdminLayoutClient({
           )}
 
           {/* Main Content Area */}
-          <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:h-screen lg:overflow-hidden bg-background">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:h-[100dvh] lg:overflow-hidden bg-background">
 
               {/* TOP NAVIGATION BAR */}
               <header className="h-16 bg-background border-b border-border flex items-center justify-between px-6 shrink-0 z-40 hidden lg:flex sticky top-0">
@@ -529,8 +572,8 @@ export default function AdminLayoutClient({
                   </div>
               </header>
 
-              <main className="flex-1 min-w-0 overflow-x-hidden overflow-y-auto p-3 sm:p-6 lg:p-8 no-scrollbar relative scroll-smooth break-words">
-                <div className="mx-auto w-full max-w-[1400px] space-y-8 sm:space-y-10">
+              <main data-admin-content className="flex-1 min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain p-3 sm:p-6 lg:p-8 relative scroll-smooth break-words">
+                <div className="mx-auto w-full max-w-[1400px] space-y-5 sm:space-y-10">
                   {children}
                 </div>
               </main>
