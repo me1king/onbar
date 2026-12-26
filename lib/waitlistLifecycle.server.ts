@@ -2,7 +2,11 @@ import 'server-only';
 
 import { createClient, type User } from '@supabase/supabase-js';
 import { sendTransactionalEmail } from '@/lib/jmsurfMail.server';
-import { WAITLIST_LAUNCH_GIFT_MESSAGE } from '@/lib/lifecycleEmailPreviews';
+import {
+  DEFAULT_WAITLIST_WELCOME_TEMPLATE,
+  parseWaitlistWelcomeTemplate,
+  renderWaitlistWelcomeEmail
+} from '@/lib/waitlistWelcomeTemplate';
 
 function getServiceDatabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -13,16 +17,6 @@ function getServiceDatabase() {
   return createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false }
   });
-}
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, character => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[character] || character);
 }
 
 export async function recordWaitlistAccountConversion(user: User, origin: string) {
@@ -123,11 +117,19 @@ export async function recordWaitlistAccountConversion(user: User, origin: string
       .split(/\s+/)[0] || 'there';
     const shopUrl = new URL('/shop', origin).toString();
     try {
+      const { data: templateSetting, error: templateError } = await database.from('settings')
+        .select('value')
+        .eq('key', 'waitlist_welcome_template')
+        .maybeSingle();
+      if (templateError) throw templateError;
+      const template = templateSetting
+        ? parseWaitlistWelcomeTemplate(templateSetting.value)
+        : DEFAULT_WAITLIST_WELCOME_TEMPLATE;
+      if (!template) throw new Error('The saved waitlist welcome template is invalid.');
+      const renderedEmail = renderWaitlistWelcomeEmail({ template, firstName, shopUrl });
       await sendTransactionalEmail({
         to: email,
-        subject: 'Your Online Bar account is ready—and a mystery gift awaits 🎁',
-        text: `Hi ${firstName},\n\nWelcome to Online Bar. Your waitlist membership is linked to your account, and a mystery gift will be included with your first paid order.\n\n${WAITLIST_LAUNCH_GIFT_MESSAGE}\n\nStart shopping: ${shopUrl}\n\nOnline Bar · Nairobi, Kenya`,
-        html: `<!doctype html><html lang="en"><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#14213a"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:24px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff;border-radius:18px;overflow:hidden"><tr><td style="background:#0b1020;padding:20px 28px;color:#fff;font:bold 16px Arial,sans-serif;letter-spacing:2px">ONLINE <span style="color:#f59e0b">BAR</span></td></tr><tr><td style="padding:30px 28px"><p style="margin:0;color:#d97706;font:bold 12px Arial,sans-serif;letter-spacing:2px">WELCOME TO ONLINE BAR</p><h1 style="margin:12px 0;color:#14213a;font:bold 30px/1.2 Arial,sans-serif">You’re in, ${escapeHtml(firstName)}.</h1><p style="color:#475467;font:16px/1.65 Arial,sans-serif">Your waitlist membership is linked to your account. Your first paid order comes with a mystery gift, included at no extra charge.</p><div style="margin:22px 0;padding:18px;border:1px solid #ffc943;border-radius:14px;background:#fff7e6;color:#713d12;font:15px/1.6 Arial,sans-serif">${escapeHtml(WAITLIST_LAUNCH_GIFT_MESSAGE)}</div><p style="text-align:center;margin:26px 0"><a href="${escapeHtml(shopUrl)}" style="display:inline-block;background:#f59e0b;color:#111827;font:bold 15px Arial,sans-serif;text-decoration:none;padding:15px 28px;border-radius:12px">Start shopping</a></p><p style="color:#667085;font:12px/1.6 Arial,sans-serif">Online Bar · Nairobi, Kenya · 18+ for alcohol products. Please drink responsibly.</p></td></tr></table></td></tr></table></body></html>`,
+        ...renderedEmail,
         idempotencyKey: `waitlist-welcome-${event.id}`
       });
       const { error: sentError } = await database.from('waitlist_lifecycle_events')

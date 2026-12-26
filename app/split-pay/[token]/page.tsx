@@ -1,8 +1,11 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Share2 } from 'lucide-react';
+import { getLocalConsent } from '@/lib/consentService';
+import { trackCheckoutScreenEvent } from '@/lib/checkoutScreenTracking';
+import type { CheckoutScreenAssignment } from '@/lib/checkoutScreenExperiment';
 
 type Contributor = {
   name: string;
@@ -46,6 +49,17 @@ export default function SplitPaymentPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [screenAssignment, setScreenAssignment] = useState<CheckoutScreenAssignment | null>(null);
+  const conversionRequests = useRef(new Set<string>());
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const experimentId = params.get('screenExperiment');
+    const variant = params.get('screenVariant');
+    if (experimentId && /^[0-9a-f-]{36}$/i.test(experimentId) && (variant === 'A' || variant === 'B')) {
+      setScreenAssignment({ experimentId, variant, inExperiment: true });
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -80,6 +94,36 @@ export default function SplitPaymentPage() {
     }, 5000);
     return () => clearInterval(interval);
   }, [load, summary, token]);
+
+  useEffect(() => {
+    if (
+      !screenAssignment
+      || !summary
+      || summary.sessionStatus !== 'paid'
+      || !['Paid', 'Delivered', 'Completed'].includes(summary.orderStatus)
+      || !getLocalConsent().analytics
+    ) return;
+    const conversionKey = `ob_checkout_screen_conversion:${screenAssignment.experimentId}:${summary.orderId}`;
+    if (conversionRequests.current.has(conversionKey)) return;
+    let recorded = false;
+    try {
+      recorded = localStorage.getItem(conversionKey) === 'recorded';
+    } catch (cause) {
+      console.warn('Split-payment conversion deduplication could not be read:', cause);
+    }
+    if (recorded) return;
+    conversionRequests.current.add(conversionKey);
+    void trackCheckoutScreenEvent('CHECKOUT_SCREEN_CONVERSION', screenAssignment, { orderId: summary.orderId })
+      .then(saved => {
+        conversionRequests.current.delete(conversionKey);
+        if (!saved) return;
+        try {
+          localStorage.setItem(conversionKey, 'recorded');
+        } catch (cause) {
+          console.warn('Split-payment conversion deduplication could not be saved:', cause);
+        }
+      });
+  }, [screenAssignment, summary]);
 
   const pendingContributions = useMemo(() => summary?.contributors
     .filter(contributor => ['initializing', 'pending', 'unknown'].includes(contributor.status))

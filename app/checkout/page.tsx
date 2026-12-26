@@ -9,6 +9,9 @@ import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/context/CartContext";
 import { isAlcoholProduct } from "@/lib/alcoholCompliance";
 import { createCheckoutClientFingerprint } from "@/lib/checkoutClientFingerprint";
+import { assignCheckoutScreen, DEFAULT_CHECKOUT_SCREEN_EXPERIMENT, type CheckoutScreenAssignment } from "@/lib/checkoutScreenExperiment";
+import { trackCheckoutScreenEvent } from "@/lib/checkoutScreenTracking";
+import { getLocalConsent } from "@/lib/consentService";
 import { supabase } from "@/lib/supabaseClient";
 import { formatPrice, cn } from "@/lib/utils";
 import { validateCoupon } from "@/lib/couponService";
@@ -90,6 +93,12 @@ declare global {
 
 function CheckoutContent() {
   const { cart, clearCart, removeFromCart } = useCart();
+  const [checkoutScreenAssignment, setCheckoutScreenAssignment] = useState<CheckoutScreenAssignment>({
+    experimentId: null,
+    variant: 'A',
+    inExperiment: false
+  });
+  const [checkoutScreenReady, setCheckoutScreenReady] = useState(false);
   const [alcoholAgeConfirmed, setAlcoholAgeConfirmed] = useState(false);
   const cartContainsAlcohol = cart.some(item => isAlcoholProduct(item));
   useEffect(() => {
@@ -97,6 +106,62 @@ function CheckoutContent() {
   }, [cart]);
   const { settings, loading: storeSettingsLoading } = useSettings();
   const onlinePaymentProvider = settings.payment_config.online_provider;
+
+  useEffect(() => {
+    let active = true;
+    const loadCheckoutScreen = async () => {
+      let assignment: CheckoutScreenAssignment = {
+        experimentId: null,
+        variant: 'A',
+        inExperiment: false
+      };
+      try {
+        const response = await fetch('/api/checkout/screen-experiment', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(3000)
+        });
+        const result = await response.json() as { experiment?: typeof DEFAULT_CHECKOUT_SCREEN_EXPERIMENT; error?: string };
+        if (!response.ok || !result.experiment) {
+          throw new Error(result.error || 'Checkout screen configuration could not be loaded.');
+        }
+        const analyticsConsent = getLocalConsent().analytics;
+        let visitorId = localStorage.getItem('ob_checkout_experiment_visitor_id');
+        if (result.experiment.mode === 'test' && analyticsConsent && !visitorId) {
+          visitorId = localStorage.getItem('ob_anonymous_id') || uuidv4();
+          localStorage.setItem('ob_checkout_experiment_visitor_id', visitorId);
+        }
+        assignment = assignCheckoutScreen(result.experiment, visitorId || '', analyticsConsent);
+      } catch (error) {
+        console.error('[CheckoutExperiment] Could not resolve checkout screen:', error);
+      }
+      if (!active) return;
+      setCheckoutScreenAssignment(assignment);
+      if (assignment.inExperiment && assignment.experimentId) {
+        const exposureKey = `ob_checkout_screen_exposure:${assignment.experimentId}`;
+        try {
+          if (localStorage.getItem(exposureKey) !== assignment.variant) {
+            void trackCheckoutScreenEvent('CHECKOUT_SCREEN_EXPOSURE', assignment).then(recorded => {
+              if (!recorded) return;
+              try {
+                localStorage.setItem(exposureKey, assignment.variant);
+              } catch (error) {
+                console.warn('[CheckoutExperiment] Exposure deduplication could not be saved:', error);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('[CheckoutExperiment] Exposure deduplication could not be saved:', error);
+          void trackCheckoutScreenEvent('CHECKOUT_SCREEN_EXPOSURE', assignment);
+        }
+      }
+      setCheckoutScreenReady(true);
+    };
+    void loadCheckoutScreen();
+    return () => { active = false; };
+  }, []);
+  const checkoutExperimentParams = checkoutScreenAssignment.inExperiment && checkoutScreenAssignment.experimentId
+    ? `&screenExperiment=${encodeURIComponent(checkoutScreenAssignment.experimentId)}&screenVariant=${checkoutScreenAssignment.variant}`
+    : '';
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -749,6 +814,7 @@ function CheckoutContent() {
     }
 
     if (!customerName.trim() || !customerPhone.trim()) {
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'missing_contact_details' });
       setShowCustomerErrors(true);
       setShowQuickDetails(true);
       requestAnimationFrame(() => {
@@ -765,6 +831,7 @@ function CheckoutContent() {
     }
 
     if (cartContainsAlcohol && !alcoholAgeConfirmed) {
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'age_confirmation_required' });
       setCheckoutStatus({
         type: "error",
         message: "Confirm that you are 18 or older before ordering alcohol. Your ID will also be checked at delivery."
@@ -774,6 +841,7 @@ function CheckoutContent() {
     }
 
     if (paymentMethod === "M-Pesa" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'invalid_email' });
       setShowCustomerErrors(true);
       setShowQuickDetails(true);
       requestAnimationFrame(() => quickCustomerEmailInputRef.current?.focus({ preventScroll: true }));
@@ -785,6 +853,7 @@ function CheckoutContent() {
     }
 
     if (!deliveryFeeReady) {
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'delivery_location_required' });
       setCheckoutStatus({
         type: "error",
         message: gpsPinOutsideSelectedZone
@@ -799,6 +868,7 @@ function CheckoutContent() {
     }
 
     if (coords.lat === null && !deliveryBuilding.trim()) {
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'building_details_required' });
       setCheckoutStatus({
         type: "error",
         message: "Enter your building or house name, or add a GPS pin so the rider can find you."
@@ -923,6 +993,7 @@ function CheckoutContent() {
           throw new Error(orderResult.error || 'The order could not be created.');
       }
       const orderId = orderResult.orderId;
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_ORDER_CREATED', checkoutScreenAssignment, { orderId });
       submittedOrderId = orderId;
       const authoritativeTotal = orderResult.total;
       const newsletterStatus = emailMarketingConsent ? 'joined' : null;
@@ -931,13 +1002,18 @@ function CheckoutContent() {
       if (orderResult.splitPaymentUrl) {
         clearCart();
         clearGiftDraft();
-        window.location.href = orderResult.splitPaymentUrl;
+        const splitPaymentUrl = new URL(orderResult.splitPaymentUrl, window.location.origin);
+        if (checkoutScreenAssignment.inExperiment && checkoutScreenAssignment.experimentId) {
+          splitPaymentUrl.searchParams.set('screenExperiment', checkoutScreenAssignment.experimentId);
+          splitPaymentUrl.searchParams.set('screenVariant', checkoutScreenAssignment.variant);
+        }
+        window.location.href = `${splitPaymentUrl.pathname}${splitPaymentUrl.search}${splitPaymentUrl.hash}`;
         return;
       }
 
       if (orderResult.replayed) {
         clearGiftDraft();
-        window.location.href = `/checkout/success?orderId=${orderId}`;
+        window.location.href = `/checkout/success?orderId=${orderId}${checkoutExperimentParams}`;
         return;
       }
 
@@ -947,17 +1023,18 @@ function CheckoutContent() {
           clearGiftDraft();
           const warning = orderResult.paymentStarted === false ? '&prompt=unknown' : '';
           const newsletter = newsletterStatus ? `&newsletter=${newsletterStatus}` : '';
-          window.location.href = `/checkout/success?orderId=${orderId}&payment=payhero${warning}${newsletter}`;
+          window.location.href = `/checkout/success?orderId=${orderId}&payment=payhero${warning}${newsletter}${checkoutExperimentParams}`;
           return;
         }
         if (orderResult.provider === 'Daraja') {
           clearGiftDraft();
           const warning = orderResult.paymentStarted === false ? '&prompt=unknown' : '';
           const newsletter = newsletterStatus ? `&newsletter=${newsletterStatus}` : '';
-          window.location.href = `/checkout/success?orderId=${orderId}&payment=daraja${warning}${newsletter}`;
+          window.location.href = `/checkout/success?orderId=${orderId}&payment=daraja${warning}${newsletter}${checkoutExperimentParams}`;
           return;
         }
         if (!window.PaystackPop) {
+            void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'payment_window_unavailable' });
             OB_OS.track('PAYMENT_FAIL', { userId: user?.id, orderId, details: { reason: 'PAYMENT_WINDOW_UNAVAILABLE' } });
             throw new Error('The secure payment window could not load.');
         }
@@ -972,7 +1049,10 @@ function CheckoutContent() {
             currency: orderResult.currency || 'KES',
             ref: orderResult.reference,
             callback: (response: PaystackResponse) => {
-                if (response.status !== 'success') return;
+                if (response.status !== 'success') {
+                    void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'payment_not_successful' });
+                    return;
+                }
                 void (async () => {
                     try {
                         const verification = await fetch('/api/paystack/verify-order', {
@@ -997,14 +1077,15 @@ function CheckoutContent() {
                     // FORCE REDIRECT - prevent being stuck in Paystack modal
                     clearGiftDraft();
                     const newsletter = newsletterStatus ? `&newsletter=${newsletterStatus}` : '';
-                    window.location.href = `/checkout/success?orderId=${orderId}${newsletter}`;
+                    window.location.href = `/checkout/success?orderId=${orderId}${newsletter}${checkoutExperimentParams}`;
                 })();
             },
             onClose: () => {
+                void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, { reason: 'payment_prompt_closed' });
                 OB_OS.track('PAYMENT_FAIL', { userId: user?.id, orderId, details: { reason: 'PAYMENT_PROMPT_CLOSED' } });
                 setIsPlacingOrder(false);
                 clearGiftDraft();
-                window.location.href = `/checkout/success?orderId=${orderId}${newsletterStatus ? `&newsletter=${newsletterStatus}` : ''}`;
+                window.location.href = `/checkout/success?orderId=${orderId}${newsletterStatus ? `&newsletter=${newsletterStatus}` : ''}${checkoutExperimentParams}`;
             }
         });
 
@@ -1014,6 +1095,9 @@ function CheckoutContent() {
       }
     } catch (error: unknown) {
         const err = error as Error;
+        void trackCheckoutScreenEvent('CHECKOUT_SCREEN_FRICTION', checkoutScreenAssignment, {
+          reason: submittedOrderId ? 'payment_or_confirmation_error' : 'order_submission_error'
+        });
         console.error("Checkout Error:", err);
         const baseMessage = ['AbortError', 'TimeoutError'].includes(err.name)
           ? 'The order request timed out. Your order may still be processing; check Orders before retrying to avoid a duplicate.'
@@ -1074,7 +1158,7 @@ function CheckoutContent() {
     // Redirect to success page if we have a placed order ID
     if (finalId) {
         const newsletter = newsletterStatus ? `&newsletter=${newsletterStatus}` : '';
-        window.location.href = `/checkout/success?orderId=${finalId}${newsletter}`;
+        window.location.href = `/checkout/success?orderId=${finalId}${newsletter}${checkoutExperimentParams}`;
     } else {
         setCheckoutStatus({
             type: "success",
@@ -1126,6 +1210,14 @@ function CheckoutContent() {
     }
   };
 
+  if (!checkoutScreenReady) {
+    return (
+      <div className="flex min-h-[60dvh] items-center justify-center" role="status" aria-label="Loading checkout">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   if (cart.length === 0 && checkoutStatus.type !== "success") {
     return (
       <div className="container mx-auto px-4 py-24 text-center">
@@ -1145,7 +1237,7 @@ function CheckoutContent() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-12 max-w-7xl text-left min-h-screen">
+    <div className={cn("container mx-auto px-4 py-12 max-w-7xl text-left min-h-screen", checkoutScreenAssignment.variant === 'B' && "checkout-screen-b")}>
       <Script src="https://js.paystack.co/v1/inline.js" strategy="lazyOnload" />
       <DeliveryPushPreferences />
       {showQuickDetails && (
@@ -1272,14 +1364,17 @@ function CheckoutContent() {
             <Link href="/cart" className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-primary transition-colors flex items-center gap-2 mb-4">
                 <ArrowLeft className="h-4 w-4" /> Edit Cart
             </Link>
-            <h1 className="text-5xl font-black uppercase tracking-tighter text-foreground">Checkout</h1>
-            <p className="mt-2 text-slate-500 font-medium italic">Complete your order to begin dispatch.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-5xl font-black uppercase tracking-tighter text-foreground">Checkout</h1>
+              {checkoutScreenAssignment.variant === 'B' && <span className="rounded-full bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-primary">Quick checkout</span>}
+            </div>
+            <p className="mt-2 text-slate-500 font-medium italic">{checkoutScreenAssignment.variant === 'B' ? 'Review your order, add delivery details, then choose how to pay.' : 'Complete your order to begin dispatch.'}</p>
             <p className="mt-2 text-sm font-medium text-slate-500">No account is needed. Your contact and delivery details are saved while you check out.</p>
         </div>
       </div>
 
-      <div className="grid min-w-0 gap-8 xl:grid-cols-3 xl:gap-12">
-        <div className="min-w-0 space-y-10 xl:col-span-2">
+      <div className={cn("grid min-w-0 gap-8 xl:grid-cols-3 xl:gap-12", checkoutScreenAssignment.variant === 'B' && "xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] xl:gap-8")}>
+        <div className={cn("min-w-0 space-y-10 col-span-1 xl:col-span-2", checkoutScreenAssignment.variant === 'B' && "order-1 xl:order-2 xl:col-span-1")}>
 
           {/* Customer Info */}
           <section className="space-y-6">
@@ -1676,10 +1771,10 @@ function CheckoutContent() {
           )}
         </div>
 
-        <div className="min-w-0 space-y-8 xl:sticky xl:top-8 xl:self-start">
+        <div className={cn("min-w-0 space-y-8 xl:sticky xl:top-8 xl:self-start", checkoutScreenAssignment.variant === 'B' && "order-2 xl:order-1")}>
 
           {/* Order Summary Card */}
-          <Card className="rounded-[3rem] border-none shadow-2xl bg-slate-50 text-foreground p-2">
+          <Card className={cn("rounded-[3rem] border-none shadow-2xl bg-slate-50 text-foreground p-2", checkoutScreenAssignment.variant === 'B' && "rounded-3xl border border-slate-200 bg-white shadow-lg")}>
             <CardHeader className="p-8 border-b border-slate-100">
               <CardTitle className="text-xl font-black uppercase tracking-widest text-primary flex items-center gap-3">
                   <Tag className="h-5 w-5" /> Summary

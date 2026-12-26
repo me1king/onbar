@@ -18,6 +18,9 @@ import {
     ChristmasWorkshopAnimation
 } from "@/components/christmas/ChristmasAnimations";
 import { isChristmasMomentEnabled } from "@/lib/christmasMode";
+import { getLocalConsent } from "@/lib/consentService";
+import { trackCheckoutScreenEvent } from "@/lib/checkoutScreenTracking";
+import type { CheckoutScreenAssignment } from "@/lib/checkoutScreenExperiment";
 
 interface Order {
     id: number;
@@ -63,6 +66,8 @@ async function getSessionWithTimeout(client: NonNullable<typeof supabase>) {
 function SuccessContent() {
     const searchParams = useSearchParams();
     const orderId = searchParams?.get("orderId");
+    const screenExperimentId = searchParams?.get("screenExperiment");
+    const screenVariant = searchParams?.get("screenVariant");
     const [order, setOrder] = useState<Order | null>(null);
     const [receiptDetailsLoaded, setReceiptDetailsLoaded] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -157,6 +162,7 @@ function SuccessContent() {
         let pollTimer: ReturnType<typeof setTimeout> | undefined;
         let loyaltyProcessed = false;
         let statusPollCount = 0;
+        const conversionsInFlight = new Set<string>();
 
         const scheduleStatusPoll = (fetchStatus: () => Promise<void>, delay = 2500) => {
             if (!active) return;
@@ -202,6 +208,39 @@ function SuccessContent() {
                 if (!active) return;
 
                 setOrder(result.order);
+                if (
+                    screenExperimentId
+                    && /^[0-9a-f-]{36}$/i.test(screenExperimentId)
+                    && (screenVariant === 'A' || screenVariant === 'B')
+                    && ['Paid', 'Delivered', 'Completed'].includes(result.order.status)
+                    && getLocalConsent().analytics
+                ) {
+                    const conversionKey = `ob_checkout_screen_conversion:${screenExperimentId}:${result.order.id}`;
+                    const assignment: CheckoutScreenAssignment = {
+                        experimentId: screenExperimentId,
+                        variant: screenVariant,
+                        inExperiment: true
+                    };
+                    let alreadyRecorded = false;
+                    try {
+                        alreadyRecorded = localStorage.getItem(conversionKey) === 'recorded';
+                    } catch (error) {
+                        console.warn('Checkout conversion deduplication could not be saved:', error);
+                    }
+                    if (!alreadyRecorded && !conversionsInFlight.has(conversionKey)) {
+                        conversionsInFlight.add(conversionKey);
+                        void trackCheckoutScreenEvent('CHECKOUT_SCREEN_CONVERSION', assignment, { orderId: result.order.id })
+                            .then(recorded => {
+                                conversionsInFlight.delete(conversionKey);
+                                if (!recorded) return;
+                                try {
+                                    localStorage.setItem(conversionKey, 'recorded');
+                                } catch (error) {
+                                    console.warn('Checkout conversion deduplication could not be saved:', error);
+                                }
+                            });
+                    }
+                }
                 includeOrderItems = false;
                 setReceiptDetailsLoaded(true);
                 setStatusError('');
@@ -259,7 +298,7 @@ function SuccessContent() {
             active = false;
             if (pollTimer) clearTimeout(pollTimer);
         };
-    }, [orderId, showWorkshop]);
+    }, [orderId, screenExperimentId, screenVariant, showWorkshop]);
 
     const shareToWhatsApp = () => {
         if (!order) return;

@@ -8,6 +8,18 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { DEFAULT_WAITLIST_WELCOME_TEMPLATE, type WaitlistWelcomeTemplate } from '@/lib/waitlistWelcomeTemplate';
+import {
+  MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE,
+  MAILHOUSE_TASTE_CATEGORIES,
+  type MailhouseTasteCategory
+} from '@/lib/mailhouseAudience';
+import {
+  MAILHOUSE_CAMPAIGN_PALETTES,
+  MAILHOUSE_CAMPAIGN_THEMES,
+  MAILHOUSE_CAMPAIGN_THEME_LABELS,
+  type MailhouseCampaignTheme
+} from '@/lib/mailhouseThemes';
 
 type StudioProduct = {
   id: number;
@@ -37,12 +49,16 @@ type StudioCampaign = {
 type StudioData = {
   provider: { provider: string | null; from: string; configured: boolean };
   audienceCounts: { newsletter: number; waitlist: number };
+  tasteAudienceCounts: Partial<Record<MailhouseTasteCategory, number>>;
+  tasteAudienceWarning?: string;
+  welcomeTemplate: WaitlistWelcomeTemplate;
   products: StudioProduct[];
   campaigns: StudioCampaign[];
 };
 
 type Design = {
-  audience: 'newsletter' | 'waitlist';
+  audience: 'newsletter' | 'waitlist' | 'taste';
+  tasteCategory: MailhouseTasteCategory | '';
   subject: string;
   previewText: string;
   headline: string;
@@ -52,13 +68,14 @@ type Design = {
   ctaUrl: string;
   heroImageUrl: string;
   businessAddress: string;
-  theme: 'amber' | 'midnight' | 'violet';
+  theme: MailhouseCampaignTheme;
   productIds: number[];
   alcoholNotice: boolean;
 };
 
 const initialDesign: Design = {
   audience: 'newsletter',
+  tasteCategory: '',
   subject: '',
   previewText: '',
   headline: '',
@@ -84,6 +101,7 @@ function dateLabel(value: string) {
 export default function MailhouseStudio() {
   const [data, setData] = useState<StudioData | null>(null);
   const [design, setDesign] = useState<Design>(initialDesign);
+  const [welcomeTemplate, setWelcomeTemplate] = useState<WaitlistWelcomeTemplate>(DEFAULT_WAITLIST_WELCOME_TEMPLATE);
   const [testEmail, setTestEmail] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -98,6 +116,7 @@ export default function MailhouseStudio() {
       const result = await response.json() as StudioData & { error?: string };
       if (!response.ok) throw new Error(result.error || 'Mailhouse could not connect to the app database.');
       setData(result);
+      setWelcomeTemplate(result.welcomeTemplate);
     } catch (cause) {
       console.error('[Mailhouse] Load failed:', cause);
       setError(cause instanceof Error ? cause.message : 'Mailhouse could not connect to the app database.');
@@ -111,14 +130,37 @@ export default function MailhouseStudio() {
   const selectedProducts = useMemo(() =>
     (data?.products || []).filter(product => design.productIds.includes(product.id)),
   [data?.products, design.productIds]);
-  const palettes = design.theme === 'midnight'
-    ? { panel: 'bg-slate-900 text-white', text: 'text-slate-200', accent: 'bg-amber-400 text-slate-950' }
-    : design.theme === 'violet'
-      ? { panel: 'bg-violet-950 text-white', text: 'text-violet-100', accent: 'bg-lime-300 text-violet-950' }
-      : { panel: 'bg-[#fff8e9] text-stone-950', text: 'text-stone-600', accent: 'bg-amber-400 text-stone-950' };
+  const palette = MAILHOUSE_CAMPAIGN_PALETTES[design.theme];
 
   function update<K extends keyof Design>(key: K, value: Design[K]) {
     setDesign(previous => ({ ...previous, [key]: value }));
+  }
+
+  function updateWelcomeTemplate<K extends keyof WaitlistWelcomeTemplate>(key: K, value: WaitlistWelcomeTemplate[K]) {
+    setWelcomeTemplate(previous => ({ ...previous, [key]: value }));
+  }
+
+  async function saveWelcomeTemplate() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/admin/email-studio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_welcome_template', template: welcomeTemplate })
+      });
+      const result = await response.json() as { error?: string; welcomeTemplate?: WaitlistWelcomeTemplate };
+      if (!response.ok || !result.welcomeTemplate) throw new Error(result.error || 'Mailhouse could not save the welcome template.');
+      setWelcomeTemplate(result.welcomeTemplate);
+      setData(previous => previous ? { ...previous, welcomeTemplate: result.welcomeTemplate as WaitlistWelcomeTemplate } : previous);
+      setNotice('Waitlist welcome template saved. New account welcome emails will use this copy.');
+    } catch (cause) {
+      console.error('[Mailhouse] Welcome template save failed:', cause);
+      setError(cause instanceof Error ? cause.message : 'Mailhouse could not save the welcome template.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function submit(action: 'save_draft' | 'send_test' | 'send_campaign', event?: FormEvent<HTMLFormElement>) {
@@ -177,8 +219,13 @@ export default function MailhouseStudio() {
   }
 
   function sendCampaign() {
-    const audienceSize = data?.audienceCounts[design.audience] || 0;
-    if (!window.confirm(`Send “${design.subject}” now to up to ${audienceSize} opted-in, unsuppressed ${design.audience} contacts?`)) return;
+    const audienceSize = design.audience === 'taste'
+      ? design.tasteCategory ? data?.tasteAudienceCounts[design.tasteCategory] || 0 : 0
+      : data?.audienceCounts[design.audience] || 0;
+    const audienceLabel = design.audience === 'taste'
+      ? `${design.tasteCategory} interest`
+      : design.audience;
+    if (!window.confirm(`Send “${design.subject}” now to up to ${audienceSize} consented, unsuppressed ${audienceLabel} contacts?`)) return;
     void submit('send_campaign');
   }
 
@@ -220,11 +267,38 @@ export default function MailhouseStudio() {
             <p className="mt-1 text-xs leading-5 text-slate-500">Promotional sends are checked against active consent, unsubscribe state, and the bounce/complaint suppression list at send time.</p>
           </div>
           <label className="block text-sm font-bold">Audience
-            <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" value={design.audience} onChange={event => update('audience', event.target.value as Design['audience'])}>
+            <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" value={design.audience} onChange={event => {
+              const audience = event.target.value as Design['audience'];
+              setDesign(previous => ({
+                ...previous,
+                audience,
+                tasteCategory: audience === 'taste'
+                  ? MAILHOUSE_TASTE_CATEGORIES.find(category =>
+                    (data?.tasteAudienceCounts[category] || 0) >= MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE
+                  ) || ''
+                  : ''
+              }));
+            }}>
               <option value="newsletter">Newsletter opt-ins ({data?.audienceCounts.newsletter ?? 0})</option>
               <option value="waitlist">Waitlist email opt-ins ({data?.audienceCounts.waitlist ?? 0})</option>
+              <option disabled={!Object.values(data?.tasteAudienceCounts || {}).some(count =>
+                typeof count === 'number' && count >= MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE
+              )} value="taste">Taste interest (privacy-qualified)</option>
             </select>
           </label>
+          {design.audience === 'taste' && (
+            <label className="block text-sm font-bold">Customer interest
+              <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" required value={design.tasteCategory} onChange={event => update('tasteCategory', event.target.value as MailhouseTasteCategory)}>
+                <option value="" disabled>Select an eligible interest</option>
+                {MAILHOUSE_TASTE_CATEGORIES.map(category => {
+                  const count = data?.tasteAudienceCounts[category];
+                  return count ? <option key={category} value={category}>{category[0].toUpperCase() + category.slice(1)} ({count})</option> : null;
+                })}
+              </select>
+              <span className="mt-1 block text-xs font-normal leading-5 text-slate-500">Includes only active newsletter opt-ins with analytics, personalization, and marketing consent. Groups smaller than {MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE} are hidden.</span>
+            </label>
+          )}
+          {data?.tasteAudienceWarning && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900" role="status">{data.tasteAudienceWarning}</p>}
           <Input maxLength={180} required value={design.subject} onChange={event => update('subject', event.target.value)} placeholder="Email subject" />
           <Input maxLength={200} value={design.previewText} onChange={event => update('previewText', event.target.value)} placeholder="Inbox preview text (optional)" />
           <Input maxLength={180} required value={design.headline} onChange={event => update('headline', event.target.value)} placeholder="Email headline" />
@@ -239,7 +313,7 @@ export default function MailhouseStudio() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm font-bold">Theme
               <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" value={design.theme} onChange={event => update('theme', event.target.value as Design['theme'])}>
-                <option value="amber">Amber / Online Bar</option><option value="midnight">Midnight and gold</option><option value="violet">Violet and lime</option>
+                {MAILHOUSE_CAMPAIGN_THEMES.map(theme => <option key={theme} value={theme}>{MAILHOUSE_CAMPAIGN_THEME_LABELS[theme]}</option>)}
               </select>
             </label>
             <label className="flex items-center gap-2 self-end pb-3 text-sm font-semibold">
@@ -274,7 +348,11 @@ export default function MailhouseStudio() {
           <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4">
             <Button className="rounded-xl" disabled={busy} onClick={() => void submit('save_draft')} type="button"><Save className="mr-2" size={16} />Save draft</Button>
             <Button className="rounded-xl" disabled={busy || !data?.provider.configured || !testEmail} onClick={() => void submit('send_test')} type="button"><Mail className="mr-2" size={16} />Send test</Button>
-            <Button className="rounded-xl bg-amber-500 text-stone-950 hover:bg-amber-400" disabled={busy || !data?.provider.configured || loading} onClick={sendCampaign} type="button"><Send className="mr-2" size={16} />Send campaign now</Button>
+            <Button className="rounded-xl bg-amber-500 text-stone-950 hover:bg-amber-400" disabled={busy || !data?.provider.configured || loading || (design.audience === 'taste' && (
+              !design.tasteCategory
+              || (data?.tasteAudienceCounts[design.tasteCategory] || 0) < MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE
+              || Boolean(data?.tasteAudienceWarning)
+            ))} onClick={sendCampaign} type="button"><Send className="mr-2" size={16} />Send campaign now</Button>
           </div>
           <Input autoComplete="email" className="max-w-md" onChange={event => setTestEmail(event.target.value)} placeholder="Test recipient email address" type="email" value={testEmail} />
           {busy && <p className="flex items-center gap-2 text-sm text-slate-600" role="status"><LoaderCircle className="animate-spin" size={16} />Connecting to the email provider and Supabase…</p>}
@@ -288,23 +366,25 @@ export default function MailhouseStudio() {
           </div>
           <div className="mx-auto mt-5 max-w-[600px] overflow-hidden rounded-xl border border-slate-200 shadow-sm">
             <div className="bg-slate-100 p-3 text-xs text-slate-600"><b>Online Bar</b> · {design.subject || 'Your subject line'}<p className="truncate text-slate-500">{design.previewText || 'Your inbox preview text will show here.'}</p></div>
-            <article className={palettes.panel}>
-              {design.offer && <div className={`${palettes.accent} px-4 py-2 text-center text-xs font-black uppercase tracking-widest`}>{design.offer}</div>}
-              {design.heroImageUrl
-                ? <Image alt="" className="max-h-64 w-full object-cover" height={256} src={design.heroImageUrl} unoptimized width={600} />
-                : <div className="flex h-44 items-center justify-center overflow-hidden bg-gradient-to-br from-amber-300 via-orange-400 to-rose-600 text-7xl" aria-hidden="true"><span className="animate-[bounce_1.5s_ease-in-out_infinite]">🍸</span></div>}
-              <div className="space-y-4 p-6">
-                <p className={`text-xs font-bold uppercase tracking-widest ${palettes.text}`}>Hello, your pick is here.</p>
-                <h3 className="text-3xl font-black leading-tight">{design.headline || 'Your big headline goes here'}</h3>
-                <p className={`whitespace-pre-line text-sm leading-6 ${palettes.text}`}>{design.story || 'Write the story for your campaign and see it update here.'}</p>
-                {selectedProducts.map(product => <div className="flex items-center gap-3 rounded-xl bg-black/5 p-3" key={product.id}>
-                  {product.image_url ? <Image alt="" className="h-16 w-16 rounded-lg object-cover" height={64} src={product.image_url} unoptimized width={64} /> : null}
-                  <div><p className="font-black">{product.name}</p><p className="text-sm">{money(product.price)}</p></div>
-                </div>)}
-                <p className="text-center"><span className={`${palettes.accent} inline-block rounded-lg px-5 py-3 font-black`}>{design.ctaLabel || 'Button text'} →</span></p>
-                <p className={`text-center text-[10px] leading-5 ${palettes.text}`}>{design.alcoholNotice ? '18+ only. Please drink responsibly. ' : ''}You opted in to emails from Online Bar. Unsubscribe link is added individually.<br />{design.businessAddress || 'Your business postal address appears here.'}</p>
-              </div>
-            </article>
+            <div className="p-2" style={{ backgroundColor: palette.background }}>
+              <article style={{ backgroundColor: palette.panel, color: palette.foreground }}>
+                {design.offer && <div className="px-4 py-2 text-center text-xs font-black uppercase tracking-widest" style={{ backgroundColor: palette.accent, color: palette.buttonText }}>{design.offer}</div>}
+                {design.heroImageUrl
+                  ? <Image alt="" className="max-h-64 w-full object-cover" height={256} src={design.heroImageUrl} unoptimized width={600} />
+                  : <div className="flex h-44 items-center justify-center overflow-hidden bg-gradient-to-br from-amber-300 via-orange-400 to-rose-600 text-7xl" aria-hidden="true"><span className="animate-[bounce_1.5s_ease-in-out_infinite]">🍸</span></div>}
+                <div className="space-y-4 p-6">
+                  <p className="text-xs font-bold uppercase tracking-widest" style={{ color: palette.muted }}>Hello, your pick is here.</p>
+                  <h3 className="text-3xl font-black leading-tight">{design.headline || 'Your big headline goes here'}</h3>
+                  <p className="whitespace-pre-line text-sm leading-6" style={{ color: palette.muted }}>{design.story || 'Write the story for your campaign and see it update here.'}</p>
+                  {selectedProducts.map(product => <div className="flex items-center gap-3 rounded-xl bg-black/5 p-3" key={product.id}>
+                    {product.image_url ? <Image alt="" className="h-16 w-16 rounded-lg object-cover" height={64} src={product.image_url} unoptimized width={64} /> : null}
+                    <div><p className="font-black">{product.name}</p><p className="text-sm" style={{ color: palette.muted }}>{money(product.price)}</p></div>
+                  </div>)}
+                  <p className="text-center"><span className="inline-block rounded-lg px-5 py-3 font-black" style={{ backgroundColor: palette.accent, color: palette.buttonText }}>{design.ctaLabel || 'Button text'} →</span></p>
+                  <p className="text-center text-[10px] leading-5" style={{ color: palette.muted }}>{design.alcoholNotice ? '18+ only. Please drink responsibly. ' : ''}You opted in to emails from Online Bar. Unsubscribe link is added individually.<br />{design.businessAddress || 'Your business postal address appears here.'}</p>
+                </div>
+              </article>
+            </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <Link className="text-xs font-bold text-violet-800 hover:underline" href="/lord/communications/automation">Review existing email automations</Link>
@@ -313,6 +393,25 @@ export default function MailhouseStudio() {
           </div>
         </Card>
       </section>
+
+      <Card className="space-y-4 rounded-2xl p-5 sm:p-6">
+        <div>
+          <h2 className="text-xl font-black">Waitlist account welcome template</h2>
+          <p className="mt-1 text-xs leading-5 text-slate-500">Edit the copy sent when an opted-in waitlist member creates an account. Use {'{{firstName}}'} in the headline or message for their first name. The shop button always links to the Online Bar shop.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input maxLength={180} required value={welcomeTemplate.subject} onChange={event => updateWelcomeTemplate('subject', event.target.value)} placeholder="Email subject" aria-label="Welcome email subject" />
+          <Input maxLength={200} required value={welcomeTemplate.previewText} onChange={event => updateWelcomeTemplate('previewText', event.target.value)} placeholder="Inbox preview text" aria-label="Welcome email preview text" />
+        </div>
+        <Input maxLength={180} required value={welcomeTemplate.headline} onChange={event => updateWelcomeTemplate('headline', event.target.value)} placeholder="Welcome headline" aria-label="Welcome email headline" />
+        <Textarea maxLength={2000} required rows={3} value={welcomeTemplate.intro} onChange={event => updateWelcomeTemplate('intro', event.target.value)} placeholder="Welcome message" aria-label="Welcome email message" />
+        <Textarea maxLength={1000} required rows={3} value={welcomeTemplate.giftMessage} onChange={event => updateWelcomeTemplate('giftMessage', event.target.value)} placeholder="Gift message" aria-label="Welcome email gift message" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input maxLength={60} required value={welcomeTemplate.ctaLabel} onChange={event => updateWelcomeTemplate('ctaLabel', event.target.value)} placeholder="Button label" aria-label="Welcome email button label" />
+          <Input maxLength={240} required value={welcomeTemplate.footer} onChange={event => updateWelcomeTemplate('footer', event.target.value)} placeholder="Email footer" aria-label="Welcome email footer" />
+        </div>
+        <div><Button className="rounded-xl" disabled={busy} onClick={() => void saveWelcomeTemplate()} type="button"><Save className="mr-2" size={16} />Save welcome template</Button></div>
+      </Card>
 
       <Card className="rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

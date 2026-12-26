@@ -6,6 +6,23 @@ import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsur
 import { createMarketingUnsubscribeToken } from '@/lib/marketingUnsubscribe';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
+import {
+  buildMailhouseTasteAudiences,
+  isMailhouseTasteAudienceSafe,
+  MAILHOUSE_TASTE_CATEGORIES,
+  type MailhouseTasteCategory,
+  type MailhouseTasteProfile,
+  type MailhouseUserConsent
+} from '@/lib/mailhouseAudience';
+import {
+  DEFAULT_WAITLIST_WELCOME_TEMPLATE,
+  parseWaitlistWelcomeTemplate
+} from '@/lib/waitlistWelcomeTemplate';
+import {
+  MAILHOUSE_CAMPAIGN_PALETTES,
+  MAILHOUSE_CAMPAIGN_THEMES,
+  type MailhouseCampaignTheme
+} from '@/lib/mailhouseThemes';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -48,6 +65,38 @@ async function loadSuppressedEmails(database: AdminDatabase, emails: string[]) {
   return { suppressed, error: null };
 }
 
+async function loadTasteAudiences(
+  database: AdminDatabase,
+  optedInEmails: string[]
+): Promise<{ audiences: Map<MailhouseTasteCategory, Set<string>>; error: unknown | null }> {
+  if (!optedInEmails.length) {
+    return { audiences: buildMailhouseTasteAudiences([], [], []), error: null };
+  }
+
+  const profiles: MailhouseTasteProfile[] = [];
+  const emails = [...new Set(optedInEmails.map(email => email.trim().toLowerCase()))];
+  for (let offset = 0; offset < emails.length; offset += 500) {
+    const { data, error } = await database.from('profiles')
+      .select('id,email,taste_dna')
+      .in('email', emails.slice(offset, offset + 500));
+    if (error) return { audiences: buildMailhouseTasteAudiences([], [], []), error };
+    profiles.push(...(data || []).filter((profile): profile is typeof profiles[number] =>
+      typeof profile.id === 'string' && typeof profile.email === 'string'
+    ));
+  }
+
+  const profileIds = [...new Set(profiles.map(profile => profile.id))];
+  const consents: MailhouseUserConsent[] = [];
+  for (let offset = 0; offset < profileIds.length; offset += 500) {
+    const { data, error } = await database.from('user_consent')
+      .select('user_id,analytics,personalization,marketing')
+      .in('user_id', profileIds.slice(offset, offset + 500));
+    if (error) return { audiences: buildMailhouseTasteAudiences([], [], []), error };
+    consents.push(...(data || []));
+  }
+  return { audiences: buildMailhouseTasteAudiences(profiles, consents, emails), error: null };
+}
+
 type StudioProduct = {
   id: number;
   name: string;
@@ -68,7 +117,8 @@ type StudioProduct = {
 };
 
 type StudioDesign = {
-  audience: 'newsletter' | 'waitlist';
+  audience: 'newsletter' | 'waitlist' | 'taste';
+  tasteCategory: MailhouseTasteCategory | '';
   subject: string;
   previewText: string;
   headline: string;
@@ -78,7 +128,7 @@ type StudioDesign = {
   ctaUrl: string;
   heroImageUrl: string;
   businessAddress: string;
-  theme: 'amber' | 'midnight' | 'violet';
+  theme: MailhouseCampaignTheme;
   productIds: number[];
   alcoholNotice: boolean;
 };
@@ -109,9 +159,14 @@ function cleanText(value: unknown, maxLength: number) {
 function parseDesign(value: unknown): StudioDesign | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
-  const audience = raw.audience === 'waitlist' ? 'waitlist' : raw.audience === 'newsletter' ? 'newsletter' : null;
-  const theme = ['amber', 'midnight', 'violet'].includes(String(raw.theme))
-    ? raw.theme as StudioDesign['theme'] : null;
+  const audience = raw.audience === 'waitlist' || raw.audience === 'taste'
+    ? raw.audience
+    : raw.audience === 'newsletter' ? 'newsletter' : null;
+  const tasteCategory = MAILHOUSE_TASTE_CATEGORIES.includes(raw.tasteCategory as MailhouseTasteCategory)
+    ? raw.tasteCategory as MailhouseTasteCategory
+    : '';
+  const theme = MAILHOUSE_CAMPAIGN_THEMES.includes(raw.theme as MailhouseCampaignTheme)
+    ? raw.theme as MailhouseCampaignTheme : null;
   const productIds = Array.isArray(raw.productIds)
     ? raw.productIds.slice(0, 3).map(Number)
     : [];
@@ -124,7 +179,7 @@ function parseDesign(value: unknown): StudioDesign | null {
   const ctaUrl = cleanText(raw.ctaUrl, 1000);
   const heroImageUrl = cleanText(raw.heroImageUrl, 1000);
   const businessAddress = cleanText(raw.businessAddress, 240);
-  if (!audience || !theme || !subject || !headline || !story || !ctaLabel || !ctaUrl
+  if (!audience || (audience === 'taste' && !tasteCategory) || !theme || !subject || !headline || !story || !ctaLabel || !ctaUrl
     || !businessAddress
     || productIds.some(id => !Number.isSafeInteger(id) || id < 1)
     || typeof raw.alcoholNotice !== 'boolean') return null;
@@ -140,7 +195,7 @@ function parseDesign(value: unknown): StudioDesign | null {
     return null;
   }
   return {
-    audience, subject, previewText, headline, story, offer, ctaLabel, ctaUrl,
+    audience, tasteCategory, subject, previewText, headline, story, offer, ctaLabel, ctaUrl,
     heroImageUrl, businessAddress, theme, productIds, alcoholNotice: raw.alcoholNotice
   };
 }
@@ -168,11 +223,7 @@ function renderCampaign(input: {
   unsubscribeUrl: string;
   isTest?: boolean;
 }) {
-  const palette = input.design.theme === 'midnight'
-    ? { background: '#101827', panel: '#1e293b', foreground: '#f8fafc', muted: '#cbd5e1', accent: '#fbbf24', buttonText: '#1c140d' }
-    : input.design.theme === 'violet'
-      ? { background: '#231447', panel: '#39236b', foreground: '#fff', muted: '#e9ddff', accent: '#c4f45b', buttonText: '#21133c' }
-      : { background: '#fff7e8', panel: '#fff', foreground: '#1c140d', muted: '#57534e', accent: '#f59e0b', buttonText: '#1c140d' };
+  const palette = MAILHOUSE_CAMPAIGN_PALETTES[input.design.theme];
   const name = input.recipientName || 'there';
   const productsHtml = input.products.map(({ product, price, size }) => {
     const productUrl = `${input.origin}/shop/${encodeURIComponent(String(product.id))}`;
@@ -202,7 +253,7 @@ export async function GET() {
   const access = await authorize();
   if ('response' in access) return access.response;
   const { database } = access;
-  const [newsletterResult, waitlistResult, productsResult, campaignsResult] = await Promise.all([
+  const [newsletterResult, waitlistResult, productsResult, campaignsResult, welcomeTemplateResult] = await Promise.all([
     loadNewsletterRows(database),
     loadWaitlistRows(database),
     database.from('products').select(PRODUCT_COLUMNS)
@@ -212,7 +263,8 @@ export async function GET() {
       .order('created_at', { ascending: false }).limit(300),
     database.from('message_campaigns')
       .select('id,name,status,email_subject,preview_text,design_config,recipient_count,sent_count,failed_count,open_count,attributed_revenue,created_at,sent_at')
-      .eq('channel', 'email').order('created_at', { ascending: false }).limit(50)
+      .eq('channel', 'email').order('created_at', { ascending: false }).limit(50),
+    database.from('settings').select('value').eq('key', 'waitlist_welcome_template').maybeSingle()
   ]);
   if (newsletterResult.error || waitlistResult.error || productsResult.error) {
     const error = newsletterResult.error || waitlistResult.error || productsResult.error;
@@ -227,6 +279,17 @@ export async function GET() {
         : 'Campaign history could not be loaded.'
     }, { status: 503 });
   }
+  if (welcomeTemplateResult.error) {
+    console.error('[Mailhouse] Waitlist welcome template could not be loaded:', welcomeTemplateResult.error);
+    return NextResponse.json({ error: 'Waitlist welcome template could not be loaded from settings.' }, { status: 503 });
+  }
+  const welcomeTemplate = welcomeTemplateResult.data
+    ? parseWaitlistWelcomeTemplate(welcomeTemplateResult.data.value)
+    : DEFAULT_WAITLIST_WELCOME_TEMPLATE;
+  if (!welcomeTemplate) {
+    console.error('[Mailhouse] Saved waitlist welcome template is invalid.');
+    return NextResponse.json({ error: 'The saved waitlist welcome template is invalid. Update it in Mailhouse Studio.' }, { status: 503 });
+  }
   const allEmails = [...new Set([...(newsletterResult.rows || []), ...(waitlistResult.rows || [])]
     .map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email)))];
   const suppressionResult = await loadSuppressedEmails(database, allEmails);
@@ -237,6 +300,14 @@ export async function GET() {
   const suppressed = suppressionResult.suppressed || new Set<string>();
   const newsletter = new Set((newsletterResult.rows || []).map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email) && !suppressed.has(email)));
   const waitlist = new Set((waitlistResult.rows || []).map(item => item.email.trim().toLowerCase()).filter(email => EMAIL_PATTERN.test(email) && !suppressed.has(email)));
+  const tasteAudienceResult = await loadTasteAudiences(database, [...newsletter]);
+  if (tasteAudienceResult.error) {
+    console.error('[Mailhouse] Could not load consented customer taste audiences:', tasteAudienceResult.error);
+  }
+  const tasteAudienceCounts = Object.fromEntries(MAILHOUSE_TASTE_CATEGORIES.flatMap(category => {
+    const count = tasteAudienceResult.audiences.get(category)?.size || 0;
+    return isMailhouseTasteAudienceSafe(count) ? [[category, count]] : [];
+  })) as Partial<Record<MailhouseTasteCategory, number>>;
   const campaigns = campaignsResult.data || [];
   const campaignIds = campaigns.map(campaign => campaign.id);
   let deliveries: Array<{ campaign_id: string; status: string; provider_message_id: string | null }> = [];
@@ -299,6 +370,11 @@ export async function GET() {
   return NextResponse.json({
     provider: getTransactionalEmailConfig(),
     audienceCounts: { newsletter: newsletter.size, waitlist: waitlist.size },
+    tasteAudienceCounts,
+    tasteAudienceWarning: tasteAudienceResult.error
+      ? 'Taste-based targeting is temporarily unavailable. Only newsletter and waitlist campaigns can be sent.'
+      : undefined,
+    welcomeTemplate,
     products: ((productsResult.data || []) as unknown as StudioProduct[])
       .filter(isStorefrontProductVisible)
       .filter(product => Boolean(variantFor(product)))
@@ -327,11 +403,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid campaign request is required.' }, { status: 400 });
   }
   const action = body.action;
-  const design = parseDesign(body.design);
-  if (!['save_draft', 'send_test', 'send_campaign'].includes(String(action)) || !design) {
-    return NextResponse.json({ error: 'Complete a valid campaign design before saving or sending.' }, { status: 400 });
+  if (!['save_welcome_template', 'save_draft', 'send_test', 'send_campaign'].includes(String(action))) {
+    return NextResponse.json({ error: 'Choose a valid Mailhouse action.' }, { status: 400 });
   }
   const { database, session } = access;
+  if (action === 'save_welcome_template') {
+    const template = parseWaitlistWelcomeTemplate(body.template);
+    if (!template) {
+      return NextResponse.json({ error: 'Complete each waitlist welcome template field within its length limit.' }, { status: 400 });
+    }
+    const { error } = await database.from('settings').upsert({
+      key: 'waitlist_welcome_template',
+      value: template,
+      is_published: true,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'key' });
+    if (error) {
+      console.error('[Mailhouse] Waitlist welcome template could not be saved:', error);
+      return NextResponse.json({ error: 'Waitlist welcome template could not be saved.' }, { status: 503 });
+    }
+    return NextResponse.json({ saved: true, welcomeTemplate: template }, { headers: { 'Cache-Control': 'private, no-store' } });
+  }
+  const design = parseDesign(body.design);
+  if (!design) {
+    return NextResponse.json({ error: 'Complete a valid campaign design before saving or sending.' }, { status: 400 });
+  }
   const { data: rawProducts, error: productError } = design.productIds.length
     ? await database.from('products').select(PRODUCT_COLUMNS).in('id', design.productIds)
     : { data: [], error: null };
@@ -447,9 +543,9 @@ export async function POST(request: Request) {
   if (!config.configured || !config.from) {
     return NextResponse.json({ error: 'Configure and verify JMSURF Mail or Resend in the server environment before sending campaigns.' }, { status: 503 });
   }
-  const subscriberResult = design.audience === 'newsletter'
-    ? await loadNewsletterRows(database)
-    : await loadWaitlistRows(database);
+  const subscriberResult = design.audience === 'waitlist'
+    ? await loadWaitlistRows(database)
+    : await loadNewsletterRows(database);
   if (subscriberResult.error || !subscriberResult.rows) {
     console.error('[Mailhouse] Could not query the opted-in audience:', subscriberResult.error);
     return NextResponse.json({ error: 'The selected consented audience could not be verified.' }, { status: 503 });
@@ -466,7 +562,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Could not verify email suppressions. No campaign was sent.' }, { status: 503 });
   }
   const suppressedEmails = suppressionCheck.suppressed || new Set<string>();
-  const recipients = deduplicatedEmails.filter(email => !suppressedEmails.has(email));
+  const unsuppressedEmails = deduplicatedEmails.filter(email => !suppressedEmails.has(email));
+  let recipients = unsuppressedEmails;
+  if (design.audience === 'taste') {
+    const tasteCategory = design.tasteCategory;
+    if (!tasteCategory) {
+      return NextResponse.json({ error: 'Choose a valid customer interest before sending.' }, { status: 400 });
+    }
+    const tasteAudienceResult = await loadTasteAudiences(database, unsuppressedEmails);
+    if (tasteAudienceResult.error) {
+      console.error('[Mailhouse] Could not verify consented customer taste audience:', tasteAudienceResult.error);
+      return NextResponse.json({ error: 'Could not verify analytics, personalization, and marketing consent for this audience. No campaign was sent.' }, { status: 503 });
+    }
+    recipients = [...(tasteAudienceResult.audiences.get(tasteCategory)?.values() || [])];
+    if (!isMailhouseTasteAudienceSafe(recipients.length)) {
+      return NextResponse.json({ error: 'This taste audience is too small to send safely. Choose another interest or the full opted-in newsletter.' }, { status: 409 });
+    }
+  }
   if (!recipients.length) return NextResponse.json({ error: 'Every contact in this audience is suppressed.' }, { status: 409 });
 
   const { data: campaign, error: campaignError } = await database.from('message_campaigns').insert({

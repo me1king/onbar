@@ -11,6 +11,116 @@ CREATE TABLE IF NOT EXISTS public.delivery_zones (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.delivery_zones
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN,
+  ADD COLUMN IF NOT EXISTS center_latitude NUMERIC,
+  ADD COLUMN IF NOT EXISTS center_longitude NUMERIC,
+  ADD COLUMN IF NOT EXISTS radius_km NUMERIC,
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+DO $$
+DECLARE
+  latitude_column TEXT;
+  longitude_column TEXT;
+  radius_km_column TEXT;
+  radius_meters_column TEXT;
+  inactive_zone_count INTEGER;
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_attribute
+    WHERE attrelid = 'public.delivery_zones'::regclass
+      AND attname = 'active'
+      AND atttypid = 'boolean'::regtype
+      AND NOT attisdropped
+  ) THEN
+    UPDATE public.delivery_zones
+    SET is_active = active
+    WHERE is_active IS NULL;
+  END IF;
+
+  SELECT attname INTO latitude_column
+  FROM pg_attribute
+  WHERE attrelid = 'public.delivery_zones'::regclass
+    AND attname IN ('latitude', 'lat', 'center_lat')
+    AND NOT attisdropped
+  ORDER BY CASE attname WHEN 'latitude' THEN 1 WHEN 'lat' THEN 2 ELSE 3 END
+  LIMIT 1;
+  IF latitude_column IS NOT NULL THEN
+    EXECUTE format(
+      'UPDATE public.delivery_zones SET center_latitude = %I::numeric WHERE center_latitude IS NULL',
+      latitude_column
+    );
+  END IF;
+
+  SELECT attname INTO longitude_column
+  FROM pg_attribute
+  WHERE attrelid = 'public.delivery_zones'::regclass
+    AND attname IN ('longitude', 'lng', 'lon', 'center_lng')
+    AND NOT attisdropped
+  ORDER BY CASE attname WHEN 'longitude' THEN 1 WHEN 'lng' THEN 2 WHEN 'lon' THEN 3 ELSE 4 END
+  LIMIT 1;
+  IF longitude_column IS NOT NULL THEN
+    EXECUTE format(
+      'UPDATE public.delivery_zones SET center_longitude = %I::numeric WHERE center_longitude IS NULL',
+      longitude_column
+    );
+  END IF;
+
+  SELECT attname INTO radius_km_column
+  FROM pg_attribute
+  WHERE attrelid = 'public.delivery_zones'::regclass
+    AND attname IN ('delivery_radius_km', 'coverage_radius_km')
+    AND NOT attisdropped
+  ORDER BY CASE attname WHEN 'delivery_radius_km' THEN 1 ELSE 2 END
+  LIMIT 1;
+  IF radius_km_column IS NOT NULL THEN
+    EXECUTE format(
+      'UPDATE public.delivery_zones SET radius_km = %I::numeric WHERE radius_km IS NULL',
+      radius_km_column
+    );
+  END IF;
+
+  SELECT attname INTO radius_meters_column
+  FROM pg_attribute
+  WHERE attrelid = 'public.delivery_zones'::regclass
+    AND attname IN ('radius_meters', 'radius_m')
+    AND NOT attisdropped
+  ORDER BY CASE attname WHEN 'radius_meters' THEN 1 ELSE 2 END
+  LIMIT 1;
+  IF radius_meters_column IS NOT NULL THEN
+    EXECUTE format(
+      'UPDATE public.delivery_zones SET radius_km = %I::numeric / 1000 WHERE radius_km IS NULL',
+      radius_meters_column
+    );
+  END IF;
+
+  UPDATE public.delivery_zones
+  SET is_active = true
+  WHERE is_active IS NULL;
+
+  UPDATE public.delivery_zones
+  SET is_active = false
+  WHERE is_active
+    AND (
+      center_latitude IS NULL OR center_latitude NOT BETWEEN -90 AND 90
+      OR center_longitude IS NULL OR center_longitude NOT BETWEEN -180 AND 180
+      OR radius_km IS NULL OR radius_km NOT BETWEEN 0.1 AND 100
+    );
+  GET DIAGNOSTICS inactive_zone_count = ROW_COUNT;
+  IF inactive_zone_count > 0 THEN
+    RAISE WARNING '% legacy delivery zone(s) were disabled because valid center coordinates/radius were unavailable; update them in Dispatch > Delivery Zones before using them.',
+      inactive_zone_count;
+  END IF;
+END;
+$$;
+
+ALTER TABLE public.delivery_zones
+  ALTER COLUMN is_active SET DEFAULT true,
+  ALTER COLUMN is_active SET NOT NULL,
+  ALTER COLUMN updated_at SET DEFAULT now();
+
 ALTER TABLE public.delivery_zones ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.delivery_zones FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.delivery_zones TO service_role;
@@ -436,10 +546,6 @@ END;
 $$;
 
 DROP TRIGGER IF EXISTS orders_20_enforce_rider_assignment ON public.orders;
-CREATE TRIGGER orders_20_enforce_rider_assignment
-  BEFORE INSERT OR UPDATE OF rider_phone, status ON public.orders
-  FOR EACH ROW
-  EXECUTE FUNCTION public.enforce_rider_order_assignment();
 
 CREATE OR REPLACE FUNCTION public.enforce_rider_offer_acceptance()
 RETURNS TRIGGER
@@ -651,6 +757,11 @@ BEGIN
   END IF;
 END;
 $$;
+
+CREATE TRIGGER orders_20_enforce_rider_assignment
+  BEFORE INSERT OR UPDATE OF rider_phone, status ON public.orders
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_rider_order_assignment();
 
 REVOKE ALL ON FUNCTION public.rider_distance_km(NUMERIC, NUMERIC, NUMERIC, NUMERIC)
   FROM PUBLIC, anon, authenticated;

@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { useAdmin } from '@/context/AdminContext';
+import CheckoutScreenExperimentPanel from '@/components/admin/CheckoutScreenExperimentPanel';
 
 interface Experiment {
     id: string;
@@ -125,7 +126,7 @@ export default function ExperimentationCenter() {
                         <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Saved Experiment Records</span>
                     </div>
                     <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter leading-none">Experimentation</h1>
-                    <p className="text-muted-foreground text-sm font-medium mt-2">Create and review experiment configuration records. Traffic routing and analytics are not connected.</p>
+                    <p className="text-muted-foreground text-sm font-medium mt-2">Manage the live checkout screen test and review saved experiment records.</p>
                 </div>
                 <Button onClick={startExperiment} className="rounded-xl h-12 px-8 bg-primary text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 hover:scale-105 active:scale-95 transition-all">
                     <Plus size={16} className="mr-2" /> New Experiment Record
@@ -142,8 +143,9 @@ export default function ExperimentationCenter() {
                 </div>
             )}
             {loadError && <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{loadError}</div>}
+            <CheckoutScreenExperimentPanel />
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                Experiment records are stored in Supabase only. No traffic splitting, conversion telemetry, or statistical significance integration is connected; saved statuses and values do not represent live testing.
+                The saved records below are planning notes and do not route traffic. Use the live checkout controls above for the connected screen test and its measured results.
             </div>
 
             <div className="bg-card rounded-[2rem] border border-border shadow-sm overflow-hidden min-h-[300px]">
