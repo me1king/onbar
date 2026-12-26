@@ -29,6 +29,7 @@ interface StaffProfile {
     email: string;
     role: string;
     status: string;
+    is_online: boolean;
     last_activity_at: string;
     completed_tasks: number;
     overdue_tasks: number;
@@ -194,8 +195,8 @@ export default function StaffProfilePage() {
                     <div className="flex items-center gap-3 mb-1 text-left">
                         <span className={cn(
                             "px-2 py-0.5 rounded-md text-[7px] font-black uppercase tracking-widest",
-                            staff.status === 'Online' ? "bg-emerald-500 text-white animate-pulse" : "bg-slate-200 text-slate-400"
-                        )}>{staff.status}</span>
+                            staff.is_online ? "bg-emerald-500 text-white animate-pulse" : "bg-slate-200 text-slate-500"
+                        )}>{staff.is_online ? 'Online' : 'Offline'}</span>
                         <p className="text-[10px] font-black text-primary uppercase tracking-[0.3em]">{staff.role.replace('_', ' ')} Node</p>
                     </div>
                     <h1 className="text-4xl font-black text-foreground uppercase tracking-tighter leading-none">{staff.email.split('@')[0]}</h1>

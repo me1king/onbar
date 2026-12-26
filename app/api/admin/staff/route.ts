@@ -6,6 +6,8 @@ import { generateStaffPin, hashStaffPin, isValidStaffPin } from '@/lib/staffPin'
 
 export const dynamic = 'force-dynamic';
 
+const STAFF_ONLINE_WINDOW_MS = 2 * 60 * 1000;
+
 const permissionFields = [
   'can_view_revenue',
   'can_manage_inventory',
@@ -109,6 +111,22 @@ export async function GET(request: Request) {
       console.error('[AdminStaff] Could not load staff audit history:', auditResult.error);
       return NextResponse.json({ error: 'Staff profile loaded, but audit history could not be loaded. Check AUTH_SECURITY_MIGRATION.sql.' }, { status: 503 });
     }
+    const { data: presence, error: presenceError } = await access.database.from('staff_page_activity')
+      .select('last_seen_at')
+      .eq('staff_id', staffId)
+      .is('ended_at', null)
+      .gt('last_seen_at', new Date(Date.now() - STAFF_ONLINE_WINDOW_MS).toISOString())
+      .order('last_seen_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (presenceError) {
+      console.error('[AdminStaff] Could not load staff presence:', presenceError);
+      return NextResponse.json({
+        error: isStaffSecurityMigrationError(presenceError)
+          ? 'Staff activity storage is not installed. Apply supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.'
+          : `Staff presence could not be loaded: ${presenceError.message}`
+      }, { status: 503 });
+    }
     const activityResult = canViewAuditLogs
       ? await access.database.from('staff_page_activity')
         .select('session_id,route,started_at,last_seen_at,ended_at,active_seconds')
@@ -134,7 +152,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff profile loaded, but order history could not be loaded.' }, { status: 503 });
     }
     return NextResponse.json({
-      staff: member,
+      staff: { ...member, is_online: Boolean(presence) },
       logs: auditResult.data || [],
       activity: activityResult.data || [],
       orders: orders || [],
@@ -154,10 +172,27 @@ export async function GET(request: Request) {
         ? 'Staff access controls are not installed. Apply supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.'
       : `Could not load team records: ${error.message}` }, { status: 500 });
   }
+  const { data: presence, error: presenceError } = await access.database.from('staff_page_activity')
+    .select('staff_id')
+    .is('ended_at', null)
+    .gt('last_seen_at', new Date(Date.now() - STAFF_ONLINE_WINDOW_MS).toISOString());
+  if (presenceError) {
+    console.error('[AdminStaff] Could not load staff presence:', presenceError);
+    return NextResponse.json({
+      error: isStaffSecurityMigrationError(presenceError)
+        ? 'Staff activity storage is not installed. Apply supabase/STAFF_ACCESS_ACTIVITY_MIGRATION.sql.'
+        : `Staff presence could not be loaded: ${presenceError.message}`
+    }, { status: 503 });
+  }
+  const onlineStaffIds = new Set((presence || []).map(session => session.staff_id));
   const staff = (data || []).map(member => {
-    if (!['ADMIN', 'SUPER_ADMIN'].includes(String(member.role).toUpperCase())) return member;
-    return {
+    const staffWithPresence = {
       ...member,
+      is_online: onlineStaffIds.has(member.id)
+    };
+    if (!['ADMIN', 'SUPER_ADMIN'].includes(String(member.role).toUpperCase())) return staffWithPresence;
+    return {
+      ...staffWithPresence,
       ...Object.fromEntries(permissionFields.map(permission => [permission, true]))
     };
   });

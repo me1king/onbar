@@ -55,6 +55,7 @@ interface StaffMember {
   email: string;
   role: Role;
   status: string;
+  is_online: boolean;
   access_suspended: boolean;
   last_activity_at: string;
   completed_tasks: number;
@@ -135,8 +136,8 @@ export default function AdminStaffPage() {
     setPermissions(newPerms);
   }, [newRole]);
 
-  const fetchStaffData = async () => {
-    setLoading(true);
+  const fetchStaffData = React.useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true);
     try {
       const response = await fetch('/api/admin/staff', { cache: 'no-store' });
       const result = await response.json() as { staff?: StaffMember[]; error?: string };
@@ -147,13 +148,17 @@ export default function AdminStaffPage() {
       console.error('[AdminStaff] Could not load team grid:', error);
       setMessage({ type: 'error', text: error.message || 'Failed to load team grid.' });
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
-  };
+  }, []);
 
   React.useEffect(() => {
-    fetchStaffData();
-  }, []);
+    void fetchStaffData();
+    const interval = window.setInterval(() => void fetchStaffData(false), 30_000);
+    return () => window.clearInterval(interval);
+  }, [fetchStaffData]);
+
+  const onlineCount = staff.filter(member => member.is_online).length;
 
   const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,7 +247,7 @@ export default function AdminStaffPage() {
           <h1 className="text-3xl sm:text-4xl font-black text-foreground uppercase tracking-tighter leading-none">Identity Hub</h1>
           <p className="text-muted-foreground text-sm font-medium mt-2">Manage team operational parameters and granular permission nodes.</p>
         </div>
-        <Button onClick={fetchStaffData} variant="outline" className="rounded-xl h-12 px-6 border-slate-200 bg-white font-black uppercase text-[10px] tracking-widest hover:bg-slate-50 transition-all active:scale-95">
+        <Button onClick={() => fetchStaffData()} variant="outline" className="rounded-xl h-12 px-6 border-slate-200 bg-white font-black uppercase text-[10px] tracking-widest hover:bg-slate-50 transition-all active:scale-95">
             <RefreshCcw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} /> Sync Node
         </Button>
       </header>
@@ -344,7 +349,12 @@ export default function AdminStaffPage() {
                           <Users className="h-6 w-6 text-primary" />
                           <h2 className="text-2xl font-black text-foreground uppercase tracking-tighter">Active Directory</h2>
                       </div>
-                      <span className="text-[10px] font-black uppercase text-slate-400 bg-slate-50 px-4 py-2 rounded-full border border-slate-100">{staff.length} Units Online</span>
+                      <span
+                          className="text-[10px] font-black uppercase text-slate-400 bg-slate-50 px-4 py-2 rounded-full border border-slate-100"
+                          title="Online means a staff page heartbeat was received within the last two minutes."
+                      >
+                          {onlineCount} Online · {staff.length} Total
+                      </span>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -377,9 +387,11 @@ export default function AdminStaffPage() {
                                               <div className="flex items-center gap-2">
                                                   <div className={cn(
                                                       "h-2 w-2 rounded-full",
-                                                      member.status === 'Online' ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
+                                                      member.is_online ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
                                                   )} />
-                                                  <span className="text-[10px] font-black text-foreground uppercase tracking-tight">{member.status}</span>
+                                                  <span className="text-[10px] font-black text-foreground uppercase tracking-tight">
+                                                      {member.is_online ? 'Online' : 'Offline'}
+                                                  </span>
                                               </div>
                                               <div className="flex items-center gap-4">
                                                   <div className="space-y-1">

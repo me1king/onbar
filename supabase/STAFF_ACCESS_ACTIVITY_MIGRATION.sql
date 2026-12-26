@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS public.staff_page_activity (
 CREATE INDEX IF NOT EXISTS staff_page_activity_staff_started_idx
   ON public.staff_page_activity (staff_id, started_at DESC);
 
+CREATE INDEX IF NOT EXISTS staff_page_activity_live_sessions_idx
+  ON public.staff_page_activity (last_seen_at DESC, staff_id)
+  WHERE ended_at IS NULL;
+
 ALTER TABLE public.staff_page_activity ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.staff_page_activity FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.staff_page_activity TO service_role;
