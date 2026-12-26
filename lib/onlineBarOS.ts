@@ -4,6 +4,7 @@ import { generateCorrelationId, generateRequestId } from './utils/correlation';
 import { v4 as uuidv4 } from 'uuid';
 import { isAllowed } from './consentService';
 import { isBuiltInAnalyticsEnabled, PROVIDER_UPDATED_EVENT } from './analyticsProvider';
+import { resolveCampaignAttribution } from './campaignAttribution.mjs';
 
 const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout'];
 
@@ -14,25 +15,19 @@ function isAnalyticsPathAllowed() {
 }
 
 function getAnalyticsSourceChannel() {
-    const campaignSource = new URLSearchParams(window.location.search).get('utm_source')?.trim();
-    const safeCampaignSource = campaignSource?.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
-    if (safeCampaignSource) return `Campaign: ${safeCampaignSource}`;
-    if (!document.referrer) return 'Unattributed';
-
-    try {
-        const host = new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, '');
-        if (!host) return 'Unattributed';
-        if (host === 'google.com' || host.startsWith('google.') || host.endsWith('.google.com')) return 'Search: Google';
-        if (host === 'bing.com' || host.endsWith('.bing.com')) return 'Search: Bing';
-        if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'Instagram';
-        if (host === 'facebook.com' || host.endsWith('.facebook.com')) return 'Facebook';
-        if (host === 'wa.me' || host === 'whatsapp.com' || host.endsWith('.whatsapp.com')) return 'WhatsApp';
-        if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok';
-        if (['x.com', 't.co', 'twitter.com'].includes(host) || host.endsWith('.twitter.com')) return 'X';
-        return `Referral: ${host}`.slice(0, 100);
-    } catch {
-        return 'Unattributed';
-    }
+    const attribution = resolveCampaignAttribution(
+        new URLSearchParams(window.location.search),
+        {
+            source: sessionStorage.getItem('ob_attribution_source'),
+            medium: sessionStorage.getItem('ob_attribution_medium'),
+            campaign: sessionStorage.getItem('ob_attribution_campaign'),
+            id: sessionStorage.getItem('ob_attribution_id'),
+            content: sessionStorage.getItem('ob_content_variant')
+        },
+        document.referrer
+    );
+    if (attribution.campaign !== 'direct') return `Campaign: ${attribution.source}`;
+    return attribution.source === 'direct' ? 'Unattributed' : attribution.source;
 }
 
 /**
@@ -558,15 +553,30 @@ class OnlineBarOS {
 
         try {
             const userAgent = navigator.userAgent;
+            const attribution = resolveCampaignAttribution(
+                new URLSearchParams(window.location.search),
+                {
+                    source: sessionStorage.getItem('ob_attribution_source'),
+                    medium: sessionStorage.getItem('ob_attribution_medium'),
+                    campaign: sessionStorage.getItem('ob_attribution_campaign'),
+                    id: sessionStorage.getItem('ob_attribution_id'),
+                    content: sessionStorage.getItem('ob_content_variant')
+                },
+                document.referrer
+            );
             const { error } = await supabase.from('customer_sessions').upsert({
                 id: sessionId,
                 user_id: userId,
                 anonymous_id: anonymousId,
                 source_channel: getAnalyticsSourceChannel(),
-                entry_page: window.location.pathname,
+                entry_page: sessionStorage.getItem('ob_entry_page') || window.location.pathname,
                 current_page: window.location.pathname,
                 analytics_consent: true,
                 analytics_consent_updated_at: new Date().toISOString(),
+                campaign_id: attribution.campaign,
+                attribution_id: attribution.id,
+                attribution_medium: attribution.medium,
+                content_variant: attribution.content,
                 device_info: { ua: userAgent }
             }, { onConflict: 'id' });
 

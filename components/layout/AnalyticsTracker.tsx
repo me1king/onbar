@@ -6,13 +6,37 @@ import { OB_OS, OSEventType } from '@/lib/onlineBarOS';
 import { supabase } from '@/lib/supabaseClient';
 import { v4 as uuidv4 } from 'uuid';
 import { isAllowed } from '@/lib/consentService';
+import { resolveCampaignAttribution } from '@/lib/campaignAttribution.mjs';
 
 const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout'];
+const ATTRIBUTION_STORAGE_KEYS = [
+    'ob_attribution_session_id',
+    'ob_attribution_source',
+    'ob_attribution_medium',
+    'ob_attribution_campaign',
+    'ob_attribution_id',
+    'ob_content_variant',
+    'ob_entry_page',
+    'ob_widget_engagement'
+];
 
 function isTrackablePath(pathname: string | null) {
     return Boolean(pathname) && !PRIVATE_ANALYTICS_PATHS.some(path =>
         pathname === path || pathname?.startsWith(`${path}/`)
     );
+}
+
+function safeEntryPage(value: string | null): string | null {
+    if (!value || value.length > 200 || !value.startsWith('/') || value.startsWith('//')) return null;
+    return isTrackablePath(value) ? value : null;
+}
+
+function clearStoredAttribution() {
+    try {
+        ATTRIBUTION_STORAGE_KEYS.forEach(key => sessionStorage.removeItem(key));
+    } catch (error) {
+        console.warn('[Analytics] Could not clear stored campaign attribution:', error);
+    }
 }
 
 function safeSearchTerm(value: string | null) {
@@ -114,24 +138,56 @@ export default function AnalyticsTracker() {
 
                 const activeSessId = OB_OS.getSessionId();
 
-                // 🚀 [WIDGET_INTEL] Capture Mobile Widget Attribution
                 const docReferrer = typeof document !== 'undefined' ? document.referrer : '';
-                const source = searchParams?.get('utm_source') ||
-                               (docReferrer.includes('instagram.com') ? 'Instagram' :
-                                docReferrer.includes('google.com') ? 'Google' : 'Direct');
-
-                const campaign = searchParams?.get('utm_campaign') || 'Direct';
-                const utmId = searchParams?.get('utm_id') || undefined;
-                const utmContent = searchParams?.get('utm_content') || undefined;
-
+                let savedAttribution = {};
+                let entryPage = pathname || '/';
                 if (typeof sessionStorage !== 'undefined') {
                     try {
-                        sessionStorage.setItem('ob_attribution_source', source);
-                        sessionStorage.setItem('ob_attribution_campaign', campaign);
-                        if (utmId) sessionStorage.setItem('ob_attribution_id', utmId);
-                        if (utmContent) sessionStorage.setItem('ob_content_variant', utmContent);
-                        if (source === 'mobile_widget') sessionStorage.setItem('ob_widget_engagement', 'true');
-                    } catch { /* Ignore quota errors */ }
+                        const attributionSessionId = sessionStorage.getItem('ob_attribution_session_id');
+                        if (activeSessId && attributionSessionId !== activeSessId) {
+                            clearStoredAttribution();
+                        }
+                        savedAttribution = {
+                            source: sessionStorage.getItem('ob_attribution_source'),
+                            medium: sessionStorage.getItem('ob_attribution_medium'),
+                            campaign: sessionStorage.getItem('ob_attribution_campaign'),
+                            id: sessionStorage.getItem('ob_attribution_id'),
+                            content: sessionStorage.getItem('ob_content_variant')
+                        };
+                        entryPage = safeEntryPage(sessionStorage.getItem('ob_entry_page')) || entryPage;
+                    } catch {
+                        // Storage can be unavailable in restricted browser contexts.
+                    }
+                }
+                const attribution = resolveCampaignAttribution(
+                    new URLSearchParams(searchParams?.toString() || ''),
+                    savedAttribution,
+                    docReferrer
+                );
+                const source = attribution.campaign === 'direct'
+                    ? attribution.source === 'direct' ? 'Direct' : attribution.source
+                    : `Campaign: ${attribution.source}`;
+                const campaign = attribution.campaign;
+                const utmId = attribution.id || undefined;
+                const utmContent = attribution.content || undefined;
+                const utmMedium = attribution.medium;
+
+                try {
+                    if (activeSessId) sessionStorage.setItem('ob_attribution_session_id', activeSessId);
+                    sessionStorage.setItem('ob_attribution_source', attribution.source);
+                    sessionStorage.setItem('ob_attribution_medium', utmMedium);
+                    sessionStorage.setItem('ob_attribution_campaign', campaign);
+                    if (utmId) sessionStorage.setItem('ob_attribution_id', utmId);
+                    else sessionStorage.removeItem('ob_attribution_id');
+                    if (utmContent) sessionStorage.setItem('ob_content_variant', utmContent);
+                    else sessionStorage.removeItem('ob_content_variant');
+                    if (!safeEntryPage(sessionStorage.getItem('ob_entry_page'))) {
+                        sessionStorage.setItem('ob_entry_page', pathname || '/');
+                        entryPage = pathname || '/';
+                    }
+                    if (attribution.source === 'mobile_widget') sessionStorage.setItem('ob_widget_engagement', 'true');
+                } catch {
+                    // Session storage is optional; server-side consent gates remain authoritative.
                 }
 
                 const commonProps = {
@@ -150,12 +206,13 @@ export default function AnalyticsTracker() {
                         id: activeSessId,
                         user_id: session?.user?.id,
                         anonymous_id: anonId,
-                        entry_page: pathname,
+                        entry_page: entryPage,
                         current_page: pathname,
                         analytics_consent: true,
                         analytics_consent_updated_at: new Date().toISOString(),
                         source_channel: source,
                         campaign_id: campaign,
+                        attribution_medium: utmMedium,
                         attribution_id: utmId,
                         content_variant: utmContent,
                         device_info: {
@@ -210,7 +267,11 @@ export default function AnalyticsTracker() {
         }
 
         const handleConsentUpdate = () => {
-            if (!isAllowed('analytics') || !isTrackablePath(pathname)) return;
+            if (!isAllowed('analytics')) {
+                clearStoredAttribution();
+                return;
+            }
+            if (!isTrackablePath(pathname)) return;
             startTimeRef.current = Date.now();
             scrollMilestonesRef.current = new Set();
             activeTimeRef.current = 0;

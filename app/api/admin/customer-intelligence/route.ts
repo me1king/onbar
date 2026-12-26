@@ -424,7 +424,7 @@ export async function GET() {
       },
       dataReadiness: {
         cac: 'unavailable',
-        cacReason: 'Campaign and channel acquisition spend is not recorded in a reportable spend ledger.',
+        cacReason: 'Campaign spend and attributed orders are reported separately; blended CAC is not validated across all acquisition channels.',
         predictedLtv: 'unavailable',
         predictedLtvReason: 'No validated prediction model is configured. Revenue per customer is historical and limited to this 90-day window.',
         contribution: current.contributionBeforeFeesAndRefunds === null ? 'incomplete' : 'available',

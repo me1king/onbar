@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatPrice } from '@/lib/utils';
 import CustomerBehaviorInsights, { type CustomerBehaviorData } from '@/components/admin/CustomerBehaviorInsights';
+import CampaignPerformance from '@/components/admin/CampaignPerformance';
 
 interface PeriodMetrics {
   revenue: number;
@@ -178,6 +179,8 @@ export default function CustomerIntelligencePage() {
 
             <CustomerBehaviorInsights data={data.customerBehavior} />
 
+            <CampaignPerformance />
+
             <div className="grid gap-5 lg:grid-cols-2">
               <Card className="rounded-3xl border-slate-100 bg-white p-6 shadow-sm lg:col-span-2 sm:p-8">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -312,6 +315,10 @@ export default function CustomerIntelligencePage() {
               </Link>
               <Link href="/lord/marketing/audiences" className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-primary/40 hover:shadow-sm">
                 <span><span className="block text-sm font-black text-slate-900">Explore customer audiences</span><span className="mt-1 block text-xs text-slate-500">Build segments from recorded customer activity.</span></span>
+                <ArrowRight className="text-slate-400 transition group-hover:translate-x-1 group-hover:text-primary" size={18} />
+              </Link>
+              <Link href="/lord/drink-quiz/profiles" className="group flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-primary/40 hover:shadow-sm">
+                <span><span className="block text-sm font-black text-slate-900">Review opted-in taste profiles</span><span className="mt-1 block text-xs text-slate-500">See preferences customers declared in the quiz; email alone does not imply interests.</span></span>
                 <ArrowRight className="text-slate-400 transition group-hover:translate-x-1 group-hover:text-primary" size={18} />
               </Link>
             </div>
