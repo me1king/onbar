@@ -29,10 +29,29 @@ async function getAdminAccess() {
 function unavailable(error: unknown) {
   const databaseError = error as { code?: string; message?: string };
   console.error('[MerchantPayoutDestinationAdmin] Request failed:', error);
-  if (['42P01', 'PGRST202', 'PGRST205'].includes(databaseError?.code || '')
-    || /merchant_payout_destination|schema cache|does not exist/i.test(databaseError?.message || '')) {
+  if (databaseError?.code === '42P01') {
     return NextResponse.json({
-      error: 'Payout destination storage is not installed. Apply supabase/MERCHANT_PAYOUT_DESTINATIONS_MIGRATION.sql.'
+      error: 'The connected database is missing a payout destination table (42P01). Run the full payout migration on the Supabase project used by this app.'
+    }, { status: 503 });
+  }
+  if (databaseError?.code === 'PGRST205') {
+    return NextResponse.json({
+      error: 'The Supabase API schema cache cannot find a payout destination table (PGRST205). Confirm the migration succeeded in this project, then reload the API schema.'
+    }, { status: 503 });
+  }
+  if (databaseError?.code === 'PGRST202') {
+    return NextResponse.json({
+      error: 'A payout destination database function is missing from the Supabase API schema cache (PGRST202). Verify the migration and reload the API schema.'
+    }, { status: 503 });
+  }
+  if (databaseError?.code === 'PGRST204') {
+    return NextResponse.json({
+      error: 'The payout destination schema is missing a required column (PGRST204). Run the full, current payout migration on this project.'
+    }, { status: 503 });
+  }
+  if (/merchant_payout_destination|schema cache|does not exist/i.test(databaseError?.message || '')) {
+    return NextResponse.json({
+      error: `Payout schema lookup failed${databaseError?.code ? ` (${databaseError.code})` : ''}. Check the Supabase server log for [MerchantPayoutDestinationAdmin] and verify the migration on the connected project.`
     }, { status: 503 });
   }
   if (/PAYMENT_CREDENTIAL_ENCRYPTION_KEY/.test(databaseError?.message || '')) {

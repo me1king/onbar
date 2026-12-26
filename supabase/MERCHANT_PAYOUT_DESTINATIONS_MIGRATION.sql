@@ -326,4 +326,12 @@ GRANT EXECUTE ON FUNCTION public.save_merchant_payout_destination(UUID, TEXT, UU
 GRANT EXECUTE ON FUNCTION public.review_merchant_payout_destination(UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN)
   TO service_role;
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;
+
+SELECT
+  to_regclass('public.merchant_payout_destinations') IS NOT NULL AS payout_table_installed,
+  to_regclass('public.merchant_payout_destination_events') IS NOT NULL AS audit_table_installed,
+  to_regprocedure('public.save_merchant_payout_destination(uuid,text,uuid,text,text,text)') IS NOT NULL AS save_rpc_installed,
+  to_regprocedure('public.review_merchant_payout_destination(uuid,uuid,text,text,text,boolean)') IS NOT NULL AS review_rpc_installed;
