@@ -1772,6 +1772,7 @@ export default function OnBarPartnerNetworkPage() {
   const isLiquorMerchant = Boolean(selected
     && selected.application.business_type === 'bar'
     && selected.application.vendor_type === 'retailer');
+  const isDarkTerminalHeader = isFoodMerchant || isLiquorMerchant;
   const allSections = isFoodMerchant
     ? foodSections
     : isLiquorMerchant
@@ -2853,11 +2854,11 @@ export default function OnBarPartnerNetworkPage() {
             <h1 className={`mt-1 text-2xl font-black sm:text-3xl ${isFoodMerchant || isLiquorMerchant ? 'text-white' : 'text-slate-900'}`}>{isFoodMerchant || isLiquorMerchant ? 'Merchant Terminal' : 'Partner Workspace'}</h1>
           </div>
           <div className="flex items-center gap-3">
-            <span className={`hidden text-sm sm:inline ${isFoodMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>{email}</span>
-            {selected && <span className="rounded-full border border-amber-400/30 px-3 py-1 text-[10px] font-black uppercase text-amber-700">{staffRole}</span>}
-            {staffRole === 'owner' && <Link href="/merchant/insights" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Daily closeout</Link>}
-            <Link href={selected ? `/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}` : '/merchant/support'} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Support & status</Link>
-            {staffRole === 'owner' && <Link href="/merchant/team" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:inline">Team</Link>}
+            <span className={`hidden text-sm sm:inline ${isDarkTerminalHeader ? 'text-zinc-300' : 'text-slate-600'}`}>{email}</span>
+            {selected && <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase ${isDarkTerminalHeader ? 'border-amber-300/40 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{staffRole}</span>}
+            {staffRole === 'owner' && <Link href="/merchant/insights" className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Daily closeout</Link>}
+            <Link href={selected ? `/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}` : '/merchant/support'} className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Support & status</Link>
+            {staffRole === 'owner' && <Link href="/merchant/team" className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Team</Link>}
             <Button type="button" variant="outline" onClick={() => void signOut()} className="rounded-xl"><LogOut size={16} className="mr-2" /> Sign out</Button>
           </div>
         </div>
@@ -2865,32 +2866,32 @@ export default function OnBarPartnerNetworkPage() {
 
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
         {workspace.length > 1 && (
-          <label className={`mb-5 block max-w-lg text-xs font-black uppercase tracking-wide ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>
+          <label className="mb-5 block max-w-lg text-xs font-black uppercase tracking-wide text-slate-700">
             Business
-            <select value={selectedId} onChange={event => setSelectedId(event.target.value)} className={`mt-2 h-12 w-full rounded-xl border px-3 text-sm font-bold normal-case ${isFoodMerchant || isLiquorMerchant ? 'border-white/10 bg-[#1a1b1e] text-white' : 'border-slate-200 bg-white text-slate-800'}`}>
+            <select value={selectedId} onChange={event => setSelectedId(event.target.value)} className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 normal-case">
               {workspace.map(item => <option key={item.application.id} value={item.application.id}>{item.application.business_name} · {statusLabels[item.application.status] || item.application.status}</option>)}
             </select>
           </label>
         )}
         {selected && (
           <nav aria-label="Merchant service tools" className="mb-5 flex flex-wrap items-center gap-2">
-            <span className={`mr-1 text-[10px] font-black uppercase tracking-wider ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-400' : 'text-slate-500'}`}>Service tools</span>
+            <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-slate-600">Service tools</span>
             <Link
               href={`/merchant/substitutions?applicationId=${encodeURIComponent(selected.application.id)}`}
-              className={`rounded-lg border px-3 py-2 text-xs font-bold ${isFoodMerchant || isLiquorMerchant ? 'border-white/15 text-zinc-200 hover:bg-white/5' : 'border-slate-200 text-slate-700 hover:bg-white'}`}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
               Substitutions & issues
             </Link>
             <Link
               href={`/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}`}
-              className={`rounded-lg border px-3 py-2 text-xs font-bold ${isFoodMerchant || isLiquorMerchant ? 'border-white/15 text-zinc-200 hover:bg-white/5' : 'border-slate-200 text-slate-700 hover:bg-white'}`}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
               Support & service status
             </Link>
           </nav>
         )}
 
-        {(error || message) && <div role={error ? 'alert' : 'status'} className={`mb-5 flex items-start justify-between gap-3 rounded-xl p-4 text-sm ${error ? (isFoodMerchant || isLiquorMerchant ? 'border border-rose-400/30 bg-rose-400/10 text-rose-200' : 'bg-rose-50 text-rose-800') : (isFoodMerchant || isLiquorMerchant ? 'border border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'bg-emerald-50 text-emerald-800')}`}>
+        {(error || message) && <div role={error ? 'alert' : 'status'} className={`mb-5 flex items-start justify-between gap-3 rounded-xl border p-4 text-sm ${error ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
           <span>{error || message}</span>
           <button type="button" onClick={() => { setError(''); setMessage(''); }} aria-label="Dismiss message">×</button>
         </div>}
@@ -2971,16 +2972,16 @@ export default function OnBarPartnerNetworkPage() {
           </section>
         )}
 
-        {overview && <nav className={`mb-6 flex gap-2 overflow-x-auto pb-1 ${isFoodMerchant || isLiquorMerchant ? 'border-b border-white/10' : ''}`} aria-label="Merchant workspace sections">
+        {overview && <nav className="mb-6 flex gap-2 overflow-x-auto border-b border-slate-200 pb-1" aria-label="Merchant workspace sections">
           {visibleSections.map(item => {
             const Icon = item.icon;
             const isOrderTab = ['food-live', 'liquor-live', 'orders'].includes(item.id);
-            return <button key={item.id} type="button" onClick={() => setSection(item.id)} className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${section === item.id ? (isFoodMerchant || isLiquorMerchant ? 'bg-amber-400 text-zinc-950' : 'bg-primary text-white') : (isFoodMerchant || isLiquorMerchant ? 'text-zinc-400 hover:bg-white/5 hover:text-white' : 'bg-white text-slate-600 hover:bg-slate-100')}`}><Icon size={16} />{item.label}{isOrderTab && pendingOrderCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{pendingOrderCount}</span>}</button>;
+            return <button key={item.id} type="button" onClick={() => setSection(item.id)} className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${section === item.id ? (isFoodMerchant || isLiquorMerchant ? 'bg-amber-400 text-zinc-950' : 'bg-primary text-white') : 'rounded-b-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-950'}`}><Icon size={16} />{item.label}{isOrderTab && pendingOrderCount > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">{pendingOrderCount}</span>}</button>;
           })}
-          <Link href="/merchant/billing" className={`flex shrink-0 items-center gap-2 rounded-t-xl px-4 py-3 text-xs font-black uppercase tracking-wide ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-300 hover:bg-white/5 hover:text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}>
+          <Link href="/merchant/billing" className="flex shrink-0 items-center gap-2 rounded-t-xl rounded-b-lg border border-slate-200 bg-white px-4 py-3 text-xs font-black uppercase tracking-wide text-slate-700 hover:bg-slate-100 hover:text-slate-950">
             <CreditCard size={16} /> Plans &amp; billing
           </Link>
-          <button type="button" disabled={loading} onClick={() => accessToken && void loadWorkspace(accessToken)} aria-label="Refresh workspace" className={`ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl disabled:opacity-50 ${isFoodMerchant || isLiquorMerchant ? 'text-zinc-400 hover:bg-white/5' : 'bg-white text-slate-600 hover:bg-slate-100'}`}><RefreshCw size={16} /></button>
+          <button type="button" disabled={loading} onClick={() => accessToken && void loadWorkspace(accessToken)} aria-label="Refresh workspace" className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} /></button>
         </nav>}
 
         {!loading && overview && selected && section === 'settings' && (
