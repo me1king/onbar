@@ -1985,7 +1985,7 @@ export default function AdminSettingsPage() {
                                                 />
                                             </div>
                                             <div className="p-3 bg-white rounded-xl border border-slate-100 text-[8px] font-bold text-slate-400 uppercase tracking-wider">
-                                                Webhook: <span className="text-emerald-600 font-mono">https://onlinebar.co.ke/api/paystack/webhook</span>
+                                                Webhook: <span className="text-emerald-600 font-mono">https://www.onlinebar.co.ke/api/paystack/webhook</span>
                                             </div>
                                         </div>
                                     </div>

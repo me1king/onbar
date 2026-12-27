@@ -71,6 +71,12 @@ interface BatteryManagerLike {
     removeEventListener(type: 'levelchange', listener: EventListener): void;
 }
 
+interface NativeRiderBridge {
+    setRiderSession?: (phone: string, token: string, origin: string) => void;
+    clearRiderSession?: () => void;
+    toggleTracking?: (active: boolean) => void;
+}
+
 const RIDER_ACCENT_DEFAULT = '#39D98A';
 const RIDER_ACCENT_PRESETS = ['#39D98A', '#21C8A8', '#4E9BFF', '#A78BFA', '#FF8A4C', '#F05D6C'];
 
@@ -1016,6 +1022,23 @@ function RiderDashboardContent() {
             navigator.geolocation.clearWatch(watchId);
         };
     }, [hasActiveMission, isOnline, sessionToken, supportPreview]);
+
+    useEffect(() => {
+        const bridge = (window as Window & { TitanNode?: NativeRiderBridge }).TitanNode;
+        if (!bridge) return;
+        if (supportPreview) {
+            bridge.clearRiderSession?.();
+            bridge.toggleTracking?.(false);
+            return;
+        }
+
+        if (sessionToken && phone && bridge.setRiderSession) {
+            bridge.setRiderSession(phone, sessionToken, window.location.origin);
+        } else if (!sessionToken) {
+            bridge.clearRiderSession?.();
+        }
+        bridge.toggleTracking?.(Boolean(sessionToken && isOnline));
+    }, [isOnline, phone, sessionToken, supportPreview]);
 
     const handleToggleOnline = async () => {
         if (!sessionToken || !phone) return;

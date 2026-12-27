@@ -2,8 +2,7 @@ import 'server-only';
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-
-const publicBaseUrl = (process.env.NEXT_PUBLIC_BASE_URL || 'https://onlinebar.co.ke').replace(/\/+$/, '');
+import { getPublicBaseUrl } from '@/lib/utils';
 
 export type MerchantVoiceToken = {
   orderId: number;
@@ -14,7 +13,7 @@ export type MerchantVoiceToken = {
 
 function getTwilioUrl(request: Request) {
   const parsed = new URL(request.url);
-  return `${publicBaseUrl}${parsed.pathname}${parsed.search}`;
+  return `${getPublicBaseUrl()}${parsed.pathname}${parsed.search}`;
 }
 
 function verifyTwilioSignature(request: Request, parameters: URLSearchParams) {
@@ -77,5 +76,5 @@ export function xmlResponse(content: string) {
 }
 
 export function webhookPublicUrl(path: string) {
-  return `${publicBaseUrl}${path}`;
+  return `${getPublicBaseUrl()}${path}`;
 }

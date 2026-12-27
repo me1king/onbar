@@ -81,6 +81,36 @@ VALUES
     ('investigation-search', 'Business forensics', 'Validate forensic search and order “who touched this?” timelines', 'Search an order, staff member, rider, product and date range; verify actors, before/after state, timestamps and chain verification.', 'in_progress', false, 'Order timeline and search controls are present; production data and permission checks require verification.')
 ON CONFLICT (id) DO NOTHING;
 
+UPDATE public.launch_readiness_items
+SET status = 'in_progress',
+    status_note = 'The application redirects the apex host to www and server-generated callback URLs use the canonical host. Production DNS, TLS and redirect behavior still require verification.'
+WHERE id = 'domain-canonical'
+ AND status_note = 'Repository review found more than one production origin; verify DNS and deployed redirects.';
+
+UPDATE public.launch_readiness_items
+SET status = 'in_progress',
+    status_note = 'The web rider terminal already uses signed rider sessions. Native Android GPS now sends the same Bearer-session contract and keeps its token in encrypted, backup-excluded storage. Verify a real rider session and GPS update on a deployed device.'
+WHERE id = 'rider-auth'
+ AND status_note = 'Prior source review found the rider login flow is not connected to the server-side signed-session endpoints.';
+
+UPDATE public.launch_readiness_items
+SET status = 'in_progress',
+    status_note = 'Native Android GPS now sends Authorization: Bearer and lat/lng/battery to the configured HTTPS app origin; the Android debug build succeeds. Verify live device permissions, rider session provisioning, and stored GPS freshness after deployment.'
+WHERE id = 'android-gps-contract'
+ AND status_note = 'Prior source review found Android and server GPS contracts do not match.';
+
+UPDATE public.launch_readiness_items
+SET status = 'in_progress',
+    status_note = 'The webhook now requires the configured Meta app secret and raw-body HMAC signature; inbound messages are stored idempotently. Apply WHATSAPP_INBOUND_WEBHOOK_MIGRATION.sql, configure both webhook secrets, and test a real signed Meta callback.'
+WHERE id = 'whatsapp-webhook'
+ AND status_note = 'Prior source review found a predictable verification-token default and missing request-signature verification.';
+
+UPDATE public.launch_readiness_items
+SET status = 'in_progress',
+    status_note = 'Signed callbacks, provider transaction checks, idempotent payment confirmations, inventory deduction retries, and scheduled reconciliation have automated source tests. Provider sandbox/live tests, refund handling evidence, and the payment-to-order-failure drill remain outstanding.'
+WHERE id = 'payment-reconciliation'
+ AND status_note = 'Automated source checks do not prove reconciliation or refund completion.';
+
 CREATE OR REPLACE FUNCTION public.get_launch_search_insights(p_days INTEGER DEFAULT 30)
 RETURNS TABLE (
     search_term TEXT,

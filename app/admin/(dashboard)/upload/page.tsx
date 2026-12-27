@@ -25,7 +25,8 @@ import {
     X,
     Trash2,
     Camera,
-    Eye,
+    ZoomIn,
+    ZoomOut,
     Zap,
     Plus,
     Bot,
@@ -208,8 +209,9 @@ function UploadContent() {
   const [formSession, setFormSession] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [isVisionScanning, setIsVisionScanning] = useState(false);
   const [imageAudits, setImageAudits] = useState<Record<string, ImageAuditResult>>({});
+  const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
+  const [imageZoom, setImageZoom] = useState(1);
   const visibleProducts = useMemo(
       () => categoryScope
           ? products.filter(product => product.category.toLowerCase().includes(categoryScope))
@@ -263,18 +265,20 @@ function UploadContent() {
 
     const acceptedFiles = files.slice(0, availableSlots);
     const processedFiles: File[] = [];
-    const audits: Record<string, ImageAuditResult> = {};
+    const audits: ImageAuditResult[] = [];
 
     try {
         for (const file of acceptedFiles) {
             const audit = await auditImageQuality(file);
-            audits[file.name] = audit;
-            if (audit.isApproved) {
-                const normalizedBlob = await standardizeImageCanvas(file);
-                processedFiles.push(new File([normalizedBlob], file.name, { type: 'image/webp' }));
-            } else {
-                processedFiles.push(file);
+            if (!audit.isApproved) {
+                throw new Error(`${file.name}: ${audit.issues.join(' ')} ${audit.coachingAdvice.join(' ')}`.trim());
             }
+            audits.push(audit);
+            const normalizedBlob = await standardizeImageCanvas(file);
+            if (normalizedBlob.size > 8 * 1024 * 1024) {
+                throw new Error(`${file.name} is still larger than 8 MB after image preparation. Choose a smaller image.`);
+            }
+            processedFiles.push(new File([normalizedBlob], file.name, { type: 'image/webp' }));
         }
     } catch (error) {
         console.error('[ProductUpload] Could not read selected product image:', error);
@@ -285,9 +289,13 @@ function UploadContent() {
         return;
     }
 
-    setImageAudits(prev => ({ ...prev, ...audits }));
+    const previewUrls = processedFiles.map(file => URL.createObjectURL(file));
+    setImageAudits(prev => ({
+        ...prev,
+        ...Object.fromEntries(previewUrls.map((url, index) => [url, audits[index]]))
+    }));
     setSelectedFiles(prev => [...prev, ...processedFiles]);
-    setSelectedImagePreviews(prev => [...prev, ...processedFiles.map(file => URL.createObjectURL(file))]);
+    setSelectedImagePreviews(prev => [...prev, ...previewUrls]);
   };
 
   const removeExistingImage = (index: number) => {
@@ -297,6 +305,11 @@ function UploadContent() {
   const removeSelectedImage = (index: number) => {
     const previewUrl = selectedImagePreviews[index];
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (previewUrl) setImageAudits(prev => {
+        const next = { ...prev };
+        delete next[previewUrl];
+        return next;
+    });
     setSelectedFiles(prev => prev.filter((_, i) => i !== index));
     setSelectedImagePreviews(prev => prev.filter((_, i) => i !== index));
   };
@@ -446,16 +459,6 @@ function UploadContent() {
     }
   };
 
-  const handleVisionScan = async () => {
-    if (selectedFiles.length === 0) return;
-    setIsVisionScanning(true);
-    try {
-        setMessage({ type: 'error', text: "Vision API Node not connected." });
-    } finally {
-        setIsVisionScanning(false);
-    }
-  };
-
   const startEditing = (product: Product) => {
     const vStock: Record<string, string> = {};
     if (product.variant_stock) Object.entries(product.variant_stock).forEach(([k, v]) => vStock[k] = v.toString());
@@ -529,8 +532,19 @@ function UploadContent() {
     setSelectedFiles([]);
     setSelectedImagePreviews([]);
     setExistingImages([]);
+    setImageAudits({});
+    setZoomedImage(null);
     setFormSession(0);
   };
+
+  useEffect(() => {
+      if (!zoomedImage) return;
+      const closeOnEscape = (event: KeyboardEvent) => {
+          if (event.key === 'Escape') setZoomedImage(null);
+      };
+      window.addEventListener('keydown', closeOnEscape);
+      return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [zoomedImage]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1100,9 +1114,10 @@ function UploadContent() {
                                           <p className="text-[8px] font-black uppercase text-slate-400 tracking-widest">Master Media Audit</p>
                                           <h4 className="text-sm font-black uppercase text-foreground">
                                               {Object.values(imageAudits).every(a => a.isApproved)
-                                                ? "✓ All Assets Market Ready"
-                                                : "⚠ Action Required on Low-Quality Assets"}
+                                                ? "✓ All Selected Images Pass Resolution Checks"
+                                                : "⚠ Replace Images Below Minimum Resolution"}
                                           </h4>
+                                          <p className="mt-1 text-[10px] text-slate-500">Minimum 1200×1200 px; 2000×2000 px recommended for zoom. Focus and lighting are not automatically measured.</p>
                                       </div>
                                   </div>
                               </div>
@@ -1111,7 +1126,7 @@ function UploadContent() {
                           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                               <div>
                                   <h3 className="text-sm font-black uppercase tracking-wide text-foreground">Product images</h3>
-                                  <p className="mt-1 text-xs leading-relaxed text-slate-500">Select several photos together. Up to 4 images per product.</p>
+                                  <p className="mt-1 text-xs leading-relaxed text-slate-500">Select up to 4 photos. Minimum 1200×1200 px; 2000×2000 px recommended for zoom.</p>
                               </div>
                               <span className="text-xs font-bold text-slate-500">
                                   {existingImages.length + selectedFiles.length} / 4 selected
@@ -1119,43 +1134,35 @@ function UploadContent() {
                           </div>
 
                           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-                              {existingImages.map((url, i) => {
-                                  const fileName = url.split('/').pop() || '';
-                                  const audit = imageAudits[fileName];
-                                  return (
+                              {existingImages.map((url, i) => (
                                       <div key={`existing-${i}`} className="group relative aspect-square overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 shadow-sm transition-all hover:shadow-xl sm:rounded-3xl">
-                                          <Image src={normalizeImage(url)} width={400} height={400} className="w-full h-full object-contain p-4" alt="" />
+                                          <button type="button" onClick={() => { setImageZoom(1); setZoomedImage({ src: normalizeImage(url), alt: `Product image ${i + 1}` }); }} aria-label={`Zoom image ${i + 1}`} className="h-full w-full cursor-zoom-in">
+                                              <Image src={normalizeImage(url)} width={400} height={400} className="w-full h-full object-contain p-4" alt={`Product image ${i + 1}`} unoptimized />
+                                          </button>
                                           <button type="button" aria-label={`Remove image ${i + 1}`} onClick={() => removeExistingImage(i)} className="absolute right-2 top-2 z-40 rounded-lg bg-rose-500 p-2 text-white shadow-lg transition-opacity sm:opacity-0 sm:group-hover:opacity-100"><X size={14}/></button>
-
-                                          {/* Visible Quality Badge */}
-                                          {audit && (
-                                              <div className={cn(
-                                                  "absolute top-4 left-4 px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest shadow-md z-30",
-                                                  audit.isApproved ? "bg-emerald-500 text-white" : "bg-rose-500 text-white"
-                                              )}>
-                                                  {audit.score} - {audit.isApproved ? 'Optimal' : 'Low Quality'}
-                                              </div>
-                                          )}
-
-                                          {/* Audit Details on Hover */}
-                                          {audit && audit.issues.length > 0 && (
-                                              <div className="absolute inset-0 bg-slate-900/90 backdrop-blur-sm p-6 flex flex-col justify-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity z-20 overflow-y-auto no-scrollbar">
-                                                  <p className="text-[10px] font-black uppercase text-primary tracking-[0.3em]">Issue Radar</p>
-                                                  {audit.issues.map((iss, i) => (
-                                                      <p key={i} className="text-[9px] text-white font-medium leading-relaxed">• {iss}</p>
-                                                  ))}
-                                              </div>
-                                          )}
                                       </div>
+                              ))}
+                              {selectedFiles.map((file, i) => {
+                                  const previewUrl = selectedImagePreviews[i];
+                                  const audit = imageAudits[previewUrl];
+                                  return (
+                                  <div key={`selected-${file.name}-${i}`} className="relative aspect-square overflow-hidden rounded-2xl border border-primary/20 bg-slate-50 shadow-sm sm:rounded-3xl">
+                                      <button type="button" onClick={() => { setImageZoom(1); setZoomedImage({ src: previewUrl, alt: file.name }); }} aria-label={`Zoom selected image ${i + 1}`} className="h-full w-full cursor-zoom-in">
+                                          <Image src={previewUrl} width={400} height={400} className="h-full w-full object-contain p-3" alt={`Selected product image ${i + 1}`} unoptimized />
+                                      </button>
+                                      <div className="absolute bottom-2 left-2 right-2 rounded-lg bg-slate-900/80 px-2 py-1 text-white">
+                                          <span className="block truncate text-[9px] font-bold">{file.name}</span>
+                                          {audit && <span className="block text-[8px] font-semibold">{audit.width}×{audit.height}px · Resolution pass</span>}
+                                      </div>
+                                      <button type="button" aria-label={`Remove selected image ${i + 1}`} onClick={() => removeSelectedImage(i)} className="absolute right-2 top-2 rounded-lg bg-rose-500 p-2 text-white shadow-lg"><X size={14}/></button>
+                                      {audit?.coachingAdvice.length ? (
+                                          <div className="absolute inset-x-2 top-2 rounded-lg bg-emerald-700/90 px-2 py-1 text-[8px] font-bold text-white">
+                                              {audit.coachingAdvice[0]}
+                                          </div>
+                                      ) : null}
+                                  </div>
                                   );
                               })}
-                              {selectedFiles.map((file, i) => (
-                                  <div key={`selected-${file.name}-${i}`} className="relative aspect-square overflow-hidden rounded-2xl border border-primary/20 bg-slate-50 shadow-sm sm:rounded-3xl">
-                                      <Image src={selectedImagePreviews[i]} width={400} height={400} className="h-full w-full object-contain p-3" alt={`Selected product image ${i + 1}`} unoptimized />
-                                      <span className="absolute bottom-2 left-2 right-2 truncate rounded-lg bg-slate-900/75 px-2 py-1 text-[9px] font-bold text-white">{file.name}</span>
-                                      <button type="button" aria-label={`Remove selected image ${i + 1}`} onClick={() => removeSelectedImage(i)} className="absolute right-2 top-2 rounded-lg bg-rose-500 p-2 text-white shadow-lg"><X size={14}/></button>
-                                  </div>
-                              ))}
                               {existingImages.length + selectedFiles.length < 4 && (
                                   <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 text-slate-400 shadow-inner transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary sm:rounded-3xl">
                                       <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" onChange={handleFileChange} className="sr-only" aria-label="Choose multiple product images" />
@@ -1165,12 +1172,6 @@ function UploadContent() {
                                   </label>
                               )}
                           </div>
-                          {selectedFiles.length > 0 && (
-                              <Button type="button" onClick={handleVisionScan} disabled={isVisionScanning} className="h-10 rounded-xl bg-slate-900 px-4 text-[9px] font-black uppercase tracking-widest text-white shadow-xl">
-                                  {isVisionScanning ? <Loader2 size={12} className="mr-2 animate-spin" /> : <Eye size={12} className="mr-2" />}
-                                  Vision Scan
-                              </Button>
-                          )}
                       </CardContent>
                   )}
               </Card>
@@ -1336,7 +1337,7 @@ function UploadContent() {
                                                         )}
                                                     >
                                                         <div className="h-7 w-7 relative rounded bg-slate-50 shrink-0">
-                                                            <Image src={normalizeImage(getProductImageUrls(p)[0])} alt="" fill className="object-contain" />
+                                                            <Image src={normalizeImage(getProductImageUrls(p)[0])} alt="" fill className="object-contain" unoptimized />
                                                         </div>
                                                         <div className="min-w-0 flex-1">
                                                             <p className="text-[8px] font-black uppercase truncate">{p.name}</p>
@@ -1425,7 +1426,7 @@ function UploadContent() {
                           <div key={p.id} onClick={() => startEditing(p)} className={cn("p-6 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition-all group", editingId === p.id && "bg-primary/5 border-l-4 border-primary shadow-inner")}>
                               <div className="flex items-center gap-4 min-w-0">
                                   <div className="h-12 w-12 rounded-xl bg-slate-50 border border-slate-100 p-1 flex items-center justify-center shrink-0">
-                                      <Image src={normalizeImage(getProductImageUrls(p)[0])} width={100} height={100} className="max-h-full w-auto object-contain" alt="" />
+                                      <Image src={normalizeImage(getProductImageUrls(p)[0])} width={100} height={100} className="max-h-full w-auto object-contain" alt="" unoptimized />
                                   </div>
                                   <div className="min-w-0">
                                       <p className="text-xs font-black uppercase truncate text-foreground group-hover:text-primary transition-colors">{p.name}</p>
@@ -1452,6 +1453,22 @@ function UploadContent() {
                 subtitle={isExtrasPage ? 'Live Extras Ingestion & Stock Rebalance Telemetry' : 'Live Inventory Ingestion & Stock Rebalance Telemetry'}
             />
         </div>
+        {zoomedImage && (
+            <div role="dialog" aria-modal="true" aria-label="Product image preview" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-4">
+                <button type="button" onClick={() => setZoomedImage(null)} aria-label="Close image preview" className="absolute inset-0" />
+                <div className="absolute right-20 top-4 z-10 flex items-center gap-2 rounded-full bg-slate-900/80 p-2 text-white">
+                    <button type="button" disabled={imageZoom <= 1} onClick={() => setImageZoom(value => Math.max(1, value - 0.5))} aria-label="Zoom out" className="rounded-full p-2 hover:bg-white/10 disabled:opacity-40"><ZoomOut size={18} /></button>
+                    <span className="min-w-12 text-center text-xs font-bold">{Math.round(imageZoom * 100)}%</span>
+                    <button type="button" disabled={imageZoom >= 3} onClick={() => setImageZoom(value => Math.min(3, value + 0.5))} aria-label="Zoom in" className="rounded-full p-2 hover:bg-white/10 disabled:opacity-40"><ZoomIn size={18} /></button>
+                </div>
+                <button type="button" onClick={() => setZoomedImage(null)} aria-label="Close image preview" className="absolute right-4 top-4 z-10 rounded-full bg-white/10 p-3 text-white hover:bg-white/20">
+                    <X size={24} />
+                </button>
+                <div className="relative z-0 flex h-full max-h-[90vh] w-full max-w-6xl items-center justify-center overflow-auto">
+                    <Image src={zoomedImage.src} alt={zoomedImage.alt} width={2400} height={2400} className="max-h-full w-auto max-w-full object-contain transition-transform duration-200" style={{ transform: `scale(${imageZoom})` }} unoptimized />
+                </div>
+            </div>
+        )}
       </div>
     </div>
   );

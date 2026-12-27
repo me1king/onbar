@@ -153,40 +153,20 @@ export default function ImageCoach({ onImageSelected, onStatusChange, currentIma
                             </div>
                             {audit && (
                                 <div className={cn(
-                                    "h-20 w-20 rounded-full border-4 flex items-center justify-center flex-col shadow-inner",
-                                    audit.score >= 90 ? "border-emerald-500 text-emerald-500 bg-emerald-50" :
-                                    audit.score >= 70 ? "border-primary text-primary bg-primary/5" :
-                                    "border-rose-500 text-rose-500 bg-rose-50"
+                                    "rounded-2xl border px-4 py-3 text-right shadow-inner",
+                                    audit.isApproved ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"
                                 )}>
-                                    <span className="text-2xl font-black leading-none">{audit.score}</span>
-                                    <span className="text-[8px] font-black uppercase tracking-tighter">/ 100</span>
+                                    <span className="block text-lg font-black leading-none">{audit.width}×{audit.height}</span>
+                                    <span className="mt-1 block text-[8px] font-black uppercase tracking-widest">Pixels</span>
                                 </div>
                             )}
                         </div>
 
                         {audit ? (
                             <div className="space-y-8">
-                                <div className="grid grid-cols-2 gap-4">
-                                    {[
-                                        { label: 'Resolution', val: audit.breakdown.resolution, max: 20 },
-                                        { label: 'Sharpness', val: audit.breakdown.sharpness, max: 20 },
-                                        { label: 'Lighting', val: audit.breakdown.lighting, max: 15 },
-                                        { label: 'Composition', val: audit.breakdown.composition, max: 15 },
-                                    ].map(metric => (
-                                        <div key={metric.label} className="bg-slate-50 p-4 rounded-2xl border border-slate-100 text-left">
-                                            <div className="flex justify-between items-center mb-2">
-                                                <span className="text-[8px] font-black uppercase text-slate-400">{metric.label}</span>
-                                                <span className="text-[8px] font-black text-foreground">{metric.val}/{metric.max}</span>
-                                            </div>
-                                            <div className="h-1 w-full bg-slate-200 rounded-full overflow-hidden">
-                                                <div
-                                                    className="h-full bg-primary transition-all duration-1000"
-                                                    style={{ width: `${(metric.val/metric.max)*100}%` }}
-                                                />
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
+                                <p className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-left text-[10px] font-bold leading-relaxed text-slate-600">
+                                    This check verifies image dimensions and framing. It does not claim to measure focus or lighting.
+                                </p>
 
                                 <div className="space-y-4 text-left">
                                     <h4 className="text-[10px] font-black uppercase text-primary tracking-[0.2em] flex items-center gap-2">

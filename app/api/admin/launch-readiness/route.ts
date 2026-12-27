@@ -52,6 +52,20 @@ function getConfigurationChecks() {
       blocker: true
     },
     {
+      id: 'whatsapp-webhook-env',
+      label: 'WhatsApp webhook signing',
+      ready: configured(['WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN']),
+      detail: 'Both secrets are required; verify Meta callback subscription and signed delivery separately.',
+      blocker: true
+    },
+    {
+      id: 'rider-session-secret',
+      label: 'Rider session signing',
+      ready: Boolean(process.env.RIDER_SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+      detail: 'A dedicated high-entropy RIDER_SESSION_SECRET is recommended instead of the service-role fallback.',
+      blocker: true
+    },
+    {
       id: 'maps-env',
       label: 'Maps API key',
       ready: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim() || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim()),
@@ -93,7 +107,7 @@ export async function GET(request: Request) {
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   }
 
-  const [databaseResult, storageResult, checklistResult, searchResult, forensicsResult, deliveryResult] = await Promise.all([
+  const [databaseResult, storageResult, checklistResult, searchResult, forensicsResult, deliveryResult, whatsappResult] = await Promise.all([
     database.from('settings').select('key').limit(1),
     database.storage.listBuckets(),
     database.from('launch_readiness_items')
@@ -102,7 +116,8 @@ export async function GET(request: Request) {
       .order('id'),
     database.rpc('get_launch_search_insights', { p_days: days }),
     database.from('audit_logs').select('event_hash').limit(0),
-    database.from('delivery_events').select('id').limit(0)
+    database.from('delivery_events').select('id').limit(0),
+    database.from('whatsapp_inbound_messages').select('message_id').limit(0)
   ]);
 
   if (databaseResult.error) console.error('[LaunchReadiness] Database probe failed:', databaseResult.error);
@@ -111,6 +126,7 @@ export async function GET(request: Request) {
   if (searchResult.error) console.error('[LaunchReadiness] Search insights could not be loaded:', searchResult.error);
   if (forensicsResult.error) console.error('[LaunchReadiness] Forensics schema probe failed:', forensicsResult.error);
   if (deliveryResult.error) console.error('[LaunchReadiness] Delivery schema probe failed:', deliveryResult.error);
+  if (whatsappResult.error) console.error('[LaunchReadiness] WhatsApp webhook schema probe failed:', whatsappResult.error);
 
   const databaseCheck = {
     id: 'database-connection',
@@ -144,6 +160,13 @@ export async function GET(request: Request) {
       blocker: true
     },
     {
+      id: 'whatsapp-webhook-schema',
+      label: 'WhatsApp inbound webhook storage',
+      status: whatsappResult.error ? 'missing' : 'verified',
+      detail: whatsappResult.error ? 'Apply supabase/WHATSAPP_INBOUND_WEBHOOK_MIGRATION.sql.' : 'The inbound-message table is reachable; configure Meta and test a signed callback.',
+      blocker: true
+    },
+    {
       id: 'search-analytics',
       label: 'Search-demand analytics',
       status: searchResult.error ? 'missing' : 'verified',
@@ -159,7 +182,8 @@ export async function GET(request: Request) {
     searchDays: days,
     setupErrors: {
       ...(checklistResult.error ? { checklist: 'Run supabase/LAUNCH_READINESS_MIGRATION.sql in the production Supabase project.' } : {}),
-      ...(searchResult.error ? { search: 'Run supabase/LAUNCH_READINESS_MIGRATION.sql and enable analytics consent before testing search tracking.' } : {})
+      ...(searchResult.error ? { search: 'Run supabase/LAUNCH_READINESS_MIGRATION.sql and enable analytics consent before testing search tracking.' } : {}),
+      ...(whatsappResult.error ? { whatsappWebhook: 'Run supabase/WHATSAPP_INBOUND_WEBHOOK_MIGRATION.sql in the production Supabase project.' } : {})
     },
     ...(databaseResult.error ? { warning: 'Database connectivity is not healthy; readiness must remain blocked.' } : {})
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });

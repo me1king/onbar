@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InvalidProductImageError, validateProductImage } from '../lib/productImageValidation.mjs';
+import { evaluateProductImageQuality } from '../lib/productImageQuality.mjs';
 
 const imageSignatures = [
     ['image/jpeg', 'jpg', [0xff, 0xd8, 0xff, 0x00]],
@@ -22,4 +23,23 @@ test('rejects image data whose signature does not match its declared type', () =
             InvalidProductImageError
         );
     }
+});
+
+test('rejects low-resolution photos instead of approving them by score', () => {
+    const result = evaluateProductImageQuality(800, 600, 500_000);
+    assert.equal(result.isApproved, false);
+    assert.match(result.issues[0], /Minimum is 1200x1200px/);
+});
+
+test('approves catalog photos at the minimum and recommends higher resolution for zoom', () => {
+    const result = evaluateProductImageQuality(1600, 1600, 1_000_000);
+    assert.equal(result.isApproved, true);
+    assert.equal(result.issues.length, 0);
+    assert.match(result.coachingAdvice[0], /2000px or larger/);
+});
+
+test('applies the selected image purpose resolution threshold', () => {
+    assert.equal(evaluateProductImageQuality(1000, 1000, 500_000, 'SOCIAL').isApproved, true);
+    assert.equal(evaluateProductImageQuality(1400, 1400, 500_000, 'DETAIL').isApproved, false);
+    assert.equal(evaluateProductImageQuality(0, 1400, 500_000).isApproved, false);
 });

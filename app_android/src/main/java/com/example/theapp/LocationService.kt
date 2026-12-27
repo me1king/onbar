@@ -43,28 +43,25 @@ class LocationService : Service() {
     }
 
     private fun syncLocationToGrid(location: android.location.Location) {
-        val prefs = getSharedPreferences("online_bar_rider", Context.MODE_PRIVATE)
-        val phone = prefs.getString("rider_phone", null)
-        val token = prefs.getString("rider_session_token", null)
+        val phone = RiderSessionStorage.phone(this)
+        val token = RiderSessionStorage.token(this)
+        val apiOrigin = RiderSessionStorage.origin(this)
 
-        if (phone == null || token == null) {
+        if (phone == null || token == null || apiOrigin == null) {
             Log.w("BAR_GPS", "Telemetry aborted: No active session.")
             return
         }
 
         val payload = JSONObject().apply {
-            put("phone", phone)
-            put("token", token)
             put("lat", location.latitude)
             put("lng", location.longitude)
-            put("accuracy", location.accuracy)
-            put("speed", location.speed)
-            put("heading", location.bearing)
-            put("battery", getBatteryLevel())
+            val battery = getBatteryLevel()
+            if (battery in 0..100) put("battery", battery)
         }
 
         val request = Request.Builder()
-            .url("https://onlinebar.co.ke/api/rider/sync-location")
+            .url("$apiOrigin/api/rider/sync-location")
+            .header("Authorization", "Bearer $token")
             .post(payload.toString().toRequestBody(mediaType))
             .build()
 
@@ -74,10 +71,15 @@ class LocationService : Service() {
             }
 
             override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                if (response.isSuccessful) {
-                    Log.i("BAR_GPS", "Telemetry Transmitted. Lat: ${location.latitude}")
+                response.use {
+                    if (!it.isSuccessful) {
+                        Log.e("BAR_GPS", "GPS sync rejected with HTTP ${it.code}.")
+                        if (it.code == 401 || it.code == 403 || it.code == 409) {
+                            RiderSessionStorage.clear(this@LocationService)
+                            stopSelf()
+                        }
+                    }
                 }
-                response.close()
             }
         })
     }

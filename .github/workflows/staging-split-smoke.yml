@@ -18,7 +18,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.15.0
 
       - name: Check staging split-payment API
         run: node scripts/check-staging-split-payment.mjs

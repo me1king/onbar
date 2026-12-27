@@ -45,7 +45,8 @@ const nextConfig = (phase: string): NextConfig => ({
     ];
   },
   images: {
-    unoptimized: process.env.NODE_ENV === 'development', // Prevent timeouts during dev
+    // The deployed image optimizer returns HTTP 402; serve the public source URLs directly.
+    unoptimized: true,
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {

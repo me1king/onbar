@@ -21,12 +21,14 @@ coreSplashscreen = "1.2.0-alpha02"
 zxing = "3.5.3"
 imageLabeling = "17.0.9"
 webkit = "1.12.1"
+securityCrypto = "1.1.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 image-labeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "imageLabeling" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "barcodeScanning" }

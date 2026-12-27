@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
@@ -57,7 +58,7 @@ import androidx.core.app.ActivityCompat
 
 class MainActivity : FragmentActivity() {
     companion object {
-        const val BASE_URL = "https://onlinebar.onrender.com"
+        const val BASE_URL = "https://www.onlinebar.co.ke"
         const val ADMIN_URL = "$BASE_URL/admin"
         const val OFFLINE_STORAGE_PREFS = "titan_offline_storage"
     }
@@ -332,6 +333,26 @@ class MainActivity : FragmentActivity() {
 
 class TitanBridge(private val activity: MainActivity, private val webView: WebView) {
     private val prefs = activity.getSharedPreferences(MainActivity.OFFLINE_STORAGE_PREFS, Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun setRiderSession(phone: String, token: String, origin: String) {
+        val uri = Uri.parse(origin)
+        val host = uri.host
+        val allowedHosts = setOf("onlinebar.co.ke", "www.onlinebar.co.ke", "onlinebar.onrender.com")
+        if (phone.length !in 7..40 || token.isBlank() || token.length > 2048
+            || uri.scheme != "https" || host == null || host !in allowedHosts || uri.port != -1
+            || uri.userInfo != null || uri.query != null || uri.fragment != null
+            || uri.path.orEmpty().isNotEmpty() && uri.path != "/") {
+            clearRiderSession()
+            return
+        }
+        RiderSessionStorage.save(activity, phone, token, uri.buildUpon().path(null).clearQuery().fragment(null).build().toString().trimEnd('/'))
+    }
+
+    @JavascriptInterface
+    fun clearRiderSession() {
+        RiderSessionStorage.clear(activity)
+    }
 
     @JavascriptInterface
     fun requestWidgetPin() {
