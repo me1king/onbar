@@ -1366,11 +1366,11 @@ function AlcoholMerchantTerminal({
     setMaximumBottles(String(application.alcohol_onboarding?.rules?.maximumBottlesPerOrder ?? 12));
     setSchoolBuffer(String(application.alcohol_onboarding?.rules?.schoolBufferMeters ?? 300));
   }, [application.id, application.alcohol_onboarding?.rules?.minimumAge, application.alcohol_onboarding?.rules?.maximumBottlesPerOrder, application.alcohol_onboarding?.rules?.schoolBufferMeters]);
-  const panel = (title: string, intro: string, children: React.ReactNode) => <section className="space-y-5 text-zinc-100">
+  const panel = (title: string, intro: string, children: React.ReactNode) => <section className="space-y-5 text-slate-900">
     <header>
-      <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-400">{application.trading_name || application.business_name}</p>
-      <h2 className="mt-2 text-2xl font-black text-white">{title}</h2>
-      <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">{intro}</p>
+      <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-700">{application.trading_name || application.business_name}</p>
+      <h2 className="mt-2 text-2xl font-black text-slate-900">{title}</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">{intro}</p>
     </header>
     {children}
   </section>;
@@ -1582,7 +1582,7 @@ function AlcoholMerchantTerminal({
     const flaggedDocs = application.documents.filter(document => document.expiresAt && document.expiresAt <= new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
     return panel('Compliance', 'Review the submitted documents and configure the merchant-side selling rules. These settings do not replace applicable law or legal advice.',
       <>
-        {flaggedDocs.length > 0 && <div className="rounded-xl border border-rose-400/30 bg-rose-400/10 p-4 text-sm text-rose-100"><strong>Document expiry alert:</strong> {flaggedDocs.map(document => `${documentLabels[document.type] || document.type} (${documentStatus(document)})`).join('; ')}</div>}
+        {flaggedDocs.length > 0 && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"><strong>Document expiry alert:</strong> {flaggedDocs.map(document => `${documentLabels[document.type] || document.type} (${documentStatus(document)})`).join('; ')}</div>}
         <div className="grid gap-3 md:grid-cols-2">{application.documents.map(document => <article key={document.id} className="rounded-xl border border-white/10 bg-[#1a1b1e] p-4"><p className="font-bold text-white">{documentLabels[document.type] || document.type}</p><p className="mt-1 text-xs text-zinc-400">{document.name} · {documentStatus(document)}</p></article>)}</div>
         <form onSubmit={saveRules} className="grid gap-3 rounded-2xl border border-white/10 bg-[#1a1b1e] p-5 sm:grid-cols-3">
           <label className="text-xs font-bold text-zinc-300">Minimum age<select value={minimumAge} onChange={event => setMinimumAge(event.target.value)} className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-[#111214] px-3 text-sm"><option value="18">18</option><option value="21">21</option></select></label>
@@ -1590,7 +1590,7 @@ function AlcoholMerchantTerminal({
           <label className="text-xs font-bold text-zinc-300">School buffer (m)<Input type="number" min="0" max="5000" required value={schoolBuffer} onChange={event => setSchoolBuffer(event.target.value)} className="mt-2 border-white/10 bg-[#111214] text-white" /></label>
           <button type="submit" disabled={!canOperate || working} className="rounded-xl bg-amber-400 px-4 py-3 text-xs font-black uppercase text-zinc-950 disabled:opacity-50 sm:col-span-3">Save compliance rules</button>
         </form>
-        <p className="rounded-xl bg-amber-400/5 p-4 text-xs leading-5 text-amber-100">Applicant identity, face match, licence status, till-name match, school distance and excise stamps remain pending manual verification. Expired licences already prevent accepting new orders through the merchant availability checks.</p>
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">Applicant identity, face match, licence status, till-name match, school distance and excise stamps remain pending manual verification. Expired licences already prevent accepting new orders through the merchant availability checks.</p>
       </>);
   }
 
