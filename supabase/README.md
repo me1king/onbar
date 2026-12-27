@@ -84,16 +84,26 @@ ledger migration; do not manually create partial settlement tables.
 
 ## Merchant pilot offers and billing
 
-After applying `MERCHANT_OPERATIONS_MIGRATION.sql` and
-`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`, apply
-`MERCHANT_PILOT_BILLING_MIGRATION.sql`, then
-`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`, then
-`MERCHANT_SELF_SERVICE_SUBSCRIPTIONS_MIGRATION.sql`, then
-`MERCHANT_PLAN_PRICING_MIGRATION.sql`. The pricing migration requires the
-`public.settings` table from `ADMIN_CONTROLS_MIGRATION.sql` (or the existing
-project's equivalent). It installs the configured-price RPC that the plan
-checkout calls to create an invoice; without it, the checkout stops before
-PayHero is asked to send a prompt. New pilot offers have a fixed
+Merchant billing is not installed just because these files are in Git. In the
+Supabase SQL Editor for the same project used by the deployed app, first ensure
+the core schema and `MERCHANT_OPERATIONS_MIGRATION.sql` are installed, then run
+these migrations in order:
+
+1. `MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`
+2. `MERCHANT_PILOT_BILLING_MIGRATION.sql`
+3. `MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`
+4. `MERCHANT_SELF_SERVICE_SUBSCRIPTIONS_MIGRATION.sql`
+5. `ADMIN_CONTROLS_MIGRATION.sql` (required for `public.settings`)
+6. `MERCHANT_PLAN_PRICING_MIGRATION.sql`
+
+Do not run the pricing migration before admin settings; it checks for
+`public.settings` and aborts if that table is missing. If the admin controls
+migration was already applied, verify that the table exists before proceeding.
+The pricing migration installs the configured-price RPC that the plan checkout
+calls to create an invoice; without it, checkout stops before PayHero is asked
+to send a prompt. For bank-transfer checkout, also apply
+`MERCHANT_SUBSCRIPTION_BANK_TRANSFER_MIGRATION.sql` after steps 2 and 3, as
+documented above. New pilot offers have a fixed
 35-day free trial and five weekly feedback reviews; existing accepted offers
 retain their originally agreed trial length when this updated migration is
 reapplied. Admins can open
