@@ -1058,6 +1058,27 @@ customer payments.
 
 ## Merchant growth and customer care additions
 
+For eligibility-first merchant onboarding, optional cross-device drafts,
+consent-based funnel and campaign reporting, and privacy-threshold local
+product demand, apply `MERCHANT_ONBOARDING_GROWTH_MIGRATION.sql` after
+`FINAL_ESTABLISHMENT_SQL.sql`, `LIVE_CUSTOMER_JOURNEY_MIGRATION.sql`,
+`MERCHANT_OPERATIONS_MIGRATION.sql`,
+`MERCHANT_ONBOARDING_EXPERIENCE_MIGRATION.sql`, and
+`MERCHANT_APPLICATION_ACCOUNT_LINK_MIGRATION.sql`. Apply
+`MERCHANT_PILOT_BILLING_MIGRATION.sql` as well for paid pilot/subscription
+outcomes in the report. The migration adds no approval bypass: account
+verification, licensing, compliance review and activation checks remain
+required. Draft saving is opt-in and excludes uploaded files and alcohol
+identity, licence, payment, signature and compliance-attestation details.
+The optional local-demand snapshot counts only paid/delivered orders linked
+to analytics-consented customer sessions, and suppresses each product below
+five eligible sessions. General and alcohol-specific funnel stages and
+campaign attribution are recorded only after optional onboarding-analytics
+consent; events exclude application values, identity details, documents, and
+compliance fields. Admins can view the funnel and campaign outcomes at
+`/lord/merchant-onboarding-insights`; campaign and pricing comparisons are
+directional reporting, not randomized experiments or proof of causal lift.
+
 Apply `MERCHANT_EXPIRY_WASTE_MIGRATION.sql` after
 `MERCHANT_OPERATIONS_MIGRATION.sql` and `MERCHANT_STOCK_COUNTS_MIGRATION.sql`.
 The merchant expiry board shows batch age, recorded remaining stock, and

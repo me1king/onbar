@@ -7,11 +7,14 @@ import {
   type MerchantApplicationDocument,
   type MerchantDocumentRequirement
 } from '@/lib/merchantApplications';
+import { getPublicBaseUrl } from '@/lib/utils';
+import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsurfMail.server';
+import { renderVendorApplicationEmail } from '@/lib/lifecycleEmailPreviews';
 
 export const dynamic = 'force-dynamic';
 
 const bucket = 'merchant-application-documents';
-const maxFileSize = 5 * 1024 * 1024;
+const maxFileSize = 4 * 1024 * 1024;
 const maxTotalSize = 15 * 1024 * 1024;
 const allowedTypes = new Set([
   'business_registration', 'county_license', 'liquor_licence', 'wholesale_licence',
@@ -69,7 +72,7 @@ async function getUploadContext(token: string) {
     return { error: 'This document upload link is invalid, expired, or has already been completed.', status: 410 as const };
   }
   const { data: application, error: applicationError } = await database.from('merchant_applications')
-    .select('id, business_name, business_type, vendor_type, county, documents, status, documents_due_at, alcohol_onboarding')
+    .select('id, business_name, email, business_type, vendor_type, county, documents, status, documents_due_at, alcohol_onboarding')
     .eq('id', link.application_id)
     .maybeSingle();
   if (applicationError || !application) {
@@ -188,6 +191,36 @@ export async function POST(request: Request) {
   }
   const context = await getUploadContext(tokenValue);
   if ('error' in context) return NextResponse.json({ error: context.error }, { status: context.status });
+  if (form.get('sendLinkEmail') === 'true') {
+    if (!context.missing.length) return NextResponse.json({ success: true, complete: true });
+    const recipient = typeof context.application.email === 'string' ? context.application.email.trim() : '';
+    if (!recipient) {
+      return NextResponse.json({ error: 'No applicant email is available. Keep this secure link open to finish uploading.' }, { status: 503 });
+    }
+    const emailConfig = getTransactionalEmailConfig();
+    if (!emailConfig.configured) {
+      return NextResponse.json({ error: 'Email delivery is not configured. Keep this secure link open to finish uploading.' }, { status: 503 });
+    }
+    const uploadUrl = `${getPublicBaseUrl()}/merchant/documents?token=${encodeURIComponent(tokenValue)}`;
+    const emailContent = renderVendorApplicationEmail({
+      businessName: context.application.business_name,
+      uploadUrl
+    });
+    try {
+      await sendTransactionalEmail({
+        from: emailConfig.from,
+        to: recipient,
+        subject: emailContent.subject,
+        text: emailContent.text,
+        html: emailContent.html,
+        idempotencyKey: `merchant-document-upload-${context.application.id}-${createHash('sha256').update(tokenValue).digest('hex').slice(0, 16)}`
+      });
+    } catch (emailError) {
+      console.error('[MerchantDocumentUpload] Could not email the applicant document upload link:', emailError);
+      return NextResponse.json({ error: 'The secure upload link could not be emailed. Keep this page open and use the link below.' }, { status: 503 });
+    }
+    return NextResponse.json({ success: true, emailSent: true });
+  }
   if (!context.missing.length) {
     const { error: completionError } = await context.database.from('merchant_applications')
       .update({ documents_deferred: false, documents_due_at: null })
@@ -206,17 +239,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, complete: true });
   }
 
-  const missingTypes = new Set(context.missing.map(requirement => requirement.document_type));
   const fileEntries: Array<{ type: string; file: File; expiresAt: string | null }> = [];
   let totalSize = 0;
   for (const [key, value] of form.entries()) {
     if (!key.startsWith('document:') || !(value instanceof File) || value.size === 0) continue;
     const type = key.slice('document:'.length);
-    if (!allowedTypes.has(type) || !missingTypes.has(type) || fileEntries.some(entry => entry.type === type)) {
-      return NextResponse.json({ error: 'Upload one file only for each currently required document.' }, { status: 400 });
+    if (!allowedTypes.has(type)
+      || context.documents.some(document => document.type === type)
+      || fileEntries.some(entry => entry.type === type)) {
+      return NextResponse.json({ error: 'Upload one file only for each supported document category, and do not upload a category twice.' }, { status: 400 });
     }
     if (value.size > maxFileSize || !['application/pdf', 'image/jpeg', 'image/png'].includes(value.type)) {
-      return NextResponse.json({ error: 'Documents must be PDF, JPG, or PNG files no larger than 5 MB each.' }, { status: 400 });
+      return NextResponse.json({ error: 'Documents must be PDF, JPG, or PNG files no larger than 4 MB each.' }, { status: 400 });
     }
     if ((type === 'selfie_photo' || type === 'shopfront_photo') && !['image/jpeg', 'image/png'].includes(value.type)) {
       return NextResponse.json({ error: 'Selfie and shopfront photos must be JPEG or PNG images.' }, { status: 400 });
@@ -242,7 +276,12 @@ export async function POST(request: Request) {
     }
     fileEntries.push({ type, file: value, expiresAt: expiry });
   }
-  if (!fileEntries.length) return NextResponse.json({ error: 'Choose at least one required document to upload.' }, { status: 400 });
+  if (!fileEntries.length) return NextResponse.json({ error: 'Choose at least one supported document to upload.' }, { status: 400 });
+  const existingSize = context.documents.reduce((total, document) =>
+    total + (typeof document.size === 'number' && Number.isFinite(document.size) && document.size > 0 ? document.size : 0), 0);
+  if (existingSize + totalSize > maxTotalSize) {
+    return NextResponse.json({ error: 'Documents exceed the 15 MB total upload limit.' }, { status: 413 });
+  }
 
   const uploadedPaths: string[] = [];
   let documentsAttached = false;
@@ -263,6 +302,7 @@ export async function POST(request: Request) {
         type: entry.type,
         name: entry.file.name.replace(/[^\w.\- ()]/g, '_').slice(0, 160),
         contentType: entry.file.type,
+        size: entry.file.size,
         objectPath,
         uploadedAt: new Date().toISOString(),
         expiresAt: entry.expiresAt

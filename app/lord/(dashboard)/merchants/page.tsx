@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   ArrowUpRight,
+  BarChart3,
   CheckCircle2,
   Clock3,
   CreditCard,
@@ -611,10 +612,13 @@ export default function MerchantApplicationsPage() {
           <p className="mt-2 text-sm text-slate-600">Review new applications, business details, documents, and offered prices in one place.</p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void fetchApplications()} disabled={loading} className="h-11 rounded-xl">
             <RefreshCcw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
+          <Link href="/lord/merchant-onboarding-insights" className="inline-flex h-11 items-center rounded-xl border border-slate-300 bg-white px-4 text-xs font-black uppercase text-slate-800">
+            Funnel report <BarChart3 size={15} className="ml-2" />
+          </Link>
           <a href="/merchant/onboarding" target="_blank" rel="noreferrer" className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-xs font-black uppercase text-white">
             Application link <ArrowUpRight size={15} className="ml-2" />
           </a>

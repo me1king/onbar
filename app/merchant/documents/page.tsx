@@ -110,7 +110,7 @@ function MerchantDocumentsContent() {
     const total = Object.entries({ ...files, [type]: candidate })
       .reduce((sum, [, item]) => sum + item.size, 0);
     if (candidate.size > MAX_MERCHANT_DOCUMENT_FILE_SIZE || total > MAX_MERCHANT_DOCUMENT_TOTAL_SIZE) {
-      setError('Each file must be 5 MB or less and the combined upload must stay under 15 MB.');
+      setError('Each file must be 4 MB or less and the combined upload must stay under 15 MB.');
       return;
     }
     if (!['application/pdf', 'image/jpeg', 'image/png'].includes(candidate.type)) {
@@ -227,7 +227,7 @@ function MerchantDocumentsContent() {
             </p>
             <div className="mt-4 flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs leading-5 text-sky-950">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-              <p>Files are stored privately and only authorized reviewers can open them. PDF, JPG, and PNG are accepted; 5 MB each and 15 MB total per upload.</p>
+              <p>Files are stored privately and only authorized reviewers can open them. PDF, JPG, and PNG are accepted; 4 MB each and 15 MB total per upload.</p>
             </div>
             <div className="mt-5 space-y-3">
               {checklist?.requirements.map(item => (

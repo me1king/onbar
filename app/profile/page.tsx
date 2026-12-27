@@ -141,6 +141,8 @@ interface WorkspaceAccess {
     reviewNote: string | null;
     submittedAt: string;
     reviewedAt: string | null;
+    missingDocuments: Array<{ type: string; label: string }>;
+    documentsDueAt: string | null;
   }>;
   marketApplications: Array<{
     id: string;
@@ -1112,6 +1114,19 @@ export default function ProfilePage() {
                                             <p className={`mt-3 rounded-xl p-3 text-sm leading-5 ${application.status === 'information_requested' ? 'bg-amber-50 text-amber-950' : 'bg-slate-50 text-slate-700'}`}>
                                                 <strong>{application.status === 'information_requested' ? 'Information requested: ' : 'Review update: '}</strong>{application.reviewNote}
                                             </p>
+                                        )}
+                                        {application.missingDocuments?.length > 0 && (
+                                            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                                                <p className="font-bold">Documents still needed</p>
+                                                <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
+                                                  {application.missingDocuments.map(document => <li key={document.type}>{document.label}</li>)}
+                                                </ul>
+                                                {application.documentsDueAt && (
+                                                  <p className="mt-2 text-xs font-semibold">
+                                                    Please upload by {new Date(application.documentsDueAt).toLocaleDateString()} using the secure link sent to your application email. Approval waits until required documents are verified.
+                                                  </p>
+                                                )}
+                                            </div>
                                         )}
                                         {application.status === 'information_requested' && (
                                             <p className="mt-3 text-xs leading-5 text-amber-900">Use the review note above to prepare the requested information. If a secure document upload link was issued, it will be delivered to your application email.</p>

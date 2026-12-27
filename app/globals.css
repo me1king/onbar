@@ -1498,6 +1498,16 @@ html[data-ticket-theme='emerald'] .ticket-admin-theme,
   scrollbar-width: none;
 }
 
+.admin-vertical-scroll {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admin-vertical-scroll::-webkit-scrollbar:vertical {
+  display: none;
+}
+
 .delivery-ops [class~="bg-[#0d1728]"],
 .delivery-ops [class~="bg-[#101d31]"] {
   background-color: #fff !important;

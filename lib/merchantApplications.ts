@@ -35,6 +35,7 @@ export interface MerchantApplicationDocument {
   type: string;
   name: string;
   contentType: string;
+  size?: number;
   objectPath: string;
   uploadedAt: string;
   expiresAt: string | null;

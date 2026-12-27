@@ -13,15 +13,19 @@ function toLocalInput(value: string) {
 
 export default function PublicLaunchGateControl() {
   const [gate, setGate] = useState<Gate | null>(null);
-  const [releaseTime, setReleaseTime] = useState(() => toLocalInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()));
+  const [releaseTime, setReleaseTime] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     let active = true;
+    const initialNow = Date.now();
+    setNow(initialNow);
+    setReleaseTime(toLocalInput(new Date(initialNow + 24 * 60 * 60 * 1000).toISOString()));
+
     async function loadGate() {
       try {
         const response = await fetch('/api/admin/public-launch-gate', { cache: 'no-store' });

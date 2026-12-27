@@ -1,5 +1,30 @@
-export const MAX_MERCHANT_DOCUMENT_FILE_SIZE = 5 * 1024 * 1024;
+export const MAX_MERCHANT_DOCUMENT_FILE_SIZE = 4 * 1024 * 1024;
 export const MAX_MERCHANT_DOCUMENT_TOTAL_SIZE = 15 * 1024 * 1024;
+
+export async function readMerchantDocumentResponse<T>(response: Response, operation: string): Promise<T> {
+  const text = await response.text();
+  if (!text) {
+    if (response.status === 413) {
+      throw new Error(`${operation} exceeded the upload size limit. Keep each file at 4 MB or less and all selected files under 15 MB.`);
+    }
+    if (!response.ok) throw new Error(`${operation} failed (HTTP ${response.status}) with an empty response.`);
+    return {} as T;
+  }
+
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    if (response.status === 413) {
+      throw new Error(`${operation} exceeded the upload size limit. Keep each file at 4 MB or less and all selected files under 15 MB.`);
+    }
+    const status = response.status ? ` (HTTP ${response.status})` : '';
+    const contentType = response.headers.get('content-type') || '';
+    const hint = contentType.startsWith('text/plain')
+      ? `: ${text.trim().replace(/\s+/g, ' ').slice(0, 120)}`
+      : '';
+    throw new Error(`${operation} returned an unexpected response${status}${hint}. Try again, or contact OnBar support if it continues.`);
+  }
+}
 
 export async function compressMerchantDocumentIfNeeded(file: File): Promise<File> {
   if (file.type === 'application/pdf'

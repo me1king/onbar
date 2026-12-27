@@ -372,7 +372,7 @@ export default function AdminLayoutClient({
   return (
     <AdminProvider role={role} email={email} permissions={permissions} supplier_id={supplier_id}>
       <AdminErrorBoundary>
-          <div className="min-h-[100dvh] overflow-x-clip bg-background flex flex-col lg:flex-row text-left">
+          <div className="min-h-[100dvh] overflow-x-clip bg-background flex flex-col lg:flex-row text-left lg:h-[100dvh] lg:overflow-hidden">
 
           <GlobalCommandPalette isOpen={isSearchOpen} setIsOpen={setIsSearchOpen} pages={searchablePages} />
           <LiveActivitySidebar isOpen={isActivityOpen} setIsOpen={setIsActivityOpen} />
@@ -440,7 +440,7 @@ export default function AdminLayoutClient({
             />
           )}
           <aside className={cn(
-            "fixed inset-y-0 left-0 z-50 w-[min(20rem,88vw)] transition-all duration-300 ease-in-out lg:relative lg:w-64 shadow-sm border-r border-border bg-background",
+            "fixed inset-y-0 left-0 z-50 w-[min(20rem,88vw)] transition-all duration-300 ease-in-out lg:relative lg:h-[100dvh] lg:w-64 lg:flex-none lg:overflow-hidden shadow-sm border-r border-border bg-background",
             isSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
             isSidebarCollapsed && "lg:w-20"
           )} id="admin-navigation" aria-label="Admin navigation">
@@ -476,7 +476,7 @@ export default function AdminLayoutClient({
               </div>
 
               {/* Nav Links */}
-              <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-6 sm:space-y-8 [scrollbar-width:thin]">
+              <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y admin-vertical-scroll p-4 sm:p-6 space-y-6 sm:space-y-8">
                 {visibleNavGroups.map((group) => (
                   <div key={group.group} className="space-y-3">
                     {!isSidebarCollapsed && (
@@ -637,7 +637,7 @@ export default function AdminLayoutClient({
                   </div>
               </header>
 
-              <main data-admin-content className="flex-1 min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain p-3 sm:p-6 lg:p-8 relative scroll-smooth break-words">
+              <main data-admin-content className="admin-vertical-scroll flex-1 min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain overscroll-y-contain touch-pan-y p-3 sm:p-6 lg:p-8 relative scroll-smooth break-words">
                 <div className="mx-auto w-full max-w-[1400px] space-y-5 sm:space-y-10">
                   <StaffActivityTracker role={role} />
                   {children}

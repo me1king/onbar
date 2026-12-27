@@ -143,6 +143,49 @@ type SharedDraftForm = {
   offeredGoodsPrices: Record<number, string>;
 };
 
+type SavedApplicationDraft = {
+  businessType: MerchantBusinessType;
+  currentStep: number;
+  formData: Record<string, unknown>;
+  updatedAt: string;
+};
+
+type PublicMerchantPlan = {
+  id: string;
+  name: string;
+  locationAllowance: string;
+  monthlyPriceKes: number;
+  benefits: string[];
+};
+
+type LocalDemandProduct = {
+  productId: number;
+  suppressed: boolean;
+  eligibleSessions: number | null;
+  completedOrders: number | null;
+};
+
+type OnboardingFunnelEventType =
+  | 'eligibility_started'
+  | 'requirements_viewed'
+  | 'application_started'
+  | 'stage_entered'
+  | 'stage_exited'
+  | 'draft_saved'
+  | 'application_submitted';
+
+type OnboardingFunnelStage =
+  | 'eligibility'
+  | typeof onboardingStages[number]
+  | 'alcohol_account'
+  | 'alcohol_identity'
+  | 'alcohol_location'
+  | 'alcohol_licences'
+  | 'alcohol_payments'
+  | 'alcohol_products'
+  | 'alcohol_rules'
+  | 'alcohol_review';
+
 async function readJsonResponse<T>(response: Response): Promise<T> {
   const text = await response.text();
   if (!text) return {} as T;
@@ -161,7 +204,7 @@ function formatFriendlyUploadError(message: string | null | undefined): string {
   const normalized = (message || fallback).toLowerCase();
 
   if (normalized.includes('request entity too large') || normalized.includes('payload too large') || normalized.includes('413')) {
-    return 'One or more documents are too large for this submission. Compress each file to 5 MB or less and keep the total under 15 MB before sending.';
+    return 'One or more documents are too large for this submission. Compress each file to 4 MB or less and keep the total under 15 MB before sending.';
   }
 
   return message || fallback;
@@ -170,6 +213,37 @@ function formatFriendlyUploadError(message: string | null | undefined): string {
 export default function MerchantOnboarding() {
   const [accountSession, setAccountSession] = useState<{ userId: string; email: string; accessToken: string; verified: boolean } | null>(null);
   const [accountLoading, setAccountLoading] = useState(true);
+  const [eligibilityConfirmed, setEligibilityConfirmed] = useState(false);
+  const [eligibilityRequirements, setEligibilityRequirements] = useState<DocumentRequirement[] | null>(null);
+  const [eligibilityDeferralAllowed, setEligibilityDeferralAllowed] = useState(false);
+  const [eligibilityLoading, setEligibilityLoading] = useState(false);
+  const [eligibilityError, setEligibilityError] = useState<string | null>(null);
+  const [publicPlans, setPublicPlans] = useState<PublicMerchantPlan[]>([]);
+  const [publicPilotTerms, setPublicPilotTerms] = useState<{
+    trialDays: number;
+    reviewIntervalDays: number;
+    expectedReviews: number;
+  } | null>(null);
+  const [publicPricingError, setPublicPricingError] = useState<string | null>(null);
+  const [saveDraftAcrossDevices, setSaveDraftAcrossDevices] = useState(false);
+  const [savedSelfServiceDraft, setSavedSelfServiceDraft] = useState<SavedApplicationDraft | null>(null);
+  const [selfServiceDraftLoading, setSelfServiceDraftLoading] = useState(false);
+  const [selfServiceDraftSavedAt, setSelfServiceDraftSavedAt] = useState<string | null>(null);
+  const [selfServiceDraftSaveError, setSelfServiceDraftSaveError] = useState<string | null>(null);
+  const [selfServiceDraftLoaded, setSelfServiceDraftLoaded] = useState(false);
+  const selfServiceDraftUpdatedAtRef = useRef<string | null>(null);
+  const selfServiceDraftSaveRunningRef = useRef(false);
+  const selfServiceDraftSavePromiseRef = useRef<Promise<boolean> | null>(null);
+  const selfServiceDraftSnapshotRef = useRef<{ formData: SharedDraftForm; currentStep: number } | null>(null);
+  const selfServiceSaveRef = useRef<() => Promise<boolean>>(async () => true);
+  const selfServiceStageEnteredAtRef = useRef(0);
+  const selfServiceLastStepRef = useRef<number | null>(null);
+  const [funnelSessionId, setFunnelSessionId] = useState('');
+  const [campaignSource, setCampaignSource] = useState('');
+  const [campaignName, setCampaignName] = useState('');
+  const [demandSnapshot, setDemandSnapshot] = useState<LocalDemandProduct[] | null>(null);
+  const [demandLoading, setDemandLoading] = useState(false);
+  const [demandError, setDemandError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [businessType, setBusinessType] = useState<MerchantBusinessType>('bar');
   const [vendorType, setVendorType] = useState<MerchantVendorType>('retailer');
@@ -210,6 +284,8 @@ export default function MerchantOnboarding() {
   const [submittedApplicationId, setSubmittedApplicationId] = useState('');
   const [submissionNotice, setSubmissionNotice] = useState('');
   const [submissionWarning, setSubmissionWarning] = useState('');
+  const [submissionDocumentsUploadUrl, setSubmissionDocumentsUploadUrl] = useState('');
+  const [submissionDocumentsUploadWarning, setSubmissionDocumentsUploadWarning] = useState('');
   const [privacyAcknowledged, setPrivacyAcknowledged] = useState(false);
   const [draftPrivacyAcknowledged, setDraftPrivacyAcknowledged] = useState(false);
   const [catalogOptions, setCatalogOptions] = useState<Array<{
@@ -250,7 +326,49 @@ export default function MerchantOnboarding() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setLiquorFlow(params.get('flow') === 'liquor');
+    const isLiquorFlow = params.get('flow') === 'liquor';
+    setLiquorFlow(isLiquorFlow);
+    if (isLiquorFlow) setEligibilityConfirmed(true);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const campaignValue = (value: string | null, maximumLength: number) => {
+      if (!value) return '';
+      return value.trim().replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, maximumLength);
+    };
+    setCampaignSource(campaignValue(params.get('utm_source'), 60));
+    setCampaignName(campaignValue(params.get('utm_campaign'), 100));
+    try {
+      const savedSessionId = window.sessionStorage.getItem('merchant-onboarding-funnel-session');
+      const sessionId = savedSessionId && /^[0-9a-f-]{36}$/i.test(savedSessionId)
+        ? savedSessionId
+        : crypto.randomUUID();
+      window.sessionStorage.setItem('merchant-onboarding-funnel-session', sessionId);
+      setFunnelSessionId(sessionId);
+    } catch (storageError) {
+      console.warn('[MerchantOnboarding] Session analytics storage is unavailable:', storageError);
+    }
+    const controller = new AbortController();
+    fetch('/api/merchant/billing/plans', { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        const result = await readJsonResponse<{
+          plans?: PublicMerchantPlan[];
+          pilot?: { trialDays: number; reviewIntervalDays: number; expectedReviews: number };
+          error?: string;
+        }>(response);
+        if (!response.ok || !Array.isArray(result.plans)) {
+          throw new Error(result.error || 'Current merchant pricing could not be loaded.');
+        }
+        setPublicPlans(result.plans);
+        setPublicPilotTerms(result.pilot || null);
+      })
+      .catch(loadError => {
+        if (!controller.signal.aborted) {
+          setPublicPricingError(loadError instanceof Error ? loadError.message : 'Current merchant pricing could not be loaded.');
+        }
+      });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -302,6 +420,7 @@ export default function MerchantOnboarding() {
       return;
     }
 
+    setEligibilityConfirmed(true);
     setInviteToken(token);
     setDraftLoaded(false);
     setInviteLoading(true);
@@ -380,6 +499,42 @@ export default function MerchantOnboarding() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (!accountSession?.verified || inviteToken || !draftLoaded) {
+      setSelfServiceDraftLoaded(false);
+      return;
+    }
+    let active = true;
+    setSelfServiceDraftLoading(true);
+    fetch('/api/merchant-applications/draft', {
+      headers: { Authorization: `Bearer ${accountSession.accessToken}` },
+      cache: 'no-store'
+    })
+      .then(async response => {
+        const result = await readJsonResponse<{ draft?: SavedApplicationDraft | null; error?: string }>(response);
+        if (!response.ok) throw new Error(result.error || 'Your saved application could not be checked.');
+        if (!active) return;
+        setSavedSelfServiceDraft(result.draft || null);
+        if (result.draft) {
+          selfServiceDraftUpdatedAtRef.current = result.draft.updatedAt;
+          setSelfServiceDraftSavedAt(result.draft.updatedAt);
+        } else {
+          selfServiceDraftUpdatedAtRef.current = null;
+          setSelfServiceDraftSavedAt(null);
+        }
+      })
+      .catch(loadError => {
+        if (active) setSelfServiceDraftSaveError(loadError instanceof Error ? loadError.message : 'Your saved application could not be checked.');
+      })
+      .finally(() => {
+        if (active) {
+          setSelfServiceDraftLoading(false);
+          setSelfServiceDraftLoaded(true);
+        }
+      });
+    return () => { active = false; };
+  }, [accountSession?.userId, accountSession?.accessToken, accountSession?.verified, inviteToken, draftLoaded]);
+
   const sendJourneyEvent = useCallback(async (
     eventType: 'onboarding_link_opened' | 'onboarding_step_started' | 'onboarding_step_completed' | 'onboarding_document_selected' | 'onboarding_stage_entered' | 'onboarding_stage_exited' | 'onboarding_rage_click' | 'onboarding_application_submitted' | 'onboarding_analytics_consent',
     stage: typeof onboardingStages[number],
@@ -414,6 +569,59 @@ export default function MerchantOnboarding() {
       console.warn('[MerchantOnboarding] Journey analytics could not be sent:', analyticsError);
     }
   }, [inviteToken, journeyAnalyticsEnabled, journeySessionId]);
+
+  const sendFunnelEvent = useCallback(async (
+    eventType: OnboardingFunnelEventType,
+    stage: OnboardingFunnelStage,
+    durationMs?: number
+  ) => {
+    if (!journeyAnalyticsEnabled || inviteToken || !funnelSessionId) return;
+    try {
+      const response = await fetch('/api/merchant-applications/funnel-events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: funnelSessionId,
+          eventType,
+          stage,
+          ...(durationMs === undefined ? {} : { durationMs }),
+          analyticsConsent: true,
+          ...(campaignSource ? { campaignSource } : {}),
+          ...(campaignName ? { campaignName } : {})
+        }),
+        keepalive: true
+      });
+      if (!response.ok) {
+        const result = await readJsonResponse<{ error?: string }>(response);
+        console.warn('[MerchantOnboarding] Consented funnel event was not saved:', result.error || response.statusText);
+      }
+    } catch (analyticsError) {
+      console.warn('[MerchantOnboarding] Consented funnel event could not be sent:', analyticsError);
+    }
+  }, [journeyAnalyticsEnabled, inviteToken, funnelSessionId, campaignSource, campaignName]);
+
+  useEffect(() => {
+    if (!journeyAnalyticsEnabled || inviteToken || liquorFlow || !eligibilityConfirmed || !funnelSessionId) return;
+    const now = Date.now();
+    const previousStep = selfServiceLastStepRef.current;
+    if (previousStep !== null && previousStep !== step && selfServiceStageEnteredAtRef.current > 0) {
+      void sendFunnelEvent('stage_exited', onboardingStages[previousStep], Math.max(0, now - selfServiceStageEnteredAtRef.current));
+    }
+    selfServiceLastStepRef.current = step;
+    selfServiceStageEnteredAtRef.current = now;
+    void sendFunnelEvent('stage_entered', onboardingStages[step]);
+  }, [step, eligibilityConfirmed, journeyAnalyticsEnabled, inviteToken, liquorFlow, funnelSessionId, sendFunnelEvent]);
+
+  useEffect(() => {
+    if (!journeyAnalyticsEnabled || inviteToken || liquorFlow || !funnelSessionId) return;
+    const recordLastStage = () => {
+      if (selfServiceStageEnteredAtRef.current <= 0) return;
+      void sendFunnelEvent('stage_exited', onboardingStages[step], Math.max(0, Date.now() - selfServiceStageEnteredAtRef.current));
+      selfServiceStageEnteredAtRef.current = 0;
+    };
+    window.addEventListener('pagehide', recordLastStage);
+    return () => window.removeEventListener('pagehide', recordLastStage);
+  }, [step, journeyAnalyticsEnabled, inviteToken, liquorFlow, funnelSessionId, sendFunnelEvent]);
 
   useEffect(() => {
     if (journeySessionId) {
@@ -506,7 +714,7 @@ export default function MerchantOnboarding() {
       .reduce((sum, item) => sum + item.size, 0);
 
     if (candidate.size > MAX_MERCHANT_DOCUMENT_FILE_SIZE || totalBytes > MAX_MERCHANT_DOCUMENT_TOTAL_SIZE) {
-      setError('Each document must be 5 MB or smaller and the total upload must stay under 15 MB. Please compress the files and try again.');
+      setError('Each document must be 4 MB or smaller and the total upload must stay under 15 MB. Please compress the files and try again.');
       return;
     }
 
@@ -518,6 +726,8 @@ export default function MerchantOnboarding() {
   const moveToStep = async (nextStep: number) => {
     if (nextStep > step) {
       if (invitation?.onboardingMode && !(await saveDraftNowRef.current())) return;
+      if (saveDraftAcrossDevices && accountSession?.verified
+        && !(await selfServiceSaveRef.current())) return;
       void sendJourneyEvent('onboarding_step_completed', onboardingStages[step]);
     }
     setStep(nextStep);
@@ -611,6 +821,144 @@ export default function MerchantOnboarding() {
     selectedGoods, offeredGoodsPrices
   ]);
 
+  const applySelfServiceDraft = (draft: SavedApplicationDraft) => {
+    const saved = draft.formData;
+    const readText = (key: string) => typeof saved[key] === 'string' ? saved[key] as string : '';
+    setBusinessType(draft.businessType);
+    const mappedVendorType = merchantVendorTypeForBusinessType(draft.businessType);
+    if (mappedVendorType) setVendorType(mappedVendorType);
+    setBusinessName(readText('businessName'));
+    setTradingName(readText('tradingName'));
+    setEmail(readText('email'));
+    setPhone(readText('phone'));
+    setOwnerName(readText('ownerName'));
+    setOwnerRole(readText('ownerRole'));
+    setAddress(readText('address'));
+    setLocationDescription(readText('locationDescription'));
+    setCounty(readText('county'));
+    setTown(readText('town'));
+    setLatitude(readText('latitude'));
+    setLongitude(readText('longitude'));
+    setOperatingAreas(readText('operatingAreas'));
+    setCuisineOrCategory(readText('cuisineOrCategory'));
+    setPreparationCapacity(readText('preparationCapacity'));
+    setDeliveryRadiusKm(readText('deliveryRadiusKm'));
+    setCollectionAvailable(saved.collectionAvailable === true);
+    if (saved.hours && typeof saved.hours === 'object' && !Array.isArray(saved.hours)) {
+      setHours(normalizeMerchantOperatingHours(saved.hours));
+    }
+    if (Array.isArray(saved.selectedGoods)) {
+      setSelectedGoods(saved.selectedGoods.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0));
+    }
+    if (saved.offeredGoodsPrices && typeof saved.offeredGoodsPrices === 'object' && !Array.isArray(saved.offeredGoodsPrices)) {
+      setOfferedGoodsPrices(Object.fromEntries(
+        Object.entries(saved.offeredGoodsPrices).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+      ) as Record<number, string>);
+    }
+    setStep(Math.min(3, Math.max(0, draft.currentStep)));
+    selfServiceDraftUpdatedAtRef.current = draft.updatedAt;
+    setSelfServiceDraftSavedAt(draft.updatedAt);
+    setSaveDraftAcrossDevices(true);
+    setSavedSelfServiceDraft(null);
+    setEligibilityRequirements(null);
+    setEligibilityConfirmed(true);
+    setSelfServiceDraftSaveError(null);
+  };
+
+  const clearSelfServiceDraft = async () => {
+    if (!accountSession?.verified) return false;
+    if (selfServiceDraftSavePromiseRef.current) {
+      await selfServiceDraftSavePromiseRef.current;
+    }
+    const response = await fetch('/api/merchant-applications/draft', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accountSession.accessToken}` }
+    });
+    const result = await readJsonResponse<{ deleted?: boolean; error?: string }>(response);
+    if (!response.ok || !result.deleted) throw new Error(result.error || 'The saved application could not be removed.');
+    selfServiceDraftUpdatedAtRef.current = null;
+    setSelfServiceDraftSavedAt(null);
+    setSavedSelfServiceDraft(null);
+    return true;
+  };
+
+  const saveSelfServiceDraft = useCallback(async (): Promise<boolean> => {
+    if (!saveDraftAcrossDevices || inviteToken || !accountSession?.verified
+      || !selfServiceDraftLoaded || !eligibilityConfirmed) return true;
+    const snapshot = selfServiceDraftSnapshotRef.current;
+    if (!snapshot) return false;
+    if (selfServiceDraftSaveRunningRef.current) {
+      const saved = await selfServiceDraftSavePromiseRef.current;
+      if (!saved) return false;
+      return selfServiceDraftSnapshotRef.current !== snapshot
+        ? await selfServiceSaveRef.current()
+        : true;
+    }
+
+    selfServiceDraftSaveRunningRef.current = true;
+    const operation = (async () => {
+      try {
+        const response = await fetch('/api/merchant-applications/draft', {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${accountSession.accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          cache: 'no-store',
+          body: JSON.stringify({
+            businessType,
+            formData: snapshot.formData,
+            currentStep: snapshot.currentStep,
+            privacyAcknowledged: true,
+            expectedUpdatedAt: selfServiceDraftUpdatedAtRef.current
+          })
+        });
+        const result = await readJsonResponse<{ saved?: boolean; savedAt?: string; error?: string }>(response);
+        if (!response.ok || !result.saved || !result.savedAt) {
+          throw new Error(result.error || 'Your application progress could not be saved.');
+        }
+        selfServiceDraftUpdatedAtRef.current = result.savedAt;
+        setSelfServiceDraftSavedAt(result.savedAt);
+        setSelfServiceDraftSaveError(null);
+        void sendFunnelEvent('draft_saved', onboardingStages[snapshot.currentStep]);
+        return true;
+      } catch (saveError) {
+        setSelfServiceDraftSaveError(saveError instanceof Error ? saveError.message : 'Your application progress could not be saved.');
+        return false;
+      } finally {
+        selfServiceDraftSaveRunningRef.current = false;
+        selfServiceDraftSavePromiseRef.current = null;
+      }
+    })();
+    selfServiceDraftSavePromiseRef.current = operation;
+    const saved = await operation;
+    if (!saved) return false;
+    return selfServiceDraftSnapshotRef.current !== snapshot
+      ? await selfServiceSaveRef.current()
+      : true;
+  }, [
+    saveDraftAcrossDevices, inviteToken, accountSession, selfServiceDraftLoaded,
+    eligibilityConfirmed, businessType, sendFunnelEvent
+  ]);
+
+  useEffect(() => {
+    selfServiceSaveRef.current = saveSelfServiceDraft;
+  }, [saveSelfServiceDraft]);
+
+  useEffect(() => {
+    const snapshot = { formData: sharedDraftForm, currentStep: step };
+    selfServiceDraftSnapshotRef.current = snapshot;
+    if (!saveDraftAcrossDevices || inviteToken || !accountSession?.verified
+      || !selfServiceDraftLoaded || !eligibilityConfirmed || submitted
+      || savedSelfServiceDraft) return;
+    const timer = window.setTimeout(() => { void saveSelfServiceDraft(); }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    sharedDraftForm, step, saveDraftAcrossDevices, inviteToken,
+    accountSession?.verified, selfServiceDraftLoaded, eligibilityConfirmed,
+    submitted, savedSelfServiceDraft, saveSelfServiceDraft
+  ]);
+
   const saveDraftNow = useCallback(async (): Promise<boolean> => {
     if (!inviteToken || !invitation?.onboardingMode || submitted) return true;
     if (!draftLoaded) return false;
@@ -688,6 +1036,97 @@ export default function MerchantOnboarding() {
       || option.name.toLowerCase().includes(term)
       || option.category.toLowerCase().includes(term));
   }, [catalogOptions, goodsSearch]);
+
+  const checkEligibility = async () => {
+    if (county.trim().length < 2) {
+      setEligibilityError('Choose your county so we can show the right business and document requirements.');
+      return;
+    }
+    setEligibilityLoading(true);
+    setEligibilityError(null);
+    setEligibilityRequirements(null);
+    if (!inviteToken) void sendFunnelEvent('eligibility_started', 'eligibility');
+    try {
+      const params = new URLSearchParams({ businessType, county: county.trim() });
+      const expectedVendorType = merchantVendorTypeForBusinessType(businessType);
+      if (expectedVendorType) params.set('vendorType', expectedVendorType);
+      const response = await fetch(`/api/merchant-applications?${params}`, { cache: 'no-store' });
+      const result = await readJsonResponse<{
+        requirements?: Array<{ type: string; label: string; required: boolean }>;
+        documentsMayBeDeferred?: boolean;
+        error?: string;
+      }>(response);
+      if (!response.ok || !Array.isArray(result.requirements)) {
+        throw new Error(result.error || 'Your business requirements could not be checked.');
+      }
+      const configured = result.requirements.filter((item): item is DocumentRequirement =>
+        Object.prototype.hasOwnProperty.call(documentLabels, item.type)
+        && typeof item.label === 'string'
+        && typeof item.required === 'boolean'
+      ).map(item => ({ ...item, type: item.type as DocumentType }));
+      setEligibilityRequirements(configured);
+      setEligibilityDeferralAllowed(result.documentsMayBeDeferred === true);
+      if (!inviteToken) void sendFunnelEvent('requirements_viewed', 'eligibility');
+    } catch (checkError) {
+      setEligibilityError(checkError instanceof Error ? checkError.message : 'Your business requirements could not be checked.');
+    } finally {
+      setEligibilityLoading(false);
+    }
+  };
+
+  const beginApplication = () => {
+    if (savedSelfServiceDraft) {
+      setEligibilityError('Resume the saved application or remove it before starting a new one.');
+      return;
+    }
+    if (!eligibilityRequirements) {
+      setEligibilityError('Check the current business and document requirements before starting the full application.');
+      return;
+    }
+    if (!inviteToken && businessType !== 'bar') void sendFunnelEvent('application_started', 'business');
+    setEligibilityConfirmed(true);
+    setStep(0);
+    if (businessType === 'bar') {
+      const currentUrl = new URL(window.location.href);
+      currentUrl.searchParams.set('flow', 'liquor');
+      window.history.replaceState({}, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+      setLiquorFlow(true);
+    }
+  };
+
+  const checkLocalDemand = async () => {
+    const lat = Number(latitude);
+    const lon = Number(longitude);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90
+      || !Number.isFinite(lon) || lon < -180 || lon > 180
+      || selectedGoods.length === 0) {
+      setDemandError('Set a valid shop location and select at least one catalog product first.');
+      return;
+    }
+    setDemandLoading(true);
+    setDemandError(null);
+    setDemandSnapshot(null);
+    try {
+      const response = await fetch('/api/merchant-applications/demand-snapshot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ latitude: lat, longitude: lon, productIds: selectedGoods, radiusKm: 10 })
+      });
+      const result = await readJsonResponse<{ products?: LocalDemandProduct[]; error?: string }>(response);
+      if (!response.ok || !Array.isArray(result.products)) {
+        throw new Error(result.error || 'Local demand could not be checked.');
+      }
+      setDemandSnapshot(result.products);
+    } catch (demandCheckError) {
+      setDemandError(demandCheckError instanceof Error ? demandCheckError.message : 'Local demand could not be checked.');
+    } finally {
+      setDemandLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    setDemandSnapshot(null);
+  }, [latitude, longitude, selectedGoods]);
 
   useEffect(() => {
     if (step !== 3) return;
@@ -815,6 +1254,11 @@ export default function MerchantOnboarding() {
       price: Number(offeredGoodsPrices[productId])
     }))));
     payload.set('privacyAcknowledged', String(privacyAcknowledged));
+    if (!inviteToken && journeyAnalyticsEnabled) {
+      payload.set('onboardingAnalyticsConsent', 'true');
+      if (campaignSource) payload.set('acquisitionSource', campaignSource);
+      if (campaignName) payload.set('acquisitionCampaign', campaignName);
+    }
     if (inviteToken) payload.set('inviteToken', inviteToken);
     for (const [type, file] of Object.entries(documents)) {
       if (!file) continue;
@@ -831,12 +1275,16 @@ export default function MerchantOnboarding() {
       const result = await readJsonResponse<{
         id?: string;
         error?: string;
+        documentsUploadUrl?: string;
+        documentsUploadWarning?: string;
         adminNotificationWarning?: string;
         submissionWarning?: string;
       }>(response);
       if (!response.ok) throw new Error(result.error || 'Your application could not be submitted.');
       setSubmissionNotice(result.adminNotificationWarning || '');
-      setSubmissionWarning(result.submissionWarning || '');
+      setSubmissionDocumentsUploadUrl(result.documentsUploadUrl || '');
+      setSubmissionDocumentsUploadWarning(result.documentsUploadWarning || '');
+      let finalSubmissionWarning = result.submissionWarning || '';
       if (journeySessionId) {
         if (journeyAnalyticsEnabled) {
           await sendJourneyEvent('onboarding_stage_exited', onboardingStages[step], {
@@ -846,6 +1294,22 @@ export default function MerchantOnboarding() {
         }
         await sendJourneyEvent('onboarding_application_submitted', onboardingStages[step]);
       }
+      if (!inviteToken && journeyAnalyticsEnabled) {
+        if (selfServiceStageEnteredAtRef.current > 0) {
+          void sendFunnelEvent('stage_exited', onboardingStages[step], Math.max(0, Date.now() - selfServiceStageEnteredAtRef.current));
+          selfServiceStageEnteredAtRef.current = 0;
+        }
+        void sendFunnelEvent('application_submitted', onboardingStages[step]);
+      }
+      if (!inviteToken && saveDraftAcrossDevices && accountSession?.verified) {
+        try {
+          await clearSelfServiceDraft();
+        } catch (draftError) {
+          const message = draftError instanceof Error ? draftError.message : 'The saved draft could not be cleared.';
+          finalSubmissionWarning = [finalSubmissionWarning, message].filter(Boolean).join(' ');
+        }
+      }
+      setSubmissionWarning(finalSubmissionWarning);
       const currentUrl = new URL(window.location.href);
       currentUrl.searchParams.delete('invite');
       window.history.replaceState({}, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
@@ -867,6 +1331,12 @@ export default function MerchantOnboarding() {
       invitationLoaded={Boolean(invitation) && !inviteLoading}
       initialBusinessName={businessName}
       initialTradingName={tradingName}
+      analyticsConsent={journeyAnalyticsEnabled}
+      onAnalyticsConsentChange={setJourneyAnalyticsEnabled}
+      funnelSessionId={funnelSessionId}
+      campaignSource={campaignSource}
+      campaignName={campaignName}
+      onFunnelEvent={sendFunnelEvent}
     />
   );
 
@@ -898,6 +1368,12 @@ export default function MerchantOnboarding() {
             </p>
           )}
           {submissionWarning && <p className="mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm leading-6 text-amber-950">{submissionWarning}</p>}
+          {submissionDocumentsUploadWarning && <p className="mx-auto mt-4 max-w-md rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm leading-6 text-amber-950">{submissionDocumentsUploadWarning}</p>}
+          {submissionDocumentsUploadUrl && (
+            <Link href={submissionDocumentsUploadUrl} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-300 bg-indigo-50 px-5 text-sm font-black text-indigo-950">
+              Upload remaining documents securely
+            </Link>
+          )}
           {invitation ? (
             <div className="mx-auto mt-4 max-w-md rounded-2xl border border-slate-200 bg-slate-50 p-5 text-left">
               <p className="text-sm font-bold text-slate-900">What happens next</p>
@@ -956,6 +1432,224 @@ export default function MerchantOnboarding() {
     );
   }
 
+  if (!inviteToken && !liquorFlow && !draftLoaded) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <Card className="flex items-center gap-3 rounded-2xl border-0 p-6 text-sm font-semibold text-slate-700 shadow-xl">
+          <Loader2 className="animate-spin text-primary" /> Preparing your private application…
+        </Card>
+      </main>
+    );
+  }
+
+  if (!inviteToken && !liquorFlow && !eligibilityConfirmed) {
+    const resumeDraft = () => {
+      if (savedSelfServiceDraft) applySelfServiceDraft(savedSelfServiceDraft);
+    };
+    return (
+      <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-950 sm:px-6 sm:py-12">
+        <div className="mx-auto max-w-5xl space-y-6">
+          <header className="text-center">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-primary/10 text-primary">
+              <Store size={30} />
+            </div>
+            <p className="text-xs font-black uppercase tracking-[0.3em] text-primary">OnBar Partner Network</p>
+            <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Check what your business needs</h1>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-slate-600">
+              Start with your business type and county. We’ll show the current checklist before you decide to complete the full application. This check is guidance, not an approval.
+            </p>
+          </header>
+
+          {savedSelfServiceDraft && (
+            <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 sm:flex sm:items-center sm:justify-between sm:gap-4">
+              <div>
+                <p className="font-black text-emerald-950">A saved application is linked to your verified account</p>
+                <p className="mt-1 text-xs leading-5 text-emerald-900">
+                  Saved {new Date(savedSelfServiceDraft.updatedAt).toLocaleString()}. Business details and product choices were saved; document files and alcohol identity/licence details were not.
+                </p>
+              </div>
+              <div className="mt-3 flex shrink-0 flex-wrap gap-2 sm:mt-0">
+                <Button type="button" onClick={resumeDraft} className="bg-emerald-800 text-white hover:bg-emerald-900">Resume application</Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void clearSelfServiceDraft().catch(clearError =>
+                    setSelfServiceDraftSaveError(clearError instanceof Error ? clearError.message : 'The saved application could not be removed.'))}
+                  className="border-emerald-300 bg-white text-emerald-950"
+                >
+                  Start fresh
+                </Button>
+              </div>
+            </section>
+          )}
+          {selfServiceDraftLoading && <p role="status" className="rounded-xl bg-white p-3 text-sm text-slate-600">Checking for an account-linked draft…</p>}
+          {selfServiceDraftSaveError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{selfServiceDraftSaveError}</p>}
+
+          <section className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
+            <Card className="space-y-5 rounded-3xl border border-slate-200 p-5 shadow-sm sm:p-7">
+              <div>
+                <label htmlFor="eligibility-business-type" className="text-xs font-black uppercase tracking-wide text-slate-600">What kind of business are you?</label>
+                <select
+                  id="eligibility-business-type"
+                  value={businessType}
+                  onChange={event => {
+                    setBusinessType(event.target.value as MerchantBusinessType);
+                    setEligibilityRequirements(null);
+                    setEligibilityError(null);
+                  }}
+                  className="mt-2 h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                >
+                  {merchantBusinessTypes.map(type => (
+                    <option key={type} value={type}>{businessTypeLabels[type]}</option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-slate-500">{businessTypeDescriptions[businessType]}</p>
+              </div>
+              <div>
+                <label htmlFor="eligibility-county" className="text-xs font-black uppercase tracking-wide text-slate-600">County</label>
+                <Input
+                  id="eligibility-county"
+                  value={county}
+                  onChange={event => {
+                    setCounty(event.target.value);
+                    setEligibilityRequirements(null);
+                    setEligibilityError(null);
+                  }}
+                  maxLength={100}
+                  placeholder="e.g. Nairobi"
+                  className="mt-2 h-12 rounded-xl"
+                />
+              </div>
+              <Button type="button" onClick={() => void checkEligibility()} disabled={eligibilityLoading || accountLoading || selfServiceDraftLoading || (Boolean(accountSession?.verified) && !selfServiceDraftLoaded) || Boolean(savedSelfServiceDraft)} className="h-12 w-full rounded-xl font-black uppercase">
+                {eligibilityLoading && <Loader2 size={17} className="mr-2 animate-spin" />}
+                {eligibilityLoading ? 'Checking requirements…' : 'Show my requirements'}
+              </Button>
+              {eligibilityError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-800">{eligibilityError}</p>}
+
+              {eligibilityRequirements && (
+                <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
+                  <h2 className="font-black text-indigo-950">Current checklist for {county}</h2>
+                  {eligibilityRequirements.length ? (
+                    <ul className="mt-3 space-y-2">
+                      {eligibilityRequirements.map(item => (
+                        <li key={item.type} className="flex items-start gap-2 text-sm text-indigo-950">
+                          <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-indigo-700" />
+                          <span>{item.label}{item.required ? ' · required for verification' : ' · if applicable'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p role="alert" className="mt-2 text-sm leading-5 text-amber-900">No requirements are configured for this business type and county. Contact OnBar before submitting; this check cannot establish eligibility.</p>
+                  )}
+                  {eligibilityDeferralAllowed && (
+                    <p className="mt-3 text-xs leading-5 text-indigo-900">Where policy allows, you may submit business details first and complete outstanding documents through a secure link. Verification and activation still wait for all required current documents.</p>
+                  )}
+                  {businessType === 'bar' && (
+                    <p className="mt-3 rounded-xl bg-amber-100 p-3 text-xs leading-5 text-amber-950">
+                      Alcohol sellers also complete identity, licensing, premises, payment, product-stamp, and manual-review checks. This checklist does not bypass any legal or safety requirement.
+                    </p>
+                  )}
+                  <Button
+                    type="button"
+                    onClick={beginApplication}
+                    disabled={!eligibilityRequirements.length || accountLoading || selfServiceDraftLoading
+                      || (Boolean(accountSession?.verified) && !selfServiceDraftLoaded) || Boolean(savedSelfServiceDraft)}
+                    className="mt-4 h-11 w-full rounded-xl font-black uppercase"
+                  >
+                    {businessType === 'bar' ? 'Continue to alcohol checks' : 'Start full application'}
+                  </Button>
+                </div>
+              )}
+
+              <div className="space-y-3 border-t border-slate-100 pt-4">
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-xs leading-5 text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={saveDraftAcrossDevices}
+                    onChange={event => setSaveDraftAcrossDevices(event.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                  />
+                  <span>
+                    Optional: save my progress to my verified OnlineBar account so I can resume on another device. Only business details, contact/location details, and selected products/prices are saved. Uploaded files and alcohol identity/licence/payment details are never saved in this draft. I can remove the draft at any time.
+                  </span>
+                </label>
+                {saveDraftAcrossDevices && !accountSession?.verified && (
+                  <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+                    Sign in with a verified OnlineBar account to save across devices. You can continue on this page without saving.
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={accountLoading}
+                      onClick={() => window.open('/auth?mode=signup', '_blank', 'noopener,noreferrer')}
+                      className="mt-2 h-9 border-amber-300 bg-white text-amber-950"
+                    >
+                      Open account sign-in
+                    </Button>
+                  </div>
+                )}
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-xs leading-5 text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={journeyAnalyticsEnabled}
+                    onChange={event => setJourneyAnalyticsEnabled(event.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                  />
+                  <span>
+                    Optional: share anonymous onboarding steps, time-to-complete, and campaign source/outcome to improve this flow. We do not record form values, identity details, uploaded documents, or customer-level data. This is not marketing consent and is not required to apply.
+                  </span>
+                </label>
+              </div>
+            </Card>
+
+            <div className="space-y-4">
+              <Card className="rounded-3xl border border-slate-200 p-5 shadow-sm sm:p-6">
+                <h2 className="text-lg font-black">Straightforward monthly pricing</h2>
+                <p className="mt-1 text-sm leading-5 text-slate-600">Current plan prices and included tools, before you complete a long application.</p>
+                {publicPricingError ? (
+                  <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{publicPricingError} Check the current terms on the billing page before choosing a plan.</p>
+                ) : !publicPlans.length ? (
+                  <p role="status" className="mt-3 text-sm text-slate-500">Loading current prices…</p>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {publicPlans.map(plan => (
+                      <div key={plan.id} className="rounded-xl border border-slate-200 p-3">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <p className="font-black">{plan.name} <span className="text-xs font-semibold text-slate-500">· {plan.locationAllowance}</span></p>
+                          <p className="font-black text-primary">KES {plan.monthlyPriceKes.toLocaleString('en-KE')} / month</p>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">{plan.benefits.slice(0, 2).join(' · ')}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {publicPilotTerms && (
+                  <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs leading-5 text-emerald-950">
+                    Admin-approved pilot: {publicPilotTerms.trialDays} days after acceptance and activation, with {publicPilotTerms.expectedReviews} weekly reviews. Any onboarding fee and post-trial price are shown in the written offer first.
+                  </p>
+                )}
+                <p className="mt-3 text-xs leading-5 text-slate-500">Self-service plans are prepaid monthly and do not auto-renew. No promised sales or guaranteed uplift.</p>
+                <Link href="/merchant/billing" className="mt-3 inline-flex text-xs font-black text-primary underline">See full plan benefits and billing terms</Link>
+              </Card>
+              <Card className="rounded-3xl border border-slate-200 bg-slate-950 p-5 text-white shadow-sm sm:p-6">
+                <h2 className="text-lg font-black">What happens after submission?</h2>
+                <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-5 text-slate-300">
+                  <li>We check your business details, catalog, and the requirements shown above.</li>
+                  <li>If something is missing, you’ll get a clear review note and, where available, a secure document upload link.</li>
+                  <li>Approval does not automatically publish products or turn on orders; we’ll guide you through going live.</li>
+                </ol>
+                <p className="mt-4 text-xs leading-5 text-slate-400">Licensing and activation rules still apply. Submission is not approval.</p>
+              </Card>
+            </div>
+          </section>
+          <p className="text-center text-xs text-slate-500">
+            Need help? <Link className="font-bold underline" href="/contact">Contact OnBar support</Link>
+            <span className="mx-1">·</span><Link className="font-bold underline" href="/privacy">Privacy information</Link>
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 sm:py-12">
       {inviteToken && <meta name="referrer" content="no-referrer" />}
@@ -1009,6 +1703,38 @@ export default function MerchantOnboarding() {
             </Button>
           )}
         </section>
+
+        {!invitation && (
+          <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4">
+            <label className="flex items-start gap-3 text-xs leading-5 text-slate-600">
+              <input
+                type="checkbox"
+                checked={saveDraftAcrossDevices}
+                onChange={event => {
+                  const enabled = event.target.checked;
+                  setSaveDraftAcrossDevices(enabled);
+                  setSelfServiceDraftSaveError(null);
+                  if (!enabled && accountSession?.verified) {
+                    void clearSelfServiceDraft().catch(clearError =>
+                      setSelfServiceDraftSaveError(clearError instanceof Error ? clearError.message : 'The saved application could not be removed.'));
+                  }
+                }}
+                className="mt-1 h-4 w-4 shrink-0 accent-primary"
+              />
+              <span>
+                Save progress privately to your verified account so you can resume on another device. This is optional. Only business/contact/location details and selected products/prices are saved; document files and alcohol identity/licence/payment details are excluded.
+              </span>
+            </label>
+            {saveDraftAcrossDevices && !accountSession?.verified && (
+              <p className="mt-2 text-xs text-amber-800">Sign in with a verified account before draft saving starts. You can keep filling this form without saving.</p>
+            )}
+            {saveDraftAcrossDevices && selfServiceDraftLoading && <p role="status" className="mt-2 text-xs text-slate-500">Checking your saved application…</p>}
+            {saveDraftAcrossDevices && selfServiceDraftSavedAt && (
+              <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Progress saved securely at {new Date(selfServiceDraftSavedAt).toLocaleTimeString()}.</p>
+            )}
+            {selfServiceDraftSaveError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{selfServiceDraftSaveError}</p>}
+          </section>
+        )}
 
         <div className="mb-5 grid grid-cols-4 gap-2" aria-label="Application progress">
           {['Business', 'Contact & area', 'Operations', 'Goods & docs'].map((label, index) => (
@@ -1388,6 +2114,46 @@ export default function MerchantOnboarding() {
                   </>
                 )}
               </div>
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="max-w-2xl">
+                    <h3 className="font-black text-indigo-950">Privacy-safe local product demand</h3>
+                    <p className="mt-1 text-xs leading-5 text-indigo-900">
+                      Optionally compare selected products with paid or delivered orders from the last 90 days within 10 km. Only aggregate activity from customer sessions with analytics consent is counted; results for fewer than five eligible sessions are hidden. No customer identities or individual activity are shown.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={demandLoading || selectedGoods.length === 0 || !latitude || !longitude}
+                    onClick={() => void checkLocalDemand()}
+                    className="shrink-0 border-indigo-300 bg-white text-indigo-950"
+                  >
+                    {demandLoading && <Loader2 size={15} className="mr-2 animate-spin" />}
+                    {demandLoading ? 'Checking aggregate demand…' : 'Check local demand'}
+                  </Button>
+                </div>
+                {demandError && <p role="alert" className="mt-3 rounded-lg bg-white p-3 text-xs font-semibold text-rose-800">{demandError}</p>}
+                {demandSnapshot && (
+                  <ul aria-live="polite" className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {demandSnapshot.map(result => {
+                      const product = catalogOptions.find(option => option.id === result.productId);
+                      return (
+                        <li key={result.productId} className="rounded-xl border border-indigo-100 bg-white p-3 text-sm">
+                          <p className="font-bold text-slate-900">{product?.name || `Catalog product ${result.productId}`}</p>
+                          {result.suppressed ? (
+                            <p className="mt-1 text-xs leading-5 text-slate-600">Activity hidden because fewer than five eligible consented sessions qualify.</p>
+                          ) : (
+                            <p className="mt-1 text-xs leading-5 text-slate-600">
+                              {result.eligibleSessions} consented sessions · {result.completedOrders} paid or delivered orders
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
               <p className="text-xs leading-5 text-slate-500">These are your proposed selling prices. OnBar can complete this step when it is assigned to the admin team. The customer-facing catalogue price is managed separately by OnBar in the product catalogue. Neither goods nor prices go live until review and approval; actual available stock is recorded in your inventory after approval.</p>
               <div>
                 <h2 className="text-xl font-black uppercase text-slate-900">Documents & compliance</h2>
@@ -1409,7 +2175,7 @@ export default function MerchantOnboarding() {
                         <FileText size={19} className={documents[type] ? 'text-emerald-600' : 'text-slate-400'} />
                         <span>
                           <span className="block text-sm font-bold text-slate-800">{requirement.label}{requirement.required && !documentsMayBeDeferred ? ' *' : ''}</span>
-                          <span className="block text-xs text-slate-500">{documents[type]?.name || 'PDF, JPG or PNG; maximum 5 MB'}</span>
+                          <span className="block text-xs text-slate-500">{documents[type]?.name || 'PDF, JPG or PNG; maximum 4 MB'}</span>
                         </span>
                       </span>
                       {documents[type] && <CheckCircle2 size={19} className="text-emerald-600" />}

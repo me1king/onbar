@@ -13,7 +13,7 @@ export type MerchantActivationOrder = {
 };
 
 export type MerchantActivationStep = {
-  id: 'approval' | 'product' | 'order' | 'payout';
+  id: 'approval' | 'product' | 'stock' | 'order' | 'payout';
   title: string;
   state: 'complete' | 'in_progress' | 'pending' | 'unavailable';
   detail: string;
@@ -24,6 +24,8 @@ export type MerchantActivationStep = {
 export function buildMerchantActivationChecklist(input: {
   products: MerchantActivationProduct[] | null;
   productError?: string | null;
+  sellableProductNames?: string[];
+  availabilityError?: string | null;
   order: MerchantActivationOrder | null;
   orderError?: string | null;
   shopUrl?: string | null;

@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Circle, Clock3, ExternalLink, Loa
 import { marketSupabase } from '@/lib/marketSupabaseClient';
 
 type Step = {
-  id: 'approval' | 'product' | 'order' | 'payout';
+  id: 'approval' | 'product' | 'stock' | 'order' | 'payout';
   title: string;
   state: 'complete' | 'in_progress' | 'pending' | 'unavailable';
   detail: string;
@@ -92,11 +92,11 @@ export default function MerchantActivationPage() {
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-300">Merchant Activation</p>
           <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">Your first milestones</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
-            Track approval, your first published product, first order and payout confirmation. Progress comes from your shop records; unavailable data is never marked complete.
+            Track approval, a published product with live price and stock, your first order and payout confirmation. Progress comes from your shop records; unavailable data is never marked complete.
           </p>
           <div className="mt-6">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
-              <span>{completed} of {steps.length || 4} verifiable milestones complete</span>
+              <span>{completed} of {steps.length || 5} verifiable milestones complete</span>
               <span>{progress}%</span>
             </div>
             <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/15">

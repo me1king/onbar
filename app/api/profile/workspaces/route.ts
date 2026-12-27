@@ -1,5 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import {
+  getMissingMerchantDocumentTypes,
+  isMerchantBusinessType,
+  resolveMerchantDocumentRequirements,
+  type MerchantDocumentRequirement
+} from '@/lib/merchantApplications';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +28,46 @@ function phoneVariants(value: string) {
     `254${national}`,
     `+254${national}`
   ].filter(Boolean))];
+}
+
+function getMissingDocuments(application: {
+  business_type: string;
+  vendor_type: string | null;
+  county: string;
+  documents: unknown;
+}, requirements: MerchantDocumentRequirement[]) {
+  if (!isMerchantBusinessType(application.business_type)) return [];
+  const applicable = resolveMerchantDocumentRequirements(
+    requirements,
+    application.business_type,
+    application.county
+  ).filter(requirement => requirement.is_required);
+  const requiredTypes = applicable.map(requirement => requirement.document_type);
+  const categoryDocument = application.vendor_type === 'retailer'
+    ? 'liquor_licence'
+    : application.vendor_type === 'wholesaler'
+      ? 'wholesale_licence'
+      : null;
+  if (categoryDocument && !requiredTypes.includes(categoryDocument)) requiredTypes.push(categoryDocument);
+  const documents = Array.isArray(application.documents)
+    ? application.documents.flatMap(document => {
+      if (!document || typeof document !== 'object' || Array.isArray(document)) return [];
+      const record = document as Record<string, unknown>;
+      if (typeof record.type !== 'string') return [];
+      return [{
+        type: record.type,
+        expiresAt: typeof record.expiresAt === 'string' ? record.expiresAt : null
+      }];
+    })
+    : [];
+  const missingTypes = getMissingMerchantDocumentTypes(requiredTypes, documents);
+  return missingTypes.map(type => ({
+    type,
+    label: applicable.find(requirement => requirement.document_type === type)?.label
+      || (type === 'liquor_licence' ? 'Alcohol retail licence'
+        : type === 'wholesale_licence' ? 'Alcohol wholesale licence'
+          : type.replace(/_/g, ' '))
+  }));
 }
 
 export async function GET(request: Request) {
@@ -55,7 +101,7 @@ export async function GET(request: Request) {
   });
   const { data: linkedApplications, error: linkedApplicationsError } = await database
     .from('merchant_applications')
-    .select('id, business_name, business_type, status, review_note, submitted_at, reviewed_at')
+    .select('id, business_name, business_type, vendor_type, county, documents, documents_deferred, documents_due_at, status, review_note, submitted_at, reviewed_at')
     .eq('account_user_id', user.id)
     .order('submitted_at', { ascending: false })
     .limit(25);
@@ -71,7 +117,7 @@ export async function GET(request: Request) {
   let applications = linkedApplications || [];
   if (!applications.length && emailVerified && user.email) {
     const { data: legacyApplications, error: legacyApplicationsError } = await database.from('merchant_applications')
-      .select('id, business_name, business_type, status, review_note, submitted_at, reviewed_at')
+      .select('id, business_name, business_type, vendor_type, county, documents, documents_deferred, documents_due_at, status, review_note, submitted_at, reviewed_at')
       .eq('email', user.email.toLowerCase())
       .order('submitted_at', { ascending: false })
       .limit(25);
@@ -80,6 +126,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Your approved workspace access could not be checked.' }, { status: 503 });
     }
     applications = legacyApplications || [];
+  }
+
+  const { data: documentRequirements, error: documentRequirementsError } = applications.length
+    ? await database.from('merchant_document_requirements')
+      .select('id, business_type, county, document_type, label, is_required, is_active')
+      .limit(2_000)
+    : { data: [], error: null };
+  if (documentRequirementsError) {
+    console.error('[ProfileWorkspaces] Could not load merchant document requirements:', documentRequirementsError);
+    return NextResponse.json({ error: 'Merchant document progress could not be checked.' }, { status: 503 });
   }
 
   const { data: marketApplications, error: marketApplicationsError } = await database
@@ -160,7 +216,11 @@ export async function GET(request: Request) {
       status: application.status,
       reviewNote: application.review_note,
       submittedAt: application.submitted_at,
-      reviewedAt: application.reviewed_at
+      reviewedAt: application.reviewed_at,
+      missingDocuments: application.documents_deferred
+        ? getMissingDocuments(application, (documentRequirements || []) as MerchantDocumentRequirement[])
+        : [],
+      documentsDueAt: application.documents_deferred ? application.documents_due_at : null
     })),
     marketApplications: (marketApplications || []).map(application => ({
       id: application.id,

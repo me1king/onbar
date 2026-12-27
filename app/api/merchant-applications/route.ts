@@ -219,6 +219,16 @@ export async function POST(request: Request) {
   const businessName = value(form, 'businessName', 160);
   const inviteToken = value(form, 'inviteToken', 128);
   const tradingName = value(form, 'tradingName', 160);
+  const onboardingAnalyticsConsent = value(form, 'onboardingAnalyticsConsent', 5) === 'true';
+  const acquisitionSourceInput = form.get('acquisitionSource');
+  const acquisitionCampaignInput = form.get('acquisitionCampaign');
+  const acquisitionSource = typeof acquisitionSourceInput === 'string' ? acquisitionSourceInput.trim() : '';
+  const acquisitionCampaign = typeof acquisitionCampaignInput === 'string' ? acquisitionCampaignInput.trim() : '';
+  if (onboardingAnalyticsConsent
+    && ((acquisitionSource && !/^[A-Za-z0-9_.-]{1,60}$/.test(acquisitionSource))
+      || (acquisitionCampaign && !/^[A-Za-z0-9_.-]{1,100}$/.test(acquisitionCampaign)))) {
+    return NextResponse.json({ error: 'Campaign attribution must use a short source and campaign key.' }, { status: 400 });
+  }
   let offeredGoodsIds: number[] = [];
   let offeredGoodsPrices: Array<{ productId: number; price: number }> = [];
   try {
@@ -660,6 +670,7 @@ export async function POST(request: Request) {
         type: entry.type,
         name: entry.file.name.replace(/[^\w.\- ()]/g, '_').slice(0, 160),
         contentType: entry.file.type,
+        size: entry.file.size,
         objectPath,
         uploadedAt: new Date().toISOString(),
         expiresAt: entry.expiresAt
@@ -698,6 +709,10 @@ export async function POST(request: Request) {
       ...(documentsDueAt ? { documents_due_at: documentsDueAt } : {}),
       privacy_notice_version: 'merchant-application-v1',
       privacy_acknowledged_at: new Date().toISOString(),
+      ...(onboardingAnalyticsConsent ? {
+        acquisition_source: acquisitionSource || null,
+        acquisition_campaign: acquisitionCampaign || null
+      } : {}),
       status: 'submitted'
     };
     const { error: applicationError } = await database.from('merchant_applications').insert({
@@ -751,6 +766,7 @@ export async function POST(request: Request) {
     let documentsUploadUrl: string | undefined;
     let documentsUploadEmailSent = false;
     let documentsUploadWarning: string | undefined;
+    const uploadDocumentsAfterSubmission = value(form, 'uploadDocumentsAfterSubmission', 5) === 'true';
     if (missingRequiredTypes.length) {
       const uploadToken = randomBytes(32).toString('base64url');
       const uploadTokenHash = createHash('sha256').update(uploadToken).digest('hex');
@@ -779,24 +795,26 @@ export async function POST(request: Request) {
           documentsUploadWarning = 'Your application was submitted, but we could not safely issue the document link. Contact OnBar support to finish uploading your documents.';
         } else {
           documentsUploadUrl = `${getPublicBaseUrl()}/merchant/documents?token=${encodeURIComponent(uploadToken)}`;
-          const emailConfig = getTransactionalEmailConfig();
-          if (!emailConfig.configured) {
-            documentsUploadWarning = 'Your application was submitted. Email delivery is not configured, so use the secure link below to upload your documents within seven days.';
-          } else {
-            try {
-              const emailContent = renderVendorApplicationEmail({ businessName, uploadUrl: documentsUploadUrl });
-              await sendTransactionalEmail({
-                from: emailConfig.from,
-                to: email,
-                subject: emailContent.subject,
-                text: emailContent.text,
-                html: emailContent.html,
-                idempotencyKey: `merchant-document-upload-${applicationId}-${uploadTokenHash.slice(0, 16)}`
-              });
-              documentsUploadEmailSent = true;
-            } catch (emailError) {
-              console.error('[MerchantApplications] Could not email the applicant document upload link:', emailError);
-              documentsUploadWarning = 'Your application was submitted, but the email could not be sent. Use the secure link below to upload your documents within seven days.';
+          if (!uploadDocumentsAfterSubmission) {
+            const emailConfig = getTransactionalEmailConfig();
+            if (!emailConfig.configured) {
+              documentsUploadWarning = 'Your application was submitted. Email delivery is not configured, so use the secure link below to upload your documents within seven days.';
+            } else {
+              try {
+                const emailContent = renderVendorApplicationEmail({ businessName, uploadUrl: documentsUploadUrl });
+                await sendTransactionalEmail({
+                  from: emailConfig.from,
+                  to: email,
+                  subject: emailContent.subject,
+                  text: emailContent.text,
+                  html: emailContent.html,
+                  idempotencyKey: `merchant-document-upload-${applicationId}-${uploadTokenHash.slice(0, 16)}`
+                });
+                documentsUploadEmailSent = true;
+              } catch (emailError) {
+                console.error('[MerchantApplications] Could not email the applicant document upload link:', emailError);
+                documentsUploadWarning = 'Your application was submitted, but the email could not be sent. Use the secure link below to upload your documents within seven days.';
+              }
             }
           }
         }
@@ -878,6 +896,11 @@ export async function POST(request: Request) {
     if (error instanceof Error && /documents_due_at/i.test(error.message)) {
       return NextResponse.json({
         error: 'The seven-day document upload setup is not installed yet. Run supabase/MERCHANT_DOCUMENT_COMPLETION_WINDOW_MIGRATION.sql in Supabase, then try again.'
+      }, { status: 503 });
+    }
+    if (error instanceof Error && /acquisition_source|acquisition_campaign/i.test(error.message)) {
+      return NextResponse.json({
+        error: 'Campaign attribution storage is not installed yet. Apply supabase/MERCHANT_ONBOARDING_GROWTH_MIGRATION.sql, then retry.'
       }, { status: 503 });
     }
     if (error instanceof Error && /onboarding_lead_id|complete_vendor_onboarding_invite|vendor_onboarding_leads|complete_merchant_business_branch_invite|merchant_business_branch_invites/i.test(error.message)) {
