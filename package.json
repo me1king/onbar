@@ -12,7 +12,7 @@
     "lint": "next lint",
     "test:reel-studio": "node --test tests/merchantReelStudio.test.mjs",
     "test:revenue-forecast": "node --test tests/merchantRevenueForecast.test.mjs",
-    "test:reliability": "node --test tests/checkoutRequestFingerprint.test.mjs tests/checkoutClientFingerprint.test.mjs tests/auditForensics.test.mjs tests/merchantDocumentsUpload.test.mjs tests/checkoutTotals.test.mjs tests/customerBehavior.test.mjs tests/customerConsent.test.mjs tests/financeAccounting.test.mjs tests/kitchenQueue.test.mjs tests/merchantCloseout.test.mjs tests/merchantContainerBalances.test.mjs tests/merchantDeliveryReliability.test.mjs tests/merchantPayoutDestination.test.mjs tests/merchantPlanAccess.test.mjs tests/merchantReconciliation.test.mjs tests/merchantResolutionRequests.test.mjs tests/merchantRetention.test.mjs tests/merchantSettlement.test.mjs tests/paymentReconciliation.test.mjs tests/paymentReconciliationWorkflow.test.mjs tests/paystackServer.test.mjs tests/riderSession.test.mjs tests/productionSmoke.test.mjs tests/platformUpdates.test.mjs tests/productVisibility.test.mjs tests/productImageValidation.test.mjs tests/catalogQuality.test.mjs tests/whatsappWebhook.test.mjs tests/stagingSplitCheck.test.mjs",
+    "test:reliability": "node --test tests/checkoutRequestFingerprint.test.mjs tests/checkoutClientFingerprint.test.mjs tests/auditForensics.test.mjs tests/merchantDocumentsUpload.test.mjs tests/checkoutTotals.test.mjs tests/customerBehavior.test.mjs tests/customerConsent.test.mjs tests/financeAccounting.test.mjs tests/kitchenQueue.test.mjs tests/merchantCloseout.test.mjs tests/merchantContainerBalances.test.mjs tests/merchantDeliveryReliability.test.mjs tests/merchantPayoutDestination.test.mjs tests/merchantPlanAccess.test.mjs tests/merchantReconciliation.test.mjs tests/merchantResolutionRequests.test.mjs tests/merchantRetention.test.mjs tests/merchantSettlement.test.mjs tests/paymentReconciliation.test.mjs tests/paymentReconciliationWorkflow.test.mjs tests/paystackServer.test.mjs tests/riderSession.test.mjs tests/productionSmoke.test.mjs tests/platformUpdates.test.mjs tests/productVisibility.test.mjs tests/productImageValidation.test.mjs tests/catalogQuality.test.mjs tests/whatsappWebhook.test.mjs tests/stagingSplitCheck.test.mjs tests/transactionalEmailProvider.test.mjs",
     "check:staging:split": "node scripts/check-staging-split-payment.mjs",
     "worker:merchant-alerts": "node workers/vendor-order-alerts.mjs",
     "deploy:cf": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
@@ -50,7 +50,7 @@
     "react-window": "^2.3.3",
     "recharts": "^3.10.0",
     "redis": "^6.2.1",
-    "resend": "^6.18.0",
+    "resend": "^6.51.2",
     "sharp": "^0.35.5",
     "tailwind-merge": "^3.3.1",
     "tailwindcss-animate": "^1.0.7",

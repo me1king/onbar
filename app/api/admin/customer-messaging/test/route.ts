@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       }
       const config = getTransactionalEmailConfig();
       if (!config.configured) {
-        return NextResponse.json({ error: 'Email is not configured. Set JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL in Vercel.' }, { status: 503 });
+        return NextResponse.json({ error: 'Email is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL, or JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL, in Vercel.' }, { status: 503 });
       }
       const status = CUSTOMER_NOTIFICATION_STATUSES.includes(body.status as CustomerNotificationStatus)
         ? body.status as CustomerNotificationStatus

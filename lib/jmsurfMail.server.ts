@@ -19,17 +19,18 @@ export interface TransactionalEmail {
 }
 
 export function getTransactionalEmailConfig() {
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const resendFrom = process.env.RESEND_FROM_EMAIL?.trim();
+  if (resendKey && resendFrom) {
+    return { provider: 'Resend' as const, from: resendFrom, configured: true };
+  }
+
   const jmsurfKey = process.env.JMSURF_MAIL_KEY?.trim();
   const jmsurfFrom = process.env.JMSURF_FROM_EMAIL?.trim();
   if (jmsurfKey && jmsurfFrom) {
     return { provider: 'JMSURF Mail' as const, from: jmsurfFrom, configured: true };
   }
 
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const resendFrom = process.env.RESEND_FROM_EMAIL?.trim();
-  if (resendKey && resendFrom) {
-    return { provider: 'Resend' as const, from: resendFrom, configured: true };
-  }
   return {
     provider: null,
     from: jmsurfFrom || resendFrom || '',
