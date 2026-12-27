@@ -11,7 +11,6 @@ const REJECT_OPTIONAL: ConsentPreferences = {
     necessary: true,
     analytics: false,
     personalization: false,
-    merchant_personalization: false,
     marketing: false
 };
 
@@ -29,11 +28,6 @@ const preferenceOptions: Array<{
         id: 'personalization',
         label: 'My recommendations',
         description: 'Use your activity to personalize your own product feed.'
-    },
-    {
-        id: 'merchant_personalization',
-        label: 'Merchant product insights',
-        description: 'Allow merchants to use your product interests in privacy-protected aggregates for relevant in-app offers. They do not see your name or individual browsing history.'
     },
     {
         id: 'marketing',
@@ -74,7 +68,6 @@ export default function CookieConsentBanner({ compactLauncher = false }: { compa
             necessary: true,
             analytics: nextPrefs.analytics === true,
             personalization: nextPrefs.personalization === true,
-            merchant_personalization: nextPrefs.merchant_personalization === true,
             marketing: nextPrefs.marketing === true
         };
         const replayChoice = normalizedPrefs.analytics && allowReplay;
@@ -106,7 +99,6 @@ export default function CookieConsentBanner({ compactLauncher = false }: { compa
             necessary: true,
             analytics: true,
             personalization: true,
-            merchant_personalization: true,
             marketing: true
         }, false);
     };
@@ -165,10 +157,10 @@ export default function CookieConsentBanner({ compactLauncher = false }: { compa
                     <div className="min-w-0 flex-1">
                         <h2 id="cookie-consent-title" className="text-lg font-black">Your privacy choices</h2>
                         <p id="cookie-consent-description" className="mt-2 text-sm leading-6 text-slate-600">
-                            Optional analytics can record product views, cart activity, and scroll depth to improve OnBar. If you separately allow merchant product insights, participating merchants may use privacy-protected interest summaries to prepare relevant in-app offers; they do not receive your name or individual browsing history. You can browse and shop without opting in, and change your choice any time in Privacy settings.
+                            Optional analytics can record product views, cart activity, and scroll depth to improve OnBar. Your saved drink preferences may be used for relevant promotional emails only if you have an active email opt-in and enable analytics, personalization, and marketing. You can browse and shop without opting in, and change your choice any time in Privacy settings.
                         </p>
                         <p className="mt-2 text-xs leading-5 text-slate-500">
-                            Necessary storage keeps the site and your privacy choice working. Optional analytics and product-interest collection stay off unless you choose them. Masked session replay is separate and off by default.
+                            Necessary storage keeps the site and your privacy choice working. Optional analytics and personalization stay off unless you choose them. Masked session replay is separate and off by default.
                         </p>
                     </div>
                 </div>

@@ -133,7 +133,6 @@ export const merchantPlanFeatures = {
   riderTracking: 'growth',
   cashFlowForecast: 'growth',
   staffTaskLists: 'growth',
-  advancedProductInsights: 'multi_location',
   multiLocation: 'multi_location'
 } as const;
 

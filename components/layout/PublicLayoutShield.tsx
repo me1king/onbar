@@ -174,10 +174,6 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     const isAdmin = pathname?.startsWith('/lord');
     const isRider = pathname?.startsWith('/rider/');
     const isFocusedQuiz = pathname === '/find-your-pour';
-    const isMarket = pathname?.startsWith('/market')
-        || pathname === '/merchant/register'
-        || pathname?.startsWith('/merchant/dashboard')
-        || pathname?.startsWith('/merchant/portal');
     const suppressFloatingLaunchers = newsletterVisible || pathname?.startsWith('/profile') === true;
 
     if (isAdmin) {
@@ -189,15 +185,6 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
             <>
                 <main className="flex-grow">{children}</main>
                 <RiderDispatchSupport />
-            </>
-        );
-    }
-
-    if (isMarket) {
-        return (
-            <>
-                {pathname?.startsWith('/market') && <CookieConsentBanner />}
-                <main className="flex-grow">{children}</main>
             </>
         );
     }

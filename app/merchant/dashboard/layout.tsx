@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Online Bar Partner Workspace',
-  description: 'Manage your approved Online Bar partner operations.'
+  title: 'OnBar Partner Workspace',
+  description: 'Manage your approved OnBar business and local customer orders.'
 };
 
 export default function MerchantDashboardRouteLayout({ children }: Readonly<{ children: React.ReactNode }>) {

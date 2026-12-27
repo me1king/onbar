@@ -37,7 +37,7 @@ export async function notifyAdminOfMerchantApplication(
     contactName: string;
     contactEmail: string;
     contactPhone: string;
-    reviewPath: '/lord/merchants' | '/lord/market';
+    reviewPath: '/lord/merchants';
     idempotencyKey: string;
   }
 ): Promise<{ sent: boolean; warning?: string }> {
@@ -93,45 +93,5 @@ export async function notifyAdminOfMerchantApplication(
   } catch (error) {
     console.error('[MerchantApplicationAlert] Could not email the admin about a new application:', error);
     return { sent: false, warning: 'The application was saved, but its admin email alert could not be sent.' };
-  }
-}
-
-export async function emailMarketSellerApproval(input: {
-  applicationId: string;
-  businessName: string;
-  recipient: string;
-  approvedAt: string;
-}): Promise<{ sent: boolean; warning?: string }> {
-  const emailConfig = getTransactionalEmailConfig();
-  if (!emailConfig.configured || !emailConfig.from) {
-    return { sent: false, warning: 'Approval was saved, but email is not configured to send the seller dashboard link.' };
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.recipient)) {
-    return { sent: false, warning: 'Approval was saved, but the seller email address is invalid.' };
-  }
-
-  const businessName = escapeHtml(input.businessName);
-  const dashboardUrl = `${getPublicBaseUrl()}/merchant/dashboard`;
-  const applicationId = escapeHtml(input.applicationId);
-  try {
-    await sendTransactionalEmail({
-      from: emailConfig.from,
-      to: input.recipient,
-      subject: `${input.businessName.replace(/[\r\n]/g, ' ')} is approved for the OnlineBar Market`,
-      text: `Your seller application for ${input.businessName} has been approved. Sign in with the verified account used to apply, then open your seller dashboard: ${dashboardUrl}. Application reference: ${input.applicationId}.`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:24px;color:#152238">
-        <p style="font-size:12px;font-weight:bold;letter-spacing:2px;color:#e79a00;text-transform:uppercase">OnlineBar · Midnight Market</p>
-        <h1 style="font-size:24px;margin:12px 0">Your seller application is approved</h1>
-        <p>Your application for <b>${businessName}</b> has been approved and your seller account is ready.</p>
-        <p>Sign in with the verified account used to apply, then open your seller dashboard.</p>
-        <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background:#e79a00;color:#152238;text-decoration:none;font-weight:bold;padding:12px 18px;border-radius:10px">Open seller dashboard</a>
-        <p style="margin-top:20px;font-size:12px;color:#64748b">Application reference: ${applicationId}</p>
-      </div>`,
-      idempotencyKey: `market-seller-approval:${input.applicationId}:${input.approvedAt}`
-    });
-    return { sent: true };
-  } catch (error) {
-    console.error('[MarketAdmin] Seller approved, but the dashboard email failed:', error);
-    return { sent: false, warning: 'Approval was saved, but the seller dashboard email could not be sent. Resend the link after checking Email Command Center.' };
   }
 }

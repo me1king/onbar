@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 
 type Location = { id: string; name: string; approvedProductIds: number[] };
 type Product = { id: number; name: string };
@@ -68,8 +68,8 @@ export default function MerchantBusinessControlsPage() {
     let active = true;
     async function initialize() {
       try {
-        if (!marketSupabase) throw new Error('Merchant sign-in is not configured.');
-        const { data: { session }, error: sessionError } = await marketSupabase.auth.getSession();
+        if (!merchantSupabase) throw new Error('Merchant sign-in is not configured.');
+        const { data: { session }, error: sessionError } = await merchantSupabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!session?.access_token) throw new Error('Sign in with the verified business owner account.');
         if (active) setToken(session.access_token);

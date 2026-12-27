@@ -30,13 +30,23 @@ const PREFERRED_RESOLUTION = 2000;
  * Analyzes a file/image and returns a quality score and metadata
  */
 export async function auditImageQuality(file: File, purpose: ImagePurpose = 'MAIN'): Promise<ImageAuditResult> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const reader = new FileReader();
+        reader.onerror = () => reject(new Error('The selected image could not be read.'));
         reader.onload = (e) => {
+            if (typeof e.target?.result !== 'string') {
+                reject(new Error('The selected image could not be read.'));
+                return;
+            }
             const img = new Image();
+            img.onerror = () => reject(new Error('The selected image could not be decoded. Choose a JPEG, PNG, WebP, or AVIF image.'));
             img.onload = () => {
                 const width = img.width;
                 const height = img.height;
+                if (!width || !height) {
+                    reject(new Error('The selected image has invalid dimensions.'));
+                    return;
+                }
                 const format = file.type.split('/')[1] || 'unknown';
                 const aspectRatio = width / height;
                 const issues: string[] = [];
@@ -96,7 +106,7 @@ export async function auditImageQuality(file: File, purpose: ImagePurpose = 'MAI
                     coachingAdvice: coaching
                 });
             };
-            img.src = e.target?.result as string;
+            img.src = e.target.result;
         };
         reader.readAsDataURL(file);
     });
@@ -160,47 +170,61 @@ export async function autoFixImage(file: File): Promise<Blob> {
  * Standard Canvas (Centering & Padding Only)
  */
 export async function standardizeImageCanvas(file: File): Promise<Blob> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         const img = new Image();
 
+        if (!ctx) {
+            reject(new Error('This browser could not prepare the selected image.'));
+            return;
+        }
+
+        img.onerror = () => reject(new Error('The selected image could not be decoded. Choose a JPEG, PNG, WebP, or AVIF image.'));
         img.onload = () => {
+            if (!img.width || !img.height) {
+                reject(new Error('The selected image has invalid dimensions.'));
+                return;
+            }
             const size = Math.max(img.width, img.height);
             canvas.width = size;
             canvas.height = size;
 
-            if (ctx) {
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, size, size);
 
-                const padding = size * 0.1;
-                const drawSize = size - (padding * 2);
+            const padding = size * 0.1;
+            const drawSize = size - (padding * 2);
 
-                let dx = padding;
-                let dy = padding;
-                let dWidth = drawSize;
-                let dHeight = drawSize;
+            let dx = padding;
+            let dy = padding;
+            let dWidth = drawSize;
+            let dHeight = drawSize;
 
-                if (img.width > img.height) {
-                    dHeight = (img.height / img.width) * drawSize;
-                    dy = (size - dHeight) / 2;
-                } else {
-                    dWidth = (img.width / img.height) * drawSize;
-                    dx = (size - dWidth) / 2;
-                }
-
-                ctx.drawImage(img, dx, dy, dWidth, dHeight);
-
-                canvas.toBlob((blob) => {
-                    if (blob) resolve(blob);
-                }, 'image/webp', 0.9);
+            if (img.width > img.height) {
+                dHeight = (img.height / img.width) * drawSize;
+                dy = (size - dHeight) / 2;
+            } else {
+                dWidth = (img.width / img.height) * drawSize;
+                dx = (size - dWidth) / 2;
             }
+
+            ctx.drawImage(img, dx, dy, dWidth, dHeight);
+
+            canvas.toBlob((blob) => {
+                if (blob) resolve(blob);
+                else reject(new Error('The selected image could not be prepared for upload.'));
+            }, 'image/webp', 0.9);
         };
 
         const reader = new FileReader();
+        reader.onerror = () => reject(new Error('The selected image could not be read.'));
         reader.onload = (e) => {
-            img.src = e.target?.result as string;
+            if (typeof e.target?.result !== 'string') {
+                reject(new Error('The selected image could not be read.'));
+                return;
+            }
+            img.src = e.target.result;
         };
         reader.readAsDataURL(file);
     });

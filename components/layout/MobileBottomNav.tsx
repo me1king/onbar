@@ -17,11 +17,7 @@ export default function MobileBottomNav() {
     const pathname = usePathname();
 
     // Only show on mobile, and hide on admin pages
-    if (pathname?.startsWith('/lord')
-        || pathname?.startsWith('/market')
-        || pathname === '/merchant/register'
-        || pathname?.startsWith('/merchant/dashboard')
-        || pathname?.startsWith('/merchant/portal')) return null;
+    if (pathname?.startsWith('/lord')) return null;
 
     return (
         <nav data-mobile-bottom-nav className="fixed bottom-0 left-0 right-0 z-[1000] lg:hidden bg-white/95 backdrop-blur-xl border-t border-slate-100 pb-safe animate-in slide-in-from-bottom-full duration-500">

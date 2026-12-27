@@ -235,7 +235,6 @@ export default function AdminUpdatesPage() {
             <h3 className="font-black">Other offer workspaces</h3>
             <div className="mt-3 flex flex-wrap gap-3 text-sm font-bold text-emerald-800">
               <Link href="/lord/merchant-pilots" className="underline">Merchant billing offers</Link>
-              <Link href="/lord/market" className="underline">Marketplace offers</Link>
               <Link href="/lord/coupons" className="underline">Customer coupons</Link>
               <Link href="/lord/broadcast" className="underline">Customer campaigns</Link>
             </div>

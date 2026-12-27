@@ -6,7 +6,7 @@ import {
   scoreDispatchRider,
   estimateRiderPayout,
   type MarkupRule,
-} from '@/lib/marketPricing';
+} from '@/lib/vendorPricing';
 
 export async function GET() {
   const rule: MarkupRule = {

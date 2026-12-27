@@ -1,6 +1,6 @@
 # Shared session replay setup
 
-Online Bar, Midnight Market, and the Waitlist use one PostHog project so recordings are available from **Online Bar Admin → Behavioral OS → Session Forensics → Visual replays**. Each event includes an `app_name` property to distinguish the three sites.
+Online Bar and the Waitlist use one PostHog project so recordings are available from **Online Bar Admin → Behavioral OS → Session Forensics → Visual replays**. Each event includes an `app_name` property to distinguish the two sites.
 
 1. Create or select one PostHog Cloud project. Copy its project API key and numeric project ID.
 2. In the production environment for all three deployments, set the same `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_POSTHOG_UI_HOST`, and `NEXT_PUBLIC_POSTHOG_PROJECT_ID` values. For a US project use `https://us.i.posthog.com` for ingest and `https://us.posthog.com` for the dashboard. Use the matching EU hosts for an EU project.

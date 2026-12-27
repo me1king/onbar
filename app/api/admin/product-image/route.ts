@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getAdminSession } from '@/lib/adminAccess.server';
-import { InvalidImageUploadError, normalizeImageToAvif } from '@/lib/imageStorage.server';
+import { InvalidImageUploadError, normalizeImageToWebp } from '@/lib/imageStorage.server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -50,26 +50,30 @@ async function uploadProductImage(request: Request) {
 
     let imageBytes: Buffer;
     try {
-        imageBytes = await normalizeImageToAvif(Buffer.from(await file.arrayBuffer()), file.type);
+        imageBytes = await normalizeImageToWebp(Buffer.from(await file.arrayBuffer()), file.type);
     } catch (error) {
         if (error instanceof InvalidImageUploadError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
-        console.error('[ProductImage] Could not convert product photo to AVIF:', error);
-        return NextResponse.json({ error: 'The product image could not be converted to AVIF.' }, { status: 500 });
+        console.error('[ProductImage] Could not convert product photo to WebP:', error);
+        return NextResponse.json({ error: 'The product image could not be converted to WebP.' }, { status: 500 });
     }
 
-    const path = `products/${crypto.randomUUID()}.avif`;
+    const path = `products/${crypto.randomUUID()}.webp`;
     const { error } = await access.database.storage.from(BUCKET).upload(path, imageBytes, {
-        contentType: 'image/avif',
+        contentType: 'image/webp',
         upsert: false
     });
     if (error) {
         console.error('[ProductImage] Could not upload product photo:', error);
-        const missingBucket = error.message.toLowerCase().includes('bucket not found');
+        const storageMessage = error.message.toLowerCase();
+        const missingBucket = storageMessage.includes('bucket not found');
+        const unsupportedType = storageMessage.includes('mime type') && storageMessage.includes('not supported');
         return NextResponse.json({
             error: missingBucket
                 ? `The ${BUCKET} Storage bucket is missing. Run supabase/FINAL_ESTABLISHMENT_SQL.sql in Supabase.`
+                : unsupportedType
+                    ? 'The product image Storage bucket must allow image/webp. Update its allowed MIME types in Supabase Storage and try again.'
                 : 'Product image storage is temporarily unavailable. Please try again.'
         }, { status: 503 });
     }

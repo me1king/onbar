@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Online Bar Partner Account',
-  description: 'Create an account to access the Online Bar partner application.'
+  title: 'OnBar Merchant Onboarding',
+  description: 'Apply to join the OnBar local merchant network.'
 };
 
-export default function MarketSellerRegistrationLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function MerchantOnboardingRedirectLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return children;
 }

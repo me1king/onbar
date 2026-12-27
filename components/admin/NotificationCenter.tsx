@@ -21,13 +21,11 @@ interface Notification {
 export default function NotificationCenter({
     isOpen,
     setIsOpen,
-    pendingSubmissions = 0,
-    pendingMarketSubmissions = 0
+    pendingSubmissions = 0
 }: {
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
     pendingSubmissions?: number;
-    pendingMarketSubmissions?: number;
 }) {
     const [notifications, setNotifications] = React.useState<Notification[]>([]);
 
@@ -131,16 +129,6 @@ export default function NotificationCenter({
             url: '/lord/merchants',
             isRead: false
         }] : []),
-        ...(pendingMarketSubmissions > 0 ? [{
-            id: 'market-seller-submissions',
-            source: 'audit' as const,
-            type: 'warning' as const,
-            label: `${pendingMarketSubmissions} Market seller application${pendingMarketSubmissions === 1 ? '' : 's'} awaiting review`,
-            meta: 'Review boutique requests, verify seller contacts, and approve or request information.',
-            time: 'Now',
-            url: '/lord/market',
-            isRead: false
-        }] : [])
     ];
     const visibleNotifications = [...liveNotifications, ...notifications];
     const unreadCount = visibleNotifications.filter(n => !n.isRead).length;

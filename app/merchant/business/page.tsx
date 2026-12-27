@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 
 type EligibleLocation = {
   id: string;
@@ -73,8 +73,8 @@ export default function MerchantBusinessPage() {
     let active = true;
     async function initialize() {
       try {
-        if (!marketSupabase) throw new Error('Merchant sign-in is not configured.');
-        const { data: { session }, error: sessionError } = await marketSupabase.auth.getSession();
+        if (!merchantSupabase) throw new Error('Merchant sign-in is not configured.');
+        const { data: { session }, error: sessionError } = await merchantSupabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!session?.access_token) {
           if (active) setError('Sign in with the verified email used for your approved merchant location.');
@@ -171,8 +171,8 @@ export default function MerchantBusinessPage() {
   }
 
   async function signOut() {
-    if (!marketSupabase) return;
-    const { error: signOutError } = await marketSupabase.auth.signOut();
+    if (!merchantSupabase) return;
+    const { error: signOutError } = await merchantSupabase.auth.signOut();
     if (signOutError) {
       setError(signOutError.message);
       return;
@@ -193,7 +193,7 @@ export default function MerchantBusinessPage() {
             <p className="mt-2 text-sm text-white/60">One verified owner account for multiple independently reviewed branches.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/merchant/dashboard" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Merchant Studio</Link>
+            <Link href="/merchant/network" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Partner Workspace</Link>
             <Link href="/merchant/learning" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Learning guides</Link>
             {token && <Link href="/merchant/insights" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Daily closeout</Link>}
             {token && <Link href="/merchant/expenses" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Expense ledger</Link>}
@@ -202,7 +202,6 @@ export default function MerchantBusinessPage() {
             {token && branchComparisonEnabled && <Link href="/merchant/business/finance" className="rounded-xl border border-emerald-300/40 px-4 py-3 text-sm font-bold text-emerald-100 hover:bg-emerald-500/10">Consolidated finance</Link>}
             {token && <Link href="/merchant/procurement" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Supplier orders</Link>}
             {token && <Link href="/merchant/events" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Events & groups</Link>}
-            {token && <Link href="/merchant/loyalty" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Loyalty & rewards</Link>}
             {token && <Link href="/merchant/tax" className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Tax records</Link>}
             {token && <button onClick={signOut} className="rounded-xl border border-white/15 px-4 py-3 text-sm font-bold hover:bg-white/5">Sign out</button>}
           </div>
@@ -213,8 +212,8 @@ export default function MerchantBusinessPage() {
           <section className="space-y-4 rounded-2xl border border-white/10 bg-white/5 p-6">
             <p className="text-sm text-white/75">{error}</p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/merchant/portal/login" className="inline-flex rounded-xl bg-emerald-400 px-5 py-3 font-black text-[#08100c]">Sign in</Link>
-              <Link href="/merchant/portal/register" className="inline-flex rounded-xl border border-white/15 px-5 py-3 font-bold">Create seller account</Link>
+              <Link href="/merchant/network" className="inline-flex rounded-xl bg-emerald-400 px-5 py-3 font-black text-[#08100c]">Open Partner Workspace</Link>
+              <Link href="/merchant/onboarding" className="inline-flex rounded-xl border border-white/15 px-5 py-3 font-bold">Apply to join OnBar</Link>
             </div>
           </section>
         )}
@@ -241,7 +240,7 @@ export default function MerchantBusinessPage() {
               <div className="rounded-xl border border-dashed border-white/20 p-5 text-sm leading-6 text-white/60">
                 {error || 'No approved location matches your verified email yet. Finish merchant onboarding and wait for approval first.'}
                 <div className="mt-4 flex flex-wrap gap-3">
-                  <Link href="/merchant/portal/login" className="font-bold text-emerald-300 underline">Check account</Link>
+                  <Link href="/merchant/network" className="font-bold text-emerald-300 underline">Check account</Link>
                   <Link href="/merchant/onboarding" className="font-bold text-emerald-300 underline">Apply for a location</Link>
                 </div>
               </div>

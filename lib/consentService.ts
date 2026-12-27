@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { marketSupabase } from './marketSupabaseClient';
+import { merchantSupabase } from './merchantSupabaseClient';
 
 /**
  * ONLINE BAR: CONSENT ENGINE
@@ -10,17 +10,16 @@ export interface ConsentPreferences {
     necessary: boolean;
     analytics: boolean;
     personalization: boolean;
-    merchant_personalization: boolean;
     marketing: boolean;
 }
 
 const STORAGE_KEY = 'ob_user_consent';
 
 export const getLocalConsent = (): ConsentPreferences => {
-    if (typeof window === 'undefined') return { necessary: true, analytics: false, personalization: false, merchant_personalization: false, marketing: false };
+    if (typeof window === 'undefined') return { necessary: true, analytics: false, personalization: false, marketing: false };
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
-        if (!saved) return { necessary: true, analytics: false, personalization: false, merchant_personalization: false, marketing: false };
+        if (!saved) return { necessary: true, analytics: false, personalization: false, marketing: false };
         const parsed: unknown = JSON.parse(saved);
         if (typeof parsed !== 'object' || parsed === null) {
             throw new Error('Saved consent preferences are not an object.');
@@ -30,12 +29,11 @@ export const getLocalConsent = (): ConsentPreferences => {
             necessary: value.necessary === true,
             analytics: value.analytics === true,
             personalization: value.personalization === true,
-            merchant_personalization: value.merchant_personalization === true,
             marketing: value.marketing === true
         };
     } catch (error) {
         console.warn('[Consent] Could not read saved preferences; analytics remains disabled:', error);
-        return { necessary: true, analytics: false, personalization: false, merchant_personalization: false, marketing: false };
+        return { necessary: true, analytics: false, personalization: false, marketing: false };
     }
 };
 
@@ -48,7 +46,7 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
         window.dispatchEvent(new Event('ob-consent-updated'));
     }
 
-    const authClients = [...new Set([supabase, marketSupabase]
+    const authClients = [...new Set([supabase, merchantSupabase]
         .filter((client): client is NonNullable<typeof client> => client !== null))];
     const authenticatedAccounts: Array<{
         client: NonNullable<typeof supabase>;
@@ -98,13 +96,6 @@ export const updateConsent = async (prefs: Partial<ConsentPreferences>, userId?:
             continue;
         }
 
-        const { error: auditError } = await account.client.rpc('save_customer_merchant_personalization', {
-            p_enabled: updated.merchant_personalization,
-            p_source: 'privacy-settings'
-        });
-        if (auditError) {
-            console.error('[Consent] Preferences were saved to the account, but the consent audit could not be updated:', auditError);
-        }
         return;
     }
 

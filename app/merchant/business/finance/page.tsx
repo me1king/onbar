@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BarChart3, CircleDollarSign, Loader2 } from 'lucide-react';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 
 type FinanceSnapshot = {
   businessName: string;
@@ -56,8 +56,8 @@ export default function MerchantBusinessFinancePage() {
     let active = true;
     async function load() {
       try {
-        if (!marketSupabase) throw new Error('Merchant sign-in is not configured.');
-        const { data: { session }, error: sessionError } = await marketSupabase.auth.getSession();
+        if (!merchantSupabase) throw new Error('Merchant sign-in is not configured.');
+        const { data: { session }, error: sessionError } = await merchantSupabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!session?.access_token) throw new Error('Sign in with the verified Multi-location owner account.');
         const response = await fetch('/api/merchant/business/finance', {

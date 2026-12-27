@@ -30,7 +30,7 @@ export default function PrivacyPolicyPage() {
             <ul className="list-disc pl-5 space-y-2 text-slate-500">
               <li><strong>Connection Information:</strong> Your web browser parameters, local IP address, time zone configurations, and relevant tracking cookie details.</li>
               <li><strong>Order Information:</strong> Your full name, delivery address, shipping location details, and a valid telephone number.</li>
-              <li><strong>Optional Market product interests:</strong> If you are signed in and separately allow analytics and merchant product insights, we record the Market products and listed prices you view, approximate page scroll depth, and active time on those product pages. We do not record keystrokes or screen contents.</li>
+              <li><strong>Optional taste-based email audiences:</strong> Your saved drink preferences may be used to select relevant promotional emails only when you have an active email opt-in and have enabled analytics, personalization, and marketing consent. Very small audiences are suppressed.</li>
               <li><strong>Optional live location:</strong> If you explicitly opt in, your device can share an anonymous approximate area or precise GPS pin with authorized operations staff while you browse. Precise sharing is optional and requires a separate confirmation.</li>
               <li><strong>Merchant applications:</strong> We use submitted business, contact, location, product and compliance details to review applications. If you separately opt in to account-linked draft saving, only allowlisted business/contact/location details and selected products/prices are saved to your verified account; document files and alcohol identity, licence, payment, signature and compliance-attestation details are excluded. You can remove a saved draft from onboarding.</li>
             </ul>
@@ -45,10 +45,8 @@ export default function PrivacyPolicyPage() {
               <li>Communicating order tracking milestones directly to your phone.</li>
               <li>Screening incoming transactions for potential security risks or automated fraud patterns.</li>
               <li>Using an opted-in live location to understand active customer demand and coordinate service. Live pins expire after two minutes without an update; you can stop sharing sooner.</li>
-              <li>Showing merchants privacy-protected aggregate Market product-interest reports. A report or audience is hidden unless at least five eligible customers qualify; merchants cannot see individual browsing histories or customer identities.</li>
               <li>Optionally showing an applying merchant aggregate product-demand snapshot for paid or delivered orders within 10 km over the prior 90 days, using only customer sessions with analytics consent. Counts are suppressed below five distinct eligible sessions; no customer identities or individual activity are disclosed.</li>
               <li>Recording coarse merchant-onboarding funnel events and sanitized campaign keys only if an applicant separately opts into onboarding analytics. We do not include application field values, identity details or uploaded documents in these events. Campaign attribution is attached to an application only when that consent is provided.</li>
-              <li>Sending relevant in-app product offers only when you also allow promotional in-app notifications. Merchant product-interest data is deleted when you withdraw analytics or merchant product-insight consent and expires after 90 days.</li>
             </ul>
           </section>
 

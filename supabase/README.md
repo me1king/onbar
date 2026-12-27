@@ -1,5 +1,13 @@
 # Supabase migrations
 
+## Admin product images
+
+Product photos uploaded from `/lord/upload` are validated and stored as WebP in
+the public `onlinebar-assets` bucket. Ensure the bucket setup from
+`FINAL_ESTABLISHMENT_SQL.sql` or `ONBAR_EXISTING_PROJECT_ALL_IN_ONE.sql` has
+been applied to the same Supabase project as the deployment. Product photo
+uploads do not require the separate AVIF image support migration.
+
 ## Find Your Pour quiz experiments
 
 After applying `DRINK_QUIZ_MIGRATION.sql` and
@@ -18,22 +26,6 @@ as insufficient data, and an interval-separated result is a signal to validate,
 not proof that a variant caused sales. SQL files must be run in the Supabase SQL
 Editor for the same project configured by the deployed app; adding the
 migration to Git does not apply it to the database.
-
-## Merchant activation checklist
-
-Approved Merchant Studio users can open `/merchant/activation` from their
-workspace. The checklist reads approval from the authenticated merchant
-membership, products from `mm_products`, and the first non-cancelled order from
-`mm_order_requests`; it does not persist or guess completion. If a required
-table or column is missing, that step is shown as unavailable with the required
-schema called out instead of being marked complete. The order step requires the
-Market orders schema used by the Admin Market orders screen.
-
-Merchant Studio does not currently have a verified merchant payout ledger.
-Consequently, the payout milestone remains explicitly unverified even when a
-shop has stock, a per-unit payout price, or delivered-order records. Those
-records are not proof of settlement; confirm payout with Market Operations.
-No checklist-specific migration is required.
 
 ## Online Bar merchant payout destinations
 
@@ -956,12 +948,18 @@ The two seller application forms use separate review queues:
 - OnBar partners submit at `/merchant/onboarding`, appear in
   `merchant_applications`, and are reviewed at `/lord/merchants`. Approval
   emails the account-protected `/vendor` entry link.
-- Market boutiques submit at `/merchant/register`, appear in
-  `mm_merchant_applications`, and are reviewed at `/lord/market`. Approval
-  creates the merchant and owner membership in the review transaction, then
-  emails the seller dashboard link at `/merchant/dashboard`.
+- Legacy catalog URLs redirect to the OnBar shop or Partner Workspace.
+  OnBar order allocation is independent: it matches eligible paid orders to
+  approved nearby partners using service radius, approved products, recorded
+  available stock, operating hours, and compliance eligibility. Assigned order
+  items may be split across partners, and demand is not guaranteed.
 
-Both submissions send an admin email alert. Configure `ADMIN_EMAIL` or publish
+This application removal does not drop legacy catalog tables, storage buckets,
+or existing database records from Supabase projects where the retired schema
+was already installed. Database retention or teardown requires a separate,
+explicitly reviewed operation.
+
+New merchant submissions send an admin email alert. Configure `ADMIN_EMAIL` or publish
 the admin contact email in site settings, and configure a transactional sender
 with `JMSURF_MAIL_KEY`/`JMSURF_FROM_EMAIL` or `RESEND_API_KEY`/
 `RESEND_FROM_EMAIL`. If email delivery is unavailable, the application remains
@@ -1086,56 +1084,6 @@ advisory markdown suggestions constrained by the recorded product cost. A
 write-off adds an audited `wasted` inventory movement; it does not change order
 prices or automatically discount products. Missing or invalid cost evidence
 disables markdown suggestions.
-
-For manual, merchant-scoped rewards, apply
-`MIDNIGHT_MARKET_FOUNDATION.sql`, then
-`MERCHANT_SCOPED_REWARDS_MIGRATION.sql`, then
-`MERCHANT_REWARDS_INCENTIVES_MIGRATION.sql` after its documented order,
-account-link, and financial-ledger prerequisites. Configure approved merchant
-access through the existing account-link and staff-role migrations. Manual
-reward awards require an owner or manager to record the customer, purchase
-reference, and eligible amount; awards are not automatically inferred from
-orders. The loyalty workspace can explicitly link one approved Merchant
-Network order source owned by the same verified account; one order source
-cannot be linked to multiple reward programs. Birthday, milestone, and
-two-sided referral bonuses require merchant configuration, explicit customer
-opt-in, a verified delivered single-merchant order, and complete
-financial/item-cost evidence. Rider-confirmed delivery records the merchant
-delivery event and attempts qualification without blocking delivery. Missing
-margin evidence fails closed. This ledger does not modify global loyalty
-points or settings.
-
-For wholesale buyer accounts, apply
-`MIDNIGHT_MARKET_FOUNDATION.sql`,
-`MIDNIGHT_MARKET_MERCHANT_STUDIO_MIGRATION.sql`, then
-`MIDNIGHT_MARKET_WHOLESALE_BUYERS_MIGRATION.sql`. Verified buyers can request
-access to a merchant's private price list; merchants approve buyers, set
-minimum quantities, and respond to quote requests at `/merchant/wholesale`.
-Quote requests do not create orders, payment prompts, credit terms, or supplier
-procurement records.
-
-Approved Midnight Market merchants can open their existing public shop at
-`/market/store/<slug>` from the wholesale workspace. The storefront now offers
-a shareable URL and downloadable QR code for its real Market catalog. This
-does not create a second catalog for the separate Merchant Network or add a new
-checkout/payment flow.
-
-For signed-in customer product-interest insights, apply
-`MIDNIGHT_MARKET_CUSTOMER_INSIGHTS_MIGRATION.sql` after
-`MIDNIGHT_MARKET_FOUNDATION.sql`,
-`MIDNIGHT_MARKET_MERCHANT_STUDIO_MIGRATION.sql`, and
-`CRM_CONSENT_MESSAGING_MIGRATION.sql`. Customers must separately allow
-analytics and merchant product insights; promotional in-app offers additionally
-require in-app marketing consent. Merchants see only product/category
-aggregates for the last 30 days, with groups smaller than five suppressed.
-Published offers target opted-in customers who recently viewed the selected
-product or a product in its category and price band. This tracks product-page
-views, scroll depth, active time and listed prices only; it does not report cart
-abandonment or purchase conversion because Midnight Market checkout is not
-enabled. Product-interest events expire after 90 days. When `pg_cron` is
-available, the migration schedules daily cleanup; otherwise configure a daily
-Supabase scheduled SQL job to run
-`SELECT public.mm_purge_customer_product_visits();`.
 
 After applying `MERCHANT_OPERATIONS_MIGRATION.sql`,
 `MERCHANT_STOCK_COUNTS_MIGRATION.sql`,

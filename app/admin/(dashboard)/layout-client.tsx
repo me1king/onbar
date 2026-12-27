@@ -198,7 +198,6 @@ export default function AdminLayoutClient({
       { name: 'The Buzz Hub', href: '/lord/buzz', icon: Flame, permission: 'can_manage_marketing' },
       { name: 'Tasks Board', href: '/lord/operations/tasks', icon: LayoutIcon, permission: 'can_manage_orders' },
       { name: 'Merchant Onboarding', href: '/lord/merchants', icon: Store, minRole: 'admin' },
-      { name: 'Market Operations', href: '/lord/market', icon: Store, permission: 'can_manage_inventory' },
       { name: 'Traceability & Incidents', href: '/lord/traceability', icon: PackageSearch, permission: 'can_manage_orders' },
       { name: 'Partner Bars', href: '/lord/operations/vendors', icon: Store, permission: 'can_manage_settings' },
       { name: 'Global Supply', href: '/lord/operations/sourcing', icon: Globe, permission: 'can_manage_inventory' },

@@ -138,17 +138,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Merchant document progress could not be checked.' }, { status: 503 });
   }
 
-  const { data: marketApplications, error: marketApplicationsError } = await database
-    .from('mm_merchant_applications')
-    .select('id, business_name, status, review_note, submitted_at, reviewed_at')
-    .eq('user_id', user.id)
-    .order('submitted_at', { ascending: false })
-    .limit(25);
-  if (marketApplicationsError) {
-    console.error('[ProfileWorkspaces] Could not load marketplace application progress:', marketApplicationsError);
-    return NextResponse.json({ error: 'Your seller application progress could not be checked.' }, { status: 503 });
-  }
-
   const verifiedEmail = emailVerified && user.email ? user.email.trim().toLowerCase() : null;
   const verifiedPhone = user.phone_confirmed_at && user.phone
     ? normalizeTicketPhoneNumber(user.phone)
@@ -221,14 +210,6 @@ export async function GET(request: Request) {
         ? getMissingDocuments(application, (documentRequirements || []) as MerchantDocumentRequirement[])
         : [],
       documentsDueAt: application.documents_deferred ? application.documents_due_at : null
-    })),
-    marketApplications: (marketApplications || []).map(application => ({
-      id: application.id,
-      businessName: application.business_name,
-      status: application.status,
-      reviewNote: application.review_note,
-      submittedAt: application.submitted_at,
-      reviewedAt: application.reviewed_at
     })),
     riderApproved,
     riderName: riderApproved ? approvedRiders[0].rider_name : null,

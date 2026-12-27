@@ -80,21 +80,15 @@ export async function GET(request: Request) {
   const documentId = query.get('document');
 
   if (query.get('summary') === '1') {
-    const [{ count: submittedCount, error: partnerError }, { count: marketSubmittedCount, error: marketError }] = await Promise.all([
-      access.database.from('merchant_applications')
+    const { count: submittedCount, error } = await access.database.from('merchant_applications')
       .select('id', { count: 'exact', head: true })
-      .eq('status', 'submitted'),
-      access.database.from('mm_merchant_applications')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'submitted')
-    ]);
-    if (partnerError || marketError) {
-      console.error('[MerchantAdmin] Could not load submission counts:', partnerError || marketError);
+      .eq('status', 'submitted');
+    if (error) {
+      console.error('[MerchantAdmin] Could not load submission counts:', error);
       return NextResponse.json({ error: 'Merchant submission alerts could not be loaded.' }, { status: 503 });
     }
     return NextResponse.json({
-      submittedCount: submittedCount || 0,
-      marketSubmittedCount: marketSubmittedCount || 0
+      submittedCount: submittedCount || 0
     }, {
       headers: { 'Cache-Control': 'private, no-store, max-age=0' }
     });

@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Online Bar Partner Sign In',
-  description: 'Sign in to your Online Bar partner account.'
+  title: 'OnBar Partner Workspace',
+  description: 'Sign in to your approved OnBar business workspace.'
 };
 
-export default function MarketSellerLoginLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default function PartnerWorkspaceLoginRedirectLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return children;
 }

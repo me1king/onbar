@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   if (role !== 'rider' && role !== 'merchant') {
     return NextResponse.json({ allowed: false, error: 'Invalid app role.' }, { status: 400 });
   }
-  if (role === 'merchant' && workspace !== null && workspace !== 'onbar') {
+  if (role === 'merchant' && workspace !== 'onbar') {
     return NextResponse.json({ allowed: false, error: 'Invalid merchant workspace.' }, { status: 400 });
   }
   const config = configuration();
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   if (authError || !user || (!email && !user.phone_confirmed_at)) {
     return NextResponse.json({ allowed: false, reason: 'not_signed_in' }, { status: 401 });
   }
-  if (workspace === 'onbar') {
+  if (role === 'merchant') {
     const { data: linkedApplication, error: linkedError } = await database
       .from('merchant_applications')
       .select('id')
@@ -89,16 +89,4 @@ export async function GET(request: Request) {
     if (!application) return NextResponse.json({ allowed: false, reason: 'not_approved' }, { status: 403 });
     return NextResponse.json({ allowed: true, role, account: user.id }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
-
-  if (!email) return NextResponse.json({ allowed: false, reason: 'not_signed_in' }, { status: 401 });
-  const { data: membership, error: membershipError } = await database
-    .from('mm_merchant_memberships')
-    .select('merchant_id')
-    .eq('user_id', user.id)
-    .eq('status', 'active')
-    .maybeSingle();
-  if (membershipError || !membership) {
-    return NextResponse.json({ allowed: false, reason: 'not_approved' }, { status: 403 });
-  }
-  return NextResponse.json({ allowed: true, role, account: user.id }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

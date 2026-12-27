@@ -118,7 +118,7 @@ export function canAccessRoute(
         [['/lord/marketing', '/lord/growth', '/lord/broadcast', '/lord/blog', '/lord/content', '/lord/subscribers', '/lord/coupons', '/lord/spin-campaign', '/lord/media', '/lord/updates', '/lord/buzz', '/lord/leads', '/lord/affiliates'], 'CAN_MANAGE_MARKETING'],
         [['/lord/communications', '/lord/messages', '/lord/abandoned', '/lord/support', '/lord/customers', '/lord/waitlist', '/lord/reviews'], 'CAN_MANAGE_COMMUNICATIONS'],
         [['/lord/orders', '/lord/dispatch', '/lord/delivery', '/lord/riders', '/lord/operations/tasks', '/lord/operations', '/lord/traceability', '/lord/engraving-production'], 'CAN_MANAGE_ORDERS'],
-        [['/lord/inventory', '/lord/forge', '/lord/souvenirs', '/lord/bites', '/lord/munchies', '/lord/warranty', '/lord/upload', '/lord/market', '/lord/operations/sourcing', '/lord/operations/suppliers'], 'CAN_MANAGE_INVENTORY'],
+        [        ['/lord/inventory', '/lord/forge', '/lord/souvenirs', '/lord/bites', '/lord/munchies', '/lord/warranty', '/lord/upload', '/lord/operations/sourcing', '/lord/operations/suppliers'], 'CAN_MANAGE_INVENTORY'],
         [['/lord/kitchen'], 'CAN_MANAGE_KITCHEN']
     ];
 

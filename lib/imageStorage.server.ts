@@ -10,7 +10,7 @@ const IMAGE_FORMATS: Record<string, { format: string; compression?: string }> = 
 
 export class InvalidImageUploadError extends Error {}
 
-export async function normalizeImageToAvif(input: Buffer, contentType: string): Promise<Buffer> {
+async function validateImage(input: Buffer, contentType: string) {
     const expected = IMAGE_FORMATS[contentType];
     if (!expected || input.length === 0) {
         throw new InvalidImageUploadError('Choose a valid JPEG, PNG, WebP, or AVIF image.');
@@ -33,8 +33,21 @@ export async function normalizeImageToAvif(input: Buffer, contentType: string): 
         throw new InvalidImageUploadError('The image contents do not match the selected file type.');
     }
 
+    return expected;
+}
+
+export async function normalizeImageToAvif(input: Buffer, contentType: string): Promise<Buffer> {
+    await validateImage(input, contentType);
     return sharp(input, { failOn: 'error', limitInputPixels: MAX_IMAGE_PIXELS })
         .rotate()
         .avif({ quality: 60, effort: 4, chromaSubsampling: '4:2:0' })
+        .toBuffer();
+}
+
+export async function normalizeImageToWebp(input: Buffer, contentType: string): Promise<Buffer> {
+    await validateImage(input, contentType);
+    return sharp(input, { failOn: 'error', limitInputPixels: MAX_IMAGE_PIXELS })
+        .rotate()
+        .webp({ quality: 82, effort: 4 })
         .toBuffer();
 }

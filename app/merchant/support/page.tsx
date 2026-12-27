@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity, ArrowLeft, LifeBuoy, RefreshCw, Send } from 'lucide-react';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 import { supabase } from '@/lib/supabaseClient';
 import { DEFAULT_MERCHANT_BILLING_COPY } from '@/lib/merchantBilling';
 
@@ -78,7 +78,7 @@ export default function MerchantSupportPage() {
   useEffect(() => {
     let active = true;
     async function initialize() {
-      const authClients = [...new Set([supabase, marketSupabase]
+      const authClients = [...new Set([supabase, merchantSupabase]
         .filter((client): client is NonNullable<typeof client> => client !== null))];
       const tokens = new Set<string>();
       let sessionError: Error | null = null;
@@ -187,7 +187,7 @@ export default function MerchantSupportPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 text-sm font-bold">
-                <Link href="/merchant/portal/login" className="rounded-lg bg-emerald-700 px-4 py-2 text-white">Sign in to merchant account</Link>
+                <Link href="/merchant/network" className="rounded-lg bg-emerald-700 px-4 py-2 text-white">Open Partner Workspace</Link>
                 <Link href="/merchant/business" className="rounded-lg border border-slate-300 px-4 py-2">Check merchant application</Link>
                 <Link href="/merchant/onboarding" className="rounded-lg border border-slate-300 px-4 py-2">Apply to join OnBar</Link>
               </div>

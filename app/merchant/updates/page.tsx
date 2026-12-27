@@ -79,7 +79,7 @@ export default function MerchantUpdatesPage() {
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950 sm:px-8">
       <div className="mx-auto max-w-4xl">
-        <Link href="/merchant/dashboard" className="text-sm font-bold text-indigo-800 underline underline-offset-4">
+        <Link href="/merchant/network" className="text-sm font-bold text-indigo-800 underline underline-offset-4">
           Back to merchant workspace
         </Link>
         <header className="mt-8 flex flex-wrap items-end justify-between gap-4">

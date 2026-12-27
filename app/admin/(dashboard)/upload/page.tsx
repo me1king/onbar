@@ -172,6 +172,11 @@ interface Hub {
     name: string;
 }
 
+function getProductImageUrls(product: Pick<Product, 'image_url' | 'images'>): string[] {
+    return [...new Set([product.image_url, ...(Array.isArray(product.images) ? product.images : [])]
+        .filter((url): url is string => typeof url === 'string' && url.trim().length > 0))];
+}
+
 export default function AdminUploadPage() {
     return (
         <Suspense fallback={<div className="p-24 text-center animate-pulse font-black text-slate-400 uppercase">Establishing Stock Sync...</div>}>
@@ -235,6 +240,17 @@ function UploadContent() {
 
     const files = Array.from(input.files);
     input.value = '';
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+    const invalidFile = files.find(file => !allowedTypes.has(file.type) || file.size === 0 || file.size > 8 * 1024 * 1024);
+    if (invalidFile) {
+        setMessage({
+            type: 'error',
+            text: !allowedTypes.has(invalidFile.type)
+                ? `${invalidFile.name} is not a supported image. Choose JPEG, PNG, WebP, or AVIF.`
+                : `${invalidFile.name} must be greater than 0 bytes and no larger than 8 MB.`
+        });
+        return;
+    }
     const availableSlots = Math.max(0, 4 - existingImages.length - selectedFiles.length);
     if (availableSlots === 0) {
         setMessage({ type: 'error', text: 'A product can have up to four images total.' });
@@ -248,15 +264,24 @@ function UploadContent() {
     const processedFiles: File[] = [];
     const audits: Record<string, ImageAuditResult> = {};
 
-    for (const file of acceptedFiles) {
-        const audit = await auditImageQuality(file);
-        audits[file.name] = audit;
-        if (audit.isApproved) {
-            const normalizedBlob = await standardizeImageCanvas(file);
-            processedFiles.push(new File([normalizedBlob], file.name, { type: 'image/webp' }));
-        } else {
-            processedFiles.push(file);
+    try {
+        for (const file of acceptedFiles) {
+            const audit = await auditImageQuality(file);
+            audits[file.name] = audit;
+            if (audit.isApproved) {
+                const normalizedBlob = await standardizeImageCanvas(file);
+                processedFiles.push(new File([normalizedBlob], file.name, { type: 'image/webp' }));
+            } else {
+                processedFiles.push(file);
+            }
         }
+    } catch (error) {
+        console.error('[ProductUpload] Could not read selected product image:', error);
+        setMessage({
+            type: 'error',
+            text: error instanceof Error ? error.message : 'The selected image could not be read. Choose another image and try again.'
+        });
+        return;
     }
 
     setImageAudits(prev => ({ ...prev, ...audits }));
@@ -459,7 +484,7 @@ function UploadContent() {
       bought_together_ids: Array.isArray(product.bought_together_ids) ? product.bought_together_ids.join(', ') : ''
     });
 
-    setExistingImages(product.images || [product.image_url]);
+    setExistingImages(getProductImageUrls(product));
     setVariantStock(vStock);
     setVariantPrices(vPrices);
     setBeverageSpecs(product.beverage_specs
@@ -1117,7 +1142,7 @@ function UploadContent() {
                               ))}
                               {existingImages.length + selectedFiles.length < 4 && (
                                   <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 text-slate-400 shadow-inner transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary sm:rounded-3xl">
-                                      <input type="file" multiple accept="image/*" onChange={handleFileChange} className="sr-only" aria-label="Choose multiple product images" />
+                                      <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" onChange={handleFileChange} className="sr-only" aria-label="Choose multiple product images" />
                                       <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-50 sm:h-12 sm:w-12 sm:rounded-2xl"><Camera size={24} /></div>
                                       <span className="px-2 text-center text-[9px] font-black uppercase tracking-wide">Choose images</span>
                                       <span className="text-[9px]">Select multiple</span>
@@ -1253,7 +1278,7 @@ function UploadContent() {
                                                     <div key={id} className="flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 shadow-sm">
                                                         {pMatch?.image_url && (
                                                             <div className="h-6 w-6 relative rounded bg-slate-50 overflow-hidden">
-                                                                <Image src={normalizeImage(pMatch.image_url)} alt="" fill className="object-contain" />
+                                                                <Image src={normalizeImage(getProductImageUrls(pMatch)[0])} alt="" fill className="object-contain" />
                                                             </div>
                                                         )}
                                                         <span className="text-[9px] font-black uppercase text-slate-800">{pMatch?.name || `ID #${id}`}</span>
@@ -1295,7 +1320,7 @@ function UploadContent() {
                                                         )}
                                                     >
                                                         <div className="h-7 w-7 relative rounded bg-slate-50 shrink-0">
-                                                            <Image src={normalizeImage(p.image_url)} alt="" fill className="object-contain" />
+                                                            <Image src={normalizeImage(getProductImageUrls(p)[0])} alt="" fill className="object-contain" />
                                                         </div>
                                                         <div className="min-w-0 flex-1">
                                                             <p className="text-[8px] font-black uppercase truncate">{p.name}</p>
@@ -1382,7 +1407,7 @@ function UploadContent() {
                           <div key={p.id} onClick={() => startEditing(p)} className={cn("p-6 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition-all group", editingId === p.id && "bg-primary/5 border-l-4 border-primary shadow-inner")}>
                               <div className="flex items-center gap-4 min-w-0">
                                   <div className="h-12 w-12 rounded-xl bg-slate-50 border border-slate-100 p-1 flex items-center justify-center shrink-0">
-                                      <Image src={normalizeImage(p.image_url)} width={100} height={100} className="max-h-full w-auto object-contain" alt="" />
+                                      <Image src={normalizeImage(getProductImageUrls(p)[0])} width={100} height={100} className="max-h-full w-auto object-contain" alt="" />
                                   </div>
                                   <div className="min-w-0">
                                       <p className="text-xs font-black uppercase truncate text-foreground group-hover:text-primary transition-colors">{p.name}</p>

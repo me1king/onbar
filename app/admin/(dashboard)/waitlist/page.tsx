@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Check, Image as ImageIcon, Mail, MapPin, MessageCircle, RefreshCw, Save, Search, Send, Store, Upload, Users } from 'lucide-react';
+import { AlertTriangle, Check, Image as ImageIcon, Mail, MapPin, MessageCircle, RefreshCw, Save, Search, Send, Upload, Users } from 'lucide-react';
 import { useAdmin } from '@/context/AdminContext';
 import WaitlistFitStudioPanel from '@/components/admin/WaitlistFitStudioPanel';
 import LocationLaunchSettings from '@/components/admin/LocationLaunchSettings';
@@ -271,7 +271,6 @@ export default function WaitlistPage() {
 
   const canView = role === 'owner' || role === 'admin'
     || permissions.can_manage_communications || permissions.can_manage_customer_care;
-  const canManageMarket = role === 'owner' || role === 'admin' || permissions.can_manage_inventory;
   const canManageSite = role === 'owner' || role === 'admin' || permissions.can_manage_settings;
   const canExportFitStudio = role === 'owner' || role === 'admin' || permissions.can_view_sensitive_data;
 
@@ -632,7 +631,6 @@ export default function WaitlistPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <Link href="/lord/waitlist/invitations" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-orange-800 px-4 text-sm font-bold text-white hover:bg-orange-900"><Mail size={15} /> Halloween invitations</Link>
-          {canManageMarket && <Link href="/lord/market" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-violet-200 bg-white px-4 text-sm font-bold text-violet-800 hover:bg-violet-50"><Store size={15} /> Manage Halloween shop</Link>}
           {canManageSite && <>
             <a href="#waitlist-fit-studio-items" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-primary/30 bg-white px-4 text-sm font-bold text-primary hover:bg-primary/5"><ImageIcon size={15} /> Upload wig, belt or item photos</a>
             <a href="#waitlist-age-music" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-white hover:opacity-90"><Upload size={15} /> Upload age-group songs</a>

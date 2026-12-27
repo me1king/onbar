@@ -3,7 +3,6 @@
 import * as React from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
 import { supabase } from '@/lib/supabaseClient';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -28,14 +27,13 @@ const appConfig: Record<AppRole, { manifest: string; name: string; description: 
 
 function getRole(pathname: string | null): AppRole | null {
   if (pathname?.startsWith('/rider/')) return 'rider';
-  if (pathname === '/merchant/network' || pathname?.startsWith('/merchant/dashboard')) return 'merchant';
+  if (pathname === '/merchant/network') return 'merchant';
   return null;
 }
 
 export default function RoleAppInstaller() {
   const pathname = usePathname();
   const role = getRole(pathname);
-  const isOnBarMerchant = role === 'merchant' && pathname === '/merchant/network';
   const [promptEvent, setPromptEvent] = React.useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = React.useState(false);
   const [ios, setIos] = React.useState(false);
@@ -70,12 +68,10 @@ export default function RoleAppInstaller() {
       try {
         const token = role === 'rider'
           ? localStorage.getItem('ob_rider_token')
-          : isOnBarMerchant
-            ? (await supabase?.auth.getSession())?.data.session?.access_token
-            : (await marketSupabase?.auth.getSession())?.data.session?.access_token;
+          : (await supabase?.auth.getSession())?.data.session?.access_token;
         if (!token) return;
         const query = new URLSearchParams({ role });
-        if (isOnBarMerchant) query.set('workspace', 'onbar');
+        if (role === 'merchant') query.set('workspace', 'onbar');
         const response = await fetch(`/api/app-install/access?${query}`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store'
@@ -92,7 +88,7 @@ export default function RoleAppInstaller() {
     }
     void checkAccess();
     return () => { active = false; window.removeEventListener('beforeinstallprompt', onPrompt); };
-  }, [isOnBarMerchant, role]);
+  }, [role]);
 
   if (!role || standalone || !visible) return null;
   const config = appConfig[role];

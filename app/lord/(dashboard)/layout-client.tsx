@@ -89,7 +89,6 @@ export default function AdminLayoutClient({
   const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [pendingSubmissions, setPendingSubmissions] = useState<number | null>(null);
-  const [pendingMarketSubmissions, setPendingMarketSubmissions] = useState<number | null>(null);
   const [onlineStaffCount, setOnlineStaffCount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -183,7 +182,6 @@ export default function AdminLayoutClient({
         const response = await fetch('/api/admin/merchant-applications?summary=1', { cache: 'no-store' });
         const result = await response.json() as {
           submittedCount?: number;
-          marketSubmittedCount?: number;
           error?: string;
         };
         if (
@@ -191,15 +189,11 @@ export default function AdminLayoutClient({
           || typeof result.submittedCount !== 'number'
           || !Number.isSafeInteger(result.submittedCount)
           || result.submittedCount < 0
-          || typeof result.marketSubmittedCount !== 'number'
-          || !Number.isSafeInteger(result.marketSubmittedCount)
-          || result.marketSubmittedCount < 0
         ) {
           throw new Error(result.error || 'Merchant submission alerts could not be loaded.');
         }
         if (active) {
           setPendingSubmissions(result.submittedCount);
-          setPendingMarketSubmissions(result.marketSubmittedCount);
         }
       } catch (error) {
         console.error('[AdminNavigation] Could not refresh merchant submission alerts:', error);
@@ -276,7 +270,6 @@ export default function AdminLayoutClient({
       { name: 'Vendor Launch Pipeline', href: '/lord/vendor-onboarding', icon: ClipboardList, minRole: 'admin' },
       { name: 'Partner Submissions', href: '/lord/merchants', icon: ClipboardList, minRole: 'admin' },
       { name: 'Merchant Pilots & Billing', href: '/lord/merchant-pilots', icon: DollarSign, minRole: 'admin' },
-      { name: 'Market Seller Applications & Operations', href: '/lord/market', icon: Store, permission: 'can_manage_inventory', minRole: 'admin' },
       { name: 'Traceability & Incidents', href: '/lord/traceability', icon: PackageSearch, permission: 'can_manage_orders' },
       { name: 'Partner Bars', href: '/lord/operations/vendors', icon: Store, permission: 'can_manage_settings' },
       { name: 'Global Supply', href: '/lord/operations/sourcing', icon: Globe, permission: 'can_manage_inventory' },
@@ -380,7 +373,6 @@ export default function AdminLayoutClient({
             isOpen={isNotificationsOpen}
             setIsOpen={setIsNotificationsOpen}
             pendingSubmissions={pendingSubmissions || 0}
-            pendingMarketSubmissions={pendingMarketSubmissions || 0}
           />
 
           {/* Mobile Header */}
@@ -492,15 +484,11 @@ export default function AdminLayoutClient({
                           title={isSidebarCollapsed
                             ? item.href === '/lord/merchants' && pendingSubmissions
                               ? `${item.name}: ${pendingSubmissions} awaiting review`
-                              : item.href === '/lord/market' && pendingMarketSubmissions
-                                ? `${item.name}: ${pendingMarketSubmissions} awaiting review`
-                                : item.name
+                              : item.name
                             : ""}
                           aria-label={item.href === '/lord/merchants' && pendingSubmissions
                             ? `${item.name}, ${pendingSubmissions} awaiting review`
-                            : item.href === '/lord/market' && pendingMarketSubmissions
-                              ? `${item.name}, ${pendingMarketSubmissions} awaiting review`
-                              : item.name}
+                            : item.name}
                           onClick={() => setIsSidebarOpen(false)}
                           className={cn(
                             "relative flex items-center rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all duration-300 group overflow-hidden",
@@ -522,15 +510,6 @@ export default function AdminLayoutClient({
                               isSidebarCollapsed && "absolute right-1 top-1 px-1.5"
                             )}>
                               {pendingSubmissions}
-                            </span>
-                          )}
-                          {item.href === '/lord/market' && Boolean(pendingMarketSubmissions) && (
-                            <span className={cn(
-                              "shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black tabular-nums",
-                              isActive(item.href) ? "bg-white/20 text-white" : "bg-rose-100 text-rose-700",
-                              isSidebarCollapsed && "absolute right-1 top-1 px-1.5"
-                            )}>
-                              {pendingMarketSubmissions}
                             </span>
                           )}
                         </Link>
@@ -617,9 +596,9 @@ export default function AdminLayoutClient({
 
                           <Button onClick={() => setIsNotificationsOpen(true)} variant="ghost" size="icon" className="h-10 w-10 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/5 relative">
                               <Bell className="h-4 w-4" />
-                              {(pendingSubmissions || 0) + (pendingMarketSubmissions || 0) > 0 ? (
+                              {(pendingSubmissions || 0) > 0 ? (
                                 <span className="absolute -right-1 -top-1 min-w-4 rounded-full border-2 border-background bg-rose-600 px-1 text-[8px] font-black leading-3 text-white">
-                                  {(pendingSubmissions || 0) + (pendingMarketSubmissions || 0)}
+                                  {pendingSubmissions}
                                 </span>
                               ) : (
                                 <span className="absolute top-2.5 right-2.5 h-1.5 w-1.5 bg-primary rounded-full border-2 border-background"></span>

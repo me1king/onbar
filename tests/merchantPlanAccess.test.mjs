@@ -83,12 +83,12 @@ test('plan feature entitlements are additive and unknown plans receive no featur
     assert.equal(hasMerchantPlanFeature('growth', feature), true, `Growth must include ${feature}`);
     assert.equal(hasMerchantPlanFeature('multi_location', feature), true, `Multi-location must include ${feature}`);
   }
-  for (const feature of ['multiLocation', 'advancedProductInsights']) {
+  for (const feature of ['multiLocation']) {
     assert.equal(hasMerchantPlanFeature('starter', feature), false);
     assert.equal(hasMerchantPlanFeature('growth', feature), false);
     assert.equal(hasMerchantPlanFeature('multi_location', feature), true);
   }
-  for (const feature of [...growthFeatures, 'multiLocation', 'advancedProductInsights']) {
+  for (const feature of [...growthFeatures, 'multiLocation']) {
     assert.equal(hasMerchantPlanFeature('unknown', feature), false, `Unknown plans must not include ${feature}`);
   }
 });

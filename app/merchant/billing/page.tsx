@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BadgeCheck, CalendarDays, CircleDollarSign, CreditCard, Loader2, Store } from 'lucide-react';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 import { supabase } from '@/lib/supabaseClient';
 import {
   calculateMerchantMonthlyPrice,
@@ -117,7 +117,6 @@ const merchantFeatures: Record<string, { label: string; href: string }> = {
   cashFlowForecast: { label: '30-day cash-flow forecast', href: '/merchant/finance' },
   staffTaskLists: { label: 'Shift checklists and task completion', href: '/merchant/operations' },
   riderTracking: { label: 'Active-delivery rider location', href: '/merchant/network?section=orders' },
-  advancedProductInsights: { label: 'Product-view insights and personalized offers', href: '/merchant/dashboard#customer-insights' },
   multiLocation: { label: 'Multi-location management', href: '/merchant/business' }
 };
 
@@ -262,7 +261,7 @@ export default function MerchantBillingPage() {
     let active = true;
     async function loadBilling() {
       try {
-        const clients = [supabase, marketSupabase].filter((client): client is NonNullable<typeof client> => client !== null);
+        const clients = [supabase, merchantSupabase].filter((client): client is NonNullable<typeof client> => client !== null);
         if (clients.length === 0) throw new Error('Merchant sign-in is not configured on this site.');
         const sessions = await Promise.all(clients.map(client => client.auth.getSession()));
         const tokens = [...new Set(sessions.map(result => result.data.session?.access_token).filter((value): value is string => Boolean(value)))];
@@ -706,7 +705,7 @@ export default function MerchantBillingPage() {
         {error && (
           <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
             {error}
-            {!signedIn && <Link href="/merchant/portal/login" className="ml-2 font-black underline">Sign in</Link>}
+            {!signedIn && <Link href="/merchant/network" className="ml-2 font-black underline">Sign in</Link>}
           </div>
         )}
         {message && <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-950">{message}</div>}
@@ -731,7 +730,7 @@ export default function MerchantBillingPage() {
           {!loading && !signedIn && !error && (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-6 text-slate-600">
               Sign in with the verified owner account to see your offer, trial dates, and invoices.
-              <Link href="/merchant/portal/login" className="ml-2 font-black text-primary underline">Sign in</Link>
+              <Link href="/merchant/network" className="ml-2 font-black text-primary underline">Sign in</Link>
             </div>
           )}
 

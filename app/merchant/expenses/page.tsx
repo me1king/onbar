@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Plus, ReceiptText } from 'lucide-react';
-import { marketSupabase } from '@/lib/marketSupabaseClient';
+import { merchantSupabase } from '@/lib/merchantSupabaseClient';
 
 type Location = { id: string; business_name: string; trading_name: string | null };
 type Expense = {
@@ -73,8 +73,8 @@ export default function MerchantExpensesPage() {
     let active = true;
     async function initialize() {
       try {
-        if (!marketSupabase) throw new Error('Merchant sign-in is not configured.');
-        const { data: { session }, error: sessionError } = await marketSupabase.auth.getSession();
+        if (!merchantSupabase) throw new Error('Merchant sign-in is not configured.');
+        const { data: { session }, error: sessionError } = await merchantSupabase.auth.getSession();
         if (sessionError) throw sessionError;
         if (!session?.access_token) throw new Error('Sign in with the verified email on your approved merchant application.');
         if (active) setToken(session.access_token);

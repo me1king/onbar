@@ -107,7 +107,6 @@ export default function UpdatesPage() {
             <div className="mt-3 flex flex-wrap gap-3 text-sm font-bold">
               <Link className="underline" href="/lord/updates">Manage platform updates</Link>
               <Link className="underline" href="/lord/merchant-pilots">Merchant billing offers</Link>
-              <Link className="underline" href="/lord/market">Marketplace offers</Link>
               <Link className="underline" href="/lord/coupons">Customer deals</Link>
             </div>
           </aside>

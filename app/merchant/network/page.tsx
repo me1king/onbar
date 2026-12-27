@@ -1619,7 +1619,7 @@ export default function OnBarPartnerNetworkPage() {
   const [performanceError, setPerformanceError] = useState('');
   const [performanceDays, setPerformanceDays] = useState<7 | 30>(7);
   const [selectedId, setSelectedId] = useState('');
-  const [section, setSection] = useState<Section>('sales');
+  const [section, setSection] = useState<Section>('orders');
   const [merchantAccentColor, setMerchantAccentColor] = useState(MERCHANT_ACCENT_PRESETS[0]);
   const [appearanceMessage, setAppearanceMessage] = useState('');
   const [appearanceBusy, setAppearanceBusy] = useState(false);
@@ -1800,9 +1800,9 @@ export default function OnBarPartnerNetworkPage() {
   }, [isFoodMerchant, isLiquorMerchant, section, staffRole]);
 
   useEffect(() => {
-    if (isFoodMerchant && !foodSections.some(item => item.id === section)) setSection('sales');
+    if (isFoodMerchant && !foodSections.some(item => item.id === section)) setSection('food-live');
     if (!isFoodMerchant && section !== 'inventory' && foodSections.some(item => item.id !== 'sales' && item.id !== 'settings' && item.id === section)) setSection('overview');
-    if (isLiquorMerchant && section !== 'inventory' && !liquorSections.some(item => item.id === section)) setSection('sales');
+    if (isLiquorMerchant && section !== 'inventory' && !liquorSections.some(item => item.id === section)) setSection('liquor-live');
     if (!isLiquorMerchant && section !== 'inventory' && liquorSections.some(item => item.id !== 'sales' && item.id !== 'settings' && item.id === section)) setSection('overview');
   }, [isFoodMerchant, isLiquorMerchant, section]);
 
@@ -1860,7 +1860,8 @@ export default function OnBarPartnerNetworkPage() {
     const params = new URLSearchParams(window.location.search);
     const requestedSection = params.get('section');
     const validSections: Section[] = ['sales', 'overview', 'orders', 'inventory', 'performance', 'incidents', 'business', 'alerts', 'riders', 'settings',
-      'food-live', 'food-menu', 'food-promotions', 'food-payments', 'food-history', 'food-reviews', 'food-business', 'food-staff'];
+      'food-live', 'food-menu', 'food-promotions', 'food-payments', 'food-history', 'food-reviews', 'food-business', 'food-staff',
+      'liquor-live', 'liquor-catalog', 'liquor-promotions', 'liquor-payments', 'liquor-history', 'liquor-reviews', 'liquor-compliance', 'liquor-hours'];
     if (requestedSection && validSections.includes(requestedSection as Section)) setSection(requestedSection as Section);
     setDeepLinkApplicationId(params.get('applicationId') || '');
     setDeepLinkOrderId(params.get('orderId') || '');
@@ -2731,6 +2732,10 @@ export default function OnBarPartnerNetworkPage() {
             <p className="text-xs font-black uppercase tracking-[0.25em] text-primary">OnBar Merchant Network</p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-900">Partner Workspace</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600">Sign in with a verified OnBar account using the same email address listed on your merchant application.</p>
+            <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-950">
+              <p className="font-black">The OnBar merchant offer</p>
+              <p className="mt-1">Approved beverage shops can receive eligible customer drink orders when the delivery location is within the shop’s approved service radius and the order matches its approved products and available stock. Keep your shop online and inventory current to receive eligible orders. Demand and order volume are not guaranteed.</p>
+            </div>
             <form onSubmit={signIn} className="mt-7 space-y-4">
               <label className="block text-sm font-bold text-slate-700">Email address
                 <Input type="email" autoComplete="email" required value={email} onChange={event => setEmail(event.target.value)} className="mt-2 h-12 rounded-xl" />
@@ -2934,6 +2939,36 @@ export default function OnBarPartnerNetworkPage() {
               <Button type="button" variant="outline" onClick={() => setNewOrderAlert(false)} className="rounded-lg">Dismiss</Button>
             </div>
           </div>
+        )}
+
+        {!loading && overview && selected?.application.status === 'approved' && (
+          <section className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950 sm:p-6">
+            <div className="max-w-3xl">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-800">The OnBar merchant offer</p>
+              <h2 className="mt-1 text-lg font-black">Get matched with customers ordering nearby</h2>
+              <p className="mt-2 text-sm leading-6">
+                We route eligible customer orders to approved shops when the delivery address is within your service radius and the basket matches your approved products and available stock. Your queue shows the items and quantities assigned to your shop; an order may be shared across nearby shops. Keep your hours, compliance documents and stock current. Order volume depends on customer demand and is not guaranteed.
+              </p>
+              <p className="mt-2 text-xs font-bold">
+                Service area: {selected.application.delivery_radius_km
+                  ? `${selected.application.delivery_radius_km} km from ${selected.application.town || selected.application.business_name}`
+                  : 'Not set — contact OnBar to configure your delivery radius'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              onClick={() => setSection(isFoodMerchant ? 'food-live' : isLiquorMerchant ? 'liquor-live' : 'orders')}
+              className="shrink-0 rounded-xl bg-emerald-800 font-black text-white hover:bg-emerald-900"
+            >
+              <Truck size={16} className="mr-2" /> View my orders
+            </Button>
+            <Link
+              href="/merchant/billing"
+              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-800 px-4 py-2 text-sm font-bold text-emerald-900 hover:bg-emerald-100"
+            >
+              View plans and written offers
+            </Link>
+          </section>
         )}
 
         {overview && <nav className={`mb-6 flex gap-2 overflow-x-auto pb-1 ${isFoodMerchant || isLiquorMerchant ? 'border-b border-white/10' : ''}`} aria-label="Merchant workspace sections">
@@ -3335,7 +3370,7 @@ export default function OnBarPartnerNetworkPage() {
         {!loading && overview && section === 'orders' && (
           <section className="space-y-4">
             {accessToken && ['owner', 'manager'].includes(staffRole) && <MerchantRiderTrackingPanel accessToken={accessToken} applicationId={application.id} />}
-            <div><h2 className="text-xl font-black text-slate-900">Assigned orders</h2><p className="mt-1 text-sm text-slate-500">Only orders linked to your traced products are shown.</p></div>
+            <div><h2 className="text-xl font-black text-slate-900">Nearby customer orders assigned to your shop</h2><p className="mt-1 text-sm text-slate-500">Orders are matched by delivery distance, approved products and available recorded stock. Each order shows only the items assigned to your shop.</p></div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
               <p className="text-xs font-bold text-slate-600">New-order sound: {orderSoundEnabled ? 'on' : 'off'}</p>
               <Button type="button" variant={orderSoundEnabled ? 'outline' : 'default'} aria-pressed={orderSoundEnabled} onClick={() => void toggleOrderSound()} className="rounded-lg">
@@ -3343,7 +3378,7 @@ export default function OnBarPartnerNetworkPage() {
                 {orderSoundEnabled ? 'Turn sound off' : 'Enable and test sound'}
               </Button>
             </div>
-            {!overview.orders.length && <div className="rounded-2xl bg-white p-10 text-center text-sm text-slate-500">No traced orders are currently assigned to this business.</div>}
+            {!overview.orders.length && <div className="rounded-2xl bg-white p-10 text-center text-sm leading-6 text-slate-600">No customer orders are assigned to this shop yet. Eligible orders appear here when customers order within your service radius and your shop is online with the requested products in available recorded stock.</div>}
             {overview.orders.map(order => {
               const latest = latestFulfillment(order.fulfillment);
               const nextEvents = (fulfillmentNext[latest] || []).filter(eventType =>

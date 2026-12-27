@@ -144,14 +144,6 @@ interface WorkspaceAccess {
     missingDocuments: Array<{ type: string; label: string }>;
     documentsDueAt: string | null;
   }>;
-  marketApplications: Array<{
-    id: string;
-    businessName: string;
-    status: string;
-    reviewNote: string | null;
-    submittedAt: string;
-    reviewedAt: string | null;
-  }>;
   riderApplication: {
     name: string | null;
     status: string;
@@ -286,7 +278,6 @@ export default function ProfilePage() {
     loading: true,
     error: null,
     merchantApplications: [],
-    marketApplications: [],
     riderApplication: null,
     riderApproved: false,
     riderName: null,
@@ -373,7 +364,6 @@ export default function ProfilePage() {
       });
       const result = await response.json() as {
         merchantApplications?: WorkspaceAccess['merchantApplications'];
-        marketApplications?: WorkspaceAccess['marketApplications'];
         riderApplication?: WorkspaceAccess['riderApplication'];
         riderApproved?: boolean;
         riderName?: string | null;
@@ -385,7 +375,6 @@ export default function ProfilePage() {
         loading: false,
         error: null,
         merchantApplications: result.merchantApplications || [],
-        marketApplications: result.marketApplications || [],
         riderApplication: result.riderApplication || null,
         riderApproved: result.riderApproved === true,
         riderName: result.riderName || null,
@@ -585,7 +574,6 @@ export default function ProfilePage() {
   }, [memberId, refreshWorkspaceAccess]);
 
   const hasWorkspaceProgress = workspaceAccess.merchantApplications.length > 0
-    || workspaceAccess.marketApplications.length > 0
     || Boolean(workspaceAccess.riderApplication)
     || workspaceAccess.riderApproved;
 
@@ -1130,31 +1118,6 @@ export default function ProfilePage() {
                                         )}
                                         {application.status === 'information_requested' && (
                                             <p className="mt-3 text-xs leading-5 text-amber-900">Use the review note above to prepare the requested information. If a secure document upload link was issued, it will be delivered to your application email.</p>
-                                        )}
-                                    </article>
-                                ))}
-                                {workspaceAccess.marketApplications.map(application => (
-                                    <article key={application.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-                                        <div className="flex flex-wrap items-start justify-between gap-3">
-                                            <div>
-                                                <p className="text-[10px] font-black uppercase tracking-wide text-slate-500">Market seller application</p>
-                                                <h3 className="mt-1 font-black text-slate-900">{application.businessName}</h3>
-                                            </div>
-                                            <ReviewProgress status={application.status} />
-                                        </div>
-                                        <p className="mt-3 text-xs text-slate-500">Submitted {new Date(application.submittedAt).toLocaleString()}{application.reviewedAt ? ` · Last reviewed ${new Date(application.reviewedAt).toLocaleString()}` : ''}</p>
-                                        {application.reviewNote && (
-                                            <p className={`mt-3 rounded-xl p-3 text-sm leading-5 ${application.status === 'information_requested' ? 'bg-amber-50 text-amber-950' : 'bg-slate-50 text-slate-700'}`}>
-                                                <strong>{application.status === 'information_requested' ? 'Information requested: ' : 'Review update: '}</strong>{application.reviewNote}
-                                            </p>
-                                        )}
-                                        {application.status === 'information_requested' && (
-                                            <Link href="/merchant/register" className="mt-3 inline-flex text-xs font-bold text-primary underline">Update your seller application</Link>
-                                        )}
-                                        {application.status === 'approved' && (
-                                            <Link href="/merchant/dashboard" className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-xs font-black uppercase tracking-wide text-white">
-                                                Open Merchant Studio
-                                            </Link>
                                         )}
                                     </article>
                                 ))}

@@ -38,7 +38,6 @@ export async function getMerchantPlanAccess(database: SupabaseClient, applicatio
     riderTracking: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'riderTracking'),
     cashFlowForecast: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'cashFlowForecast'),
     staffTaskLists: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'staffTaskLists'),
-    advancedProductInsights: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'advancedProductInsights'),
     multiLocation: accessActive && hasMerchantPlanFeature(plan?.id || 'starter', 'multiLocation')
   };
   return {

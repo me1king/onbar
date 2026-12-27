@@ -1,4 +1,4 @@
--- Allow AVIF files for new website image uploads while retaining existing formats.
+-- Allow AVIF files for optional site and waitlist media while retaining existing formats.
 BEGIN;
 
 UPDATE storage.buckets
