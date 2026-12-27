@@ -96,14 +96,21 @@ these migrations in order:
 5. `ADMIN_CONTROLS_MIGRATION.sql` (required for `public.settings`)
 6. `MERCHANT_PLAN_PRICING_MIGRATION.sql`
 
+For a single SQL Editor run instead, use
+`MERCHANT_BILLING_INSTALL_BUNDLE.sql`. It includes these six migrations in the
+same order and adds the bank-transfer extension after the pilot/payment tables
+are created. It checks that the required core and merchant application tables
+exist, then runs everything in one transaction. If a step fails, the bundle
+rolls back all its changes. Use the bundle or the individual files, not both.
+
 Do not run the pricing migration before admin settings; it checks for
 `public.settings` and aborts if that table is missing. If the admin controls
 migration was already applied, verify that the table exists before proceeding.
 The pricing migration installs the configured-price RPC that the plan checkout
 calls to create an invoice; without it, checkout stops before PayHero is asked
-to send a prompt. For bank-transfer checkout, also apply
-`MERCHANT_SUBSCRIPTION_BANK_TRANSFER_MIGRATION.sql` after steps 2 and 3, as
-documented above. New pilot offers have a fixed
+to send a prompt. When applying the individual files instead of the bundle,
+apply `MERCHANT_SUBSCRIPTION_BANK_TRANSFER_MIGRATION.sql` after steps 2 and 3
+for bank-transfer checkout. New pilot offers have a fixed
 35-day free trial and five weekly feedback reviews; existing accepted offers
 retain their originally agreed trial length when this updated migration is
 reapplied. Admins can open
