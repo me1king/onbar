@@ -24,6 +24,83 @@
   animation: merchant-checkout-enter 220ms ease-out both;
 }
 
+.merchant-light-terminal [class*="bg-[#1a1b1e]"],
+.merchant-light-terminal [class*="bg-[#18191c]"],
+.merchant-light-terminal [class~="bg-slate-900"],
+.merchant-light-terminal [class~="bg-slate-950"] {
+  background-color: #fff !important;
+  border-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+
+.merchant-light-terminal [class*="bg-[#111214]"] {
+  background-color: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+.merchant-light-terminal [class*="bg-white/5"],
+.merchant-light-terminal [class*="bg-white/[0.03]"] {
+  background-color: #f8fafc !important;
+}
+
+.merchant-light-terminal [class*="border-white/"] {
+  border-color: #e2e8f0 !important;
+}
+
+.merchant-light-terminal [class*="text-white"]:not([class*="bg-"]) {
+  color: #0f172a !important;
+}
+
+.merchant-light-terminal button[class*="text-white"],
+.merchant-light-terminal button [class*="text-white"],
+.merchant-light-terminal a[class*="bg-"][class*="text-white"],
+.merchant-light-terminal a[class*="bg-"] [class*="text-white"] {
+  color: #fff !important;
+}
+
+.merchant-light-terminal [class*="text-zinc-100"],
+.merchant-light-terminal [class*="text-zinc-200"],
+.merchant-light-terminal [class*="text-zinc-300"],
+.merchant-light-terminal [class*="text-zinc-400"],
+.merchant-light-terminal [class*="text-slate-200"],
+.merchant-light-terminal [class*="text-slate-300"],
+.merchant-light-terminal [class*="text-slate-400"] {
+  color: #475569 !important;
+}
+
+.merchant-light-terminal [class*="text-amber-100"],
+.merchant-light-terminal [class*="text-amber-200"],
+.merchant-light-terminal [class*="text-amber-300"],
+.merchant-light-terminal [class*="text-amber-400"] {
+  color: #92400e !important;
+}
+
+.merchant-light-terminal [class*="text-rose-100"],
+.merchant-light-terminal [class*="text-rose-200"],
+.merchant-light-terminal [class*="text-rose-300"] {
+  color: #9f1239 !important;
+}
+
+.merchant-light-terminal [class*="text-emerald-100"],
+.merchant-light-terminal [class*="text-emerald-200"],
+.merchant-light-terminal [class*="text-emerald-300"] {
+  color: #065f46 !important;
+}
+
+.merchant-light-terminal [class*="bg-amber-400/5"],
+.merchant-light-terminal [class*="bg-amber-400/10"] {
+  background-color: #fffbeb !important;
+}
+
+.merchant-light-terminal [class*="bg-rose-400/10"] {
+  background-color: #fff1f2 !important;
+}
+
+.merchant-light-terminal [class*="bg-emerald-400/10"] {
+  background-color: #ecfdf5 !important;
+}
+
 @keyframes empty-cart-rise {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }

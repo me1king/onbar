@@ -1772,7 +1772,6 @@ export default function OnBarPartnerNetworkPage() {
   const isLiquorMerchant = Boolean(selected
     && selected.application.business_type === 'bar'
     && selected.application.vendor_type === 'retailer');
-  const isDarkTerminalHeader = isFoodMerchant || isLiquorMerchant;
   const allSections = isFoodMerchant
     ? foodSections
     : isLiquorMerchant
@@ -2847,18 +2846,18 @@ export default function OnBarPartnerNetworkPage() {
         '--primary-foreground': getContrastForeground(merchantAccentColor)
       } as CSSProperties}
     >
-      <header className={isFoodMerchant || isLiquorMerchant ? 'border-b border-white/10 bg-[#18191c]' : 'border-b border-slate-200 bg-white'}>
+      <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <div>
-            <p className={`text-xs font-black uppercase tracking-[0.25em] ${isFoodMerchant || isLiquorMerchant ? 'text-amber-400' : 'text-primary'}`}>{isFoodMerchant ? 'OnBar Food Partner' : isLiquorMerchant ? 'OnBar Liquor Retailer' : 'OnBar Merchant Network'}</p>
-            <h1 className={`mt-1 text-2xl font-black sm:text-3xl ${isFoodMerchant || isLiquorMerchant ? 'text-white' : 'text-slate-900'}`}>{isFoodMerchant || isLiquorMerchant ? 'Merchant Terminal' : 'Partner Workspace'}</h1>
+            <p className="text-xs font-black uppercase tracking-[0.25em] text-amber-700">{isFoodMerchant ? 'OnBar Food Partner' : isLiquorMerchant ? 'OnBar Liquor Retailer' : 'OnBar Merchant Network'}</p>
+            <h1 className="mt-1 text-2xl font-black text-slate-900 sm:text-3xl">{isFoodMerchant || isLiquorMerchant ? 'Merchant Terminal' : 'Partner Workspace'}</h1>
           </div>
           <div className="flex items-center gap-3">
-            <span className={`hidden text-sm sm:inline ${isDarkTerminalHeader ? 'text-zinc-300' : 'text-slate-600'}`}>{email}</span>
-            {selected && <span className={`rounded-full border px-3 py-1 text-[10px] font-black uppercase ${isDarkTerminalHeader ? 'border-amber-300/40 text-amber-300' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>{staffRole}</span>}
-            {staffRole === 'owner' && <Link href="/merchant/insights" className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Daily closeout</Link>}
-            <Link href={selected ? `/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}` : '/merchant/support'} className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Support & status</Link>
-            {staffRole === 'owner' && <Link href="/merchant/team" className={`hidden rounded-lg border px-3 py-2 text-xs font-bold sm:inline ${isDarkTerminalHeader ? 'border-white/30 text-slate-100 hover:bg-white/10' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Team</Link>}
+            <span className="hidden text-sm text-slate-600 sm:inline">{email}</span>
+            {selected && <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[10px] font-black uppercase text-amber-900">{staffRole}</span>}
+            {staffRole === 'owner' && <Link href="/merchant/insights" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:inline">Daily closeout</Link>}
+            <Link href={selected ? `/merchant/support?applicationId=${encodeURIComponent(selected.application.id)}` : '/merchant/support'} className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:inline">Support & status</Link>
+            {staffRole === 'owner' && <Link href="/merchant/team" className="hidden rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:inline">Team</Link>}
             <Button type="button" variant="outline" onClick={() => void signOut()} className="rounded-xl"><LogOut size={16} className="mr-2" /> Sign out</Button>
           </div>
         </div>
