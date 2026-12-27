@@ -32,6 +32,8 @@ export default function Contact() {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
+    orderId: "",
+    customerPhone: "",
     subject: "",
     message: "",
     category: contactTopics[0],
@@ -60,6 +62,8 @@ export default function Contact() {
         body: JSON.stringify({
           name: formData.name,
           email: formData.email,
+          orderId: formData.orderId,
+          customerPhone: formData.customerPhone,
           subject: formData.subject,
           message: formData.message,
           category: formData.category,
@@ -85,6 +89,8 @@ export default function Contact() {
       setFormData({
         name: "",
         email: "",
+        orderId: "",
+        customerPhone: "",
         subject: "",
         message: "",
         category: contactTopics[0],
@@ -260,6 +266,39 @@ export default function Contact() {
                           autoComplete="name"
                           className="bg-background border-slate-100 py-6 rounded-xl"
                         />
+                      </div>
+
+                      <div className="space-y-3 rounded-2xl border border-slate-100 bg-slate-50/60 p-5">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">Link an order (optional)</p>
+                        <p className="text-xs leading-5 text-slate-500">Enter the order number and the phone number used at checkout. We link the case only when both match.</p>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <label htmlFor="orderId" className="text-[10px] font-black uppercase tracking-widest text-slate-400">Order number</label>
+                            <Input
+                              id="orderId"
+                              name="orderId"
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={formData.orderId}
+                              onChange={handleInputChange}
+                              className="rounded-xl border-slate-100 bg-background py-6"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <label htmlFor="customerPhone" className="text-[10px] font-black uppercase tracking-widest text-slate-400">Checkout phone</label>
+                            <Input
+                              id="customerPhone"
+                              name="customerPhone"
+                              type="tel"
+                              autoComplete="tel"
+                              maxLength={24}
+                              value={formData.customerPhone}
+                              onChange={handleInputChange}
+                              className="rounded-xl border-slate-100 bg-background py-6"
+                            />
+                          </div>
+                        </div>
                       </div>
 
                       <div className="space-y-2 text-left">

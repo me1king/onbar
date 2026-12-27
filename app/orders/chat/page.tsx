@@ -26,13 +26,20 @@ type ChatResponse = {
   nextCursor: string | null;
 };
 
+class OrderChatRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'OrderChatRequestError';
+  }
+}
+
 async function getJson<T>(path: string, token: string): Promise<T> {
   const response = await fetch(path, {
     headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store'
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Order chat could not be loaded.');
+  if (!response.ok) throw new OrderChatRequestError(result.error || 'Order chat could not be loaded.', response.status);
   return result as T;
 }
 
@@ -53,6 +60,7 @@ export default function OrderChatPage() {
   const [hasMore, setHasMore] = useState(false);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [popupMode, setPopupMode] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -77,6 +85,7 @@ export default function OrderChatPage() {
       const params = new URLSearchParams(window.location.search);
       const id = params.get('orderId') || '';
       const selectedApplicationId = params.get('applicationId') || '';
+      setPopupMode(params.get('popup') === '1');
       if (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))) {
         setError('This order chat link is incomplete or invalid.');
         setLoading(false);
@@ -98,16 +107,22 @@ export default function OrderChatPage() {
       setToken(session.access_token);
       try {
         if (selectedApplicationId) {
-          await loadThread(session.access_token, id, selectedApplicationId);
-          if (!active) return;
           try {
+            await loadThread(session.access_token, id, selectedApplicationId);
+            if (!active) return;
+          } catch (loadError) {
+            if (!(loadError instanceof OrderChatRequestError) || loadError.status !== 404) throw loadError;
             const result = await getJson<{ merchants: Merchant[] }>(
               `/api/order-chat?orderId=${encodeURIComponent(id)}`,
               session.access_token
             );
-            if (active) setMerchants(result.merchants || []);
-          } catch {
-            // Merchants do not receive the customer's merchant-selection list.
+            if (!active) return;
+            if (result.merchants?.length) {
+              setMerchants(result.merchants);
+              setNotice('That saved link no longer matches an available merchant. Choose the business that handled your order.');
+            } else {
+              setError('No merchant has been assigned to this order chat yet. Please contact OnlineBar support if this continues.');
+            }
           }
         } else {
           const result = await getJson<{ merchants: Merchant[] }>(
@@ -214,18 +229,20 @@ export default function OrderChatPage() {
   const canSelectMerchant = !applicationId && merchants.length > 0;
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+    <main className={popupMode
+      ? 'min-h-full bg-slate-50 px-3 py-3 text-slate-900 sm:px-4'
+      : 'min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6'}>
       <div className="mx-auto max-w-3xl space-y-5">
-        <Link
+        {!popupMode && <Link
           href={role === 'merchant'
             ? `/merchant/network?applicationId=${encodeURIComponent(applicationId)}&orderId=${encodeURIComponent(orderId)}`
             : '/profile'}
           className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft size={16} /> {role === 'merchant' ? 'Back to merchant orders' : 'Back to your account'}
-        </Link>
+        </Link>}
 
-        <header className="rounded-3xl bg-slate-900 p-6 text-white sm:p-8">
+        {!popupMode && <header className="rounded-3xl bg-slate-900 p-6 text-white sm:p-8">
           <div className="flex items-start gap-4">
             <div className="rounded-2xl bg-white/10 p-3"><MessageSquare size={24} /></div>
             <div>
@@ -236,7 +253,7 @@ export default function OrderChatPage() {
               </p>
             </div>
           </div>
-        </header>
+        </header>}
 
         {loading && <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="animate-spin" size={18} /> Loading order chat…</div>}
         {!loading && error && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
@@ -258,8 +275,11 @@ export default function OrderChatPage() {
 
         {!loading && !applicationId && !merchants.length && !error && (
           <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-6 text-slate-600">
-            No merchant chat is available for this order yet.
+            Chat opens when a merchant has been assigned to this order. If the order has been confirmed and this message remains, please contact OnlineBar support.
           </div>
+        )}
+        {!loading && notice && canSelectMerchant && (
+          <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{notice}</p>
         )}
 
         {!loading && applicationId && merchant && role && (

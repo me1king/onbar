@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useEffect, Suspense } from 'react';
+import { useMemo, useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import TacticalEventFeed from '@/components/admin/TacticalEventFeed';
@@ -189,6 +189,10 @@ function UploadContent() {
   const { settings } = useSettings();
   const searchParams = useSearchParams();
   const categoryScope = searchParams.get('category')?.trim().toLowerCase() || '';
+  const requestedEditId = Number(searchParams.get('id'));
+  const requestedEditProductId = Number.isSafeInteger(requestedEditId) && requestedEditId > 0
+      ? requestedEditId
+      : null;
   const isExtrasPage = categoryScope === 'extras';
   const scopedInitialForm = { ...initialForm, category: categoryScope || initialForm.category };
   const [form, setForm] = useState(scopedInitialForm);
@@ -451,7 +455,7 @@ function UploadContent() {
     }
   };
 
-  const startEditing = (product: Product) => {
+  const startEditing = useCallback((product: Product) => {
     const vStock: Record<string, string> = {};
     if (product.variant_stock) Object.entries(product.variant_stock).forEach(([k, v]) => vStock[k] = v.toString());
     const vPrices: Record<string, string> = {};
@@ -515,7 +519,13 @@ function UploadContent() {
     }
     fetchHubStock();
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
+
+  useEffect(() => {
+      if (!requestedEditProductId || editingId === requestedEditProductId) return;
+      const requestedProduct = products.find(product => product.id === requestedEditProductId);
+      if (requestedProduct) startEditing(requestedProduct);
+  }, [editingId, products, requestedEditProductId, startEditing]);
 
   const cancelEditing = () => {
     selectedImagePreviews.forEach(URL.revokeObjectURL);

@@ -74,6 +74,13 @@ export type MerchantBillingCopy = {
   supportMessage: string;
   planBenefits: Record<MerchantBillingPlanId, string[]>;
   planMonthlyPricesKes: Record<MerchantBillingPlanId, number>;
+  bankTransfer: {
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    branch: string;
+    instructions: string;
+  };
 };
 
 export const DEFAULT_MERCHANT_BILLING_COPY: MerchantBillingCopy = {
@@ -87,6 +94,13 @@ export const DEFAULT_MERCHANT_BILLING_COPY: MerchantBillingCopy = {
     starter: merchantBillingPlans[0].monthlyPriceKes,
     growth: merchantBillingPlans[1].monthlyPriceKes,
     multi_location: merchantBillingPlans[2].monthlyPriceKes
+  },
+  bankTransfer: {
+    bankName: '',
+    accountName: '',
+    accountNumber: '',
+    branch: '',
+    instructions: ''
   }
 };
 
@@ -113,13 +127,29 @@ export function normalizeMerchantBillingCopy(value: unknown): MerchantBillingCop
       ? saved
       : plan.monthlyPriceKes];
   })) as MerchantBillingCopy['planMonthlyPricesKes'];
+  const savedBankTransfer = record.bankTransfer && typeof record.bankTransfer === 'object'
+    && !Array.isArray(record.bankTransfer)
+    ? record.bankTransfer as Record<string, unknown>
+    : {};
+  const bankTransfer = {
+    bankName: typeof savedBankTransfer.bankName === 'string' ? savedBankTransfer.bankName.trim().slice(0, 120) : '',
+    accountName: typeof savedBankTransfer.accountName === 'string' ? savedBankTransfer.accountName.trim().slice(0, 120) : '',
+    accountNumber: typeof savedBankTransfer.accountNumber === 'string' ? savedBankTransfer.accountNumber.trim().slice(0, 64) : '',
+    branch: typeof savedBankTransfer.branch === 'string' ? savedBankTransfer.branch.trim().slice(0, 120) : '',
+    instructions: typeof savedBankTransfer.instructions === 'string' ? savedBankTransfer.instructions.trim().slice(0, 500) : ''
+  };
   return {
     supportMessage: typeof record.supportMessage === 'string' && record.supportMessage.trim()
       ? record.supportMessage.trim().slice(0, 500)
       : DEFAULT_MERCHANT_SUPPORT_MESSAGE,
     planBenefits,
-    planMonthlyPricesKes
+    planMonthlyPricesKes,
+    bankTransfer
   };
+}
+
+export function isMerchantBankTransferReady(details: MerchantBillingCopy['bankTransfer']) {
+  return Boolean(details.bankName.trim() && details.accountName.trim() && details.accountNumber.trim());
 }
 
 export const merchantPlanFeatures = {

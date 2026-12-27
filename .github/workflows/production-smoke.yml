@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22.15.0
 
-      - name: Check deployed storefront, admin login, and database readiness
+      - name: Check deployed database, storefront, admin login, catalog, and product image
         run: node scripts/production-smoke.mjs
         env:
           PRODUCTION_BASE_URL: ${{ secrets.PRODUCTION_BASE_URL }}

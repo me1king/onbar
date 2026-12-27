@@ -18,6 +18,7 @@ export function validateProductionOrigin(value) {
 
 export async function runProductionSmoke(baseUrl, fetchImplementation = fetch) {
     const origin = validateProductionOrigin(baseUrl);
+    let catalogImageUrl = null;
     const probes = [
         {
             path: '/api/ready',
@@ -33,6 +34,33 @@ export async function runProductionSmoke(baseUrl, fetchImplementation = fetch) {
         {
             path: '/lord/login',
             validate: response => response.headers.get('content-type')?.includes('text/html') === true
+        },
+        {
+            path: '/api/catalog/products?limit=1',
+            validate: async response => {
+                const result = await response.json();
+                const product = Array.isArray(result.products) ? result.products[0] : null;
+                const imageUrl = typeof product?.image_url === 'string' && product.image_url.trim()
+                    ? product.image_url.trim()
+                    : Array.isArray(product?.images)
+                        ? product.images.find(value => typeof value === 'string' && value.trim())?.trim()
+                        : null;
+                if (!imageUrl) return false;
+
+                let parsedImageUrl;
+                try {
+                    parsedImageUrl = new URL(imageUrl);
+                } catch {
+                    return false;
+                }
+                if (parsedImageUrl.protocol !== 'https:' || parsedImageUrl.username || parsedImageUrl.password
+                    || !parsedImageUrl.hostname.endsWith('.supabase.co')
+                    || !parsedImageUrl.pathname.startsWith('/storage/v1/object/public/onlinebar-assets/')) {
+                    return false;
+                }
+                catalogImageUrl = parsedImageUrl;
+                return true;
+            }
         }
     ];
 
@@ -49,6 +77,16 @@ export async function runProductionSmoke(baseUrl, fetchImplementation = fetch) {
         }
         results.push({ path: probe.path, status: response.status });
     }
+
+    const imageResponse = await fetchImplementation(catalogImageUrl, {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    });
+    if (!imageResponse.ok || !imageResponse.headers.get('content-type')?.toLowerCase().startsWith('image/')) {
+        throw new Error(`Production smoke failed for catalog product image (HTTP ${imageResponse.status}).`);
+    }
+    results.push({ path: catalogImageUrl.pathname, status: imageResponse.status });
     return results;
 }
 

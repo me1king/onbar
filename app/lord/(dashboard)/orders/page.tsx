@@ -137,6 +137,11 @@ export default function AdminOrdersPage() {
   const [manualOrder, setManualOrder] = React.useState<ManualOrderForm>(initialManualOrder);
   const [selectedOrders, setSelectedOrders] = React.useState<number[]>([]);
   const [selectedBulkStatus, setSelectedBulkStatus] = React.useState<MachineStatus | ''>('');
+
+  React.useEffect(() => {
+    const linkedOrderId = new URLSearchParams(window.location.search).get('order');
+    if (linkedOrderId && /^\d+$/.test(linkedOrderId)) setSearchQuery(linkedOrderId);
+  }, []);
   const [isBulkUpdating, setIsBulkUpdating] = React.useState(false);
   const [editingGiftOrderId, setEditingGiftOrderId] = React.useState<number | null>(null);
   const [giftMessageDraft, setGiftMessageDraft] = React.useState('');

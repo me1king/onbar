@@ -1581,6 +1581,50 @@ export default function AdminSettingsPage() {
                                 <p className="text-xs text-slate-500">{merchantBillingCopy.supportMessage.length}/500 characters</p>
                             </Card>
 
+                            <Card className="rounded-[3rem] border border-slate-100 p-8 bg-white shadow-sm space-y-5 text-left">
+                                <div>
+                                    <h2 className="text-xl font-black text-foreground uppercase">Merchant bank transfer details</h2>
+                                    <p className="mt-2 text-sm leading-6 text-slate-600">
+                                        These instructions are shown to verified merchant owners during checkout. A reported transfer remains pending until an administrator checks the bank statement and confirms it.
+                                    </p>
+                                </div>
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    {([
+                                        ['bankName', 'Bank name', 120],
+                                        ['accountName', 'Account name', 120],
+                                        ['accountNumber', 'Account number', 64],
+                                        ['branch', 'Branch (optional)', 120]
+                                    ] as const).map(([field, label, maxLength]) => (
+                                        <label key={field} className="block space-y-2">
+                                            <span className="text-xs font-black uppercase tracking-wide text-slate-700">{label}</span>
+                                            <Input
+                                                value={merchantBillingCopy.bankTransfer[field]}
+                                                onChange={event => setMerchantBillingCopy(current => ({
+                                                    ...current,
+                                                    bankTransfer: { ...current.bankTransfer, [field]: event.target.value }
+                                                }))}
+                                                maxLength={maxLength}
+                                                autoComplete="off"
+                                                className="h-11 rounded-xl border-slate-200 bg-slate-50"
+                                            />
+                                        </label>
+                                    ))}
+                                </div>
+                                <label className="block space-y-2">
+                                    <span className="text-xs font-black uppercase tracking-wide text-slate-700">Transfer instructions (optional)</span>
+                                    <textarea
+                                        value={merchantBillingCopy.bankTransfer.instructions}
+                                        onChange={event => setMerchantBillingCopy(current => ({
+                                            ...current,
+                                            bankTransfer: { ...current.bankTransfer, instructions: event.target.value }
+                                        }))}
+                                        rows={3}
+                                        maxLength={500}
+                                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-900"
+                                    />
+                                </label>
+                            </Card>
+
                             <Card className="rounded-[3rem] border border-slate-100 p-8 bg-white shadow-sm space-y-8 text-left">
                                 <div>
                                     <h2 className="text-xl font-black text-foreground uppercase">Merchant plan benefits</h2>

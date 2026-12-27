@@ -566,12 +566,17 @@ export default function MerchantPilotsPage() {
                             {' · '}<span className={invoice.status === 'pending' && invoice.due_date < dateOnly(new Date()) ? 'font-black text-rose-700' : 'font-semibold'}>{paymentStatus(invoice)}</span>
                             {invoice.payment_reference ? ` · ${invoice.payment_method?.toUpperCase()} ${invoice.payment_reference}` : ''}
                           </p>
+                          {invoice.status === 'pending' && invoice.payment_method === 'bank' && invoice.payment_reference && (
+                            <span className="mt-2 inline-flex rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-amber-950">
+                              Customer reported · unverified
+                            </span>
+                          )}
                           {invoice.note && <p className="mt-1 text-[11px] text-slate-500">{invoice.note}</p>}
                         </div>
                         {invoice.status === 'pending' && (
                           <div className="flex flex-wrap items-center gap-2">
                             <input value={paymentReferences[invoice.id] || ''} onChange={event => setPaymentReferences(current => ({ ...current, [invoice.id]: event.target.value }))} placeholder="Verified receipt / reference" maxLength={100} className="h-9 w-44 rounded-lg border border-slate-200 px-2 text-xs" />
-                            <select value={paymentMethods[invoice.id] || 'mpesa'} onChange={event => setPaymentMethods(current => ({ ...current, [invoice.id]: event.target.value as PilotInvoice['payment_method'] }))} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs">
+                            <select value={paymentMethods[invoice.id] || invoice.payment_method || 'mpesa'} onChange={event => setPaymentMethods(current => ({ ...current, [invoice.id]: event.target.value as PilotInvoice['payment_method'] }))} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs">
                               <option value="mpesa">M-Pesa</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option>
                             </select>
                             <Button type="button" disabled={working !== null} onClick={() => void updateInvoice(invoice, 'mark_paid')} className="h-9 rounded-lg px-3 text-xs">Mark paid</Button>

@@ -79,11 +79,19 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     const settings = initialSettings || hookSettings;
     const [mounted, setMounted] = useState(false);
     const [newsletterVisible, setNewsletterVisible] = useState(false);
+    const [compactOrderChat, setCompactOrderChat] = useState(false);
     const [activeTheme, setActiveTheme] = useState<ThemeColors>(settings.theme_config);
 
     useEffect(() => {
         setMounted(true);
     }, []);
+
+    useEffect(() => {
+        setCompactOrderChat(
+            pathname === '/orders/chat'
+            && new URLSearchParams(window.location.search).get('popup') === '1'
+        );
+    }, [pathname]);
 
     useEffect(() => {
         setActiveTheme(settings.theme_config);
@@ -175,6 +183,8 @@ function ShieldContent({ children, initialSettings }: { children: React.ReactNod
     const isRider = pathname?.startsWith('/rider/');
     const isFocusedQuiz = pathname === '/find-your-pour';
     const suppressFloatingLaunchers = newsletterVisible || pathname?.startsWith('/profile') === true;
+
+    if (compactOrderChat) return <div className="min-h-full">{children}</div>;
 
     if (isAdmin) {
         return <main className="flex-grow">{children}</main>;

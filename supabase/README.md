@@ -8,6 +8,22 @@ the public `onlinebar-assets` bucket. Ensure the bucket setup from
 been applied to the same Supabase project as the deployment. Product photo
 uploads do not require the separate AVIF image support migration.
 
+## Order-linked support cases
+
+After the core orders and `support_tickets` tables exist, apply
+`ORDER_LINKED_SUPPORT_MIGRATION.sql`. The public contact form links a case only
+when the submitted order number and checkout phone match an existing order.
+The customer-facing response does not reveal order details.
+
+## Merchant subscription bank transfers
+
+After applying `MERCHANT_PILOT_BILLING_MIGRATION.sql` and
+`MERCHANT_SUBSCRIPTION_PAYMENTS_MIGRATION.sql`, apply
+`MERCHANT_SUBSCRIPTION_BANK_TRANSFER_MIGRATION.sql`. Configure the bank
+instructions in Admin → Settings → Merchant plans. A merchant-submitted
+reference is an unverified claim only; an administrator must confirm the
+bank statement and mark the invoice paid before subscription access is enabled.
+
 ## Find Your Pour quiz experiments
 
 After applying `DRINK_QUIZ_MIGRATION.sql` and

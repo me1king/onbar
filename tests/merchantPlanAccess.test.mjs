@@ -135,6 +135,27 @@ test('merchant billing price normalization accepts safe configured prices and re
   assert.equal(normalizeMerchantBillingCopy(null).planMonthlyPricesKes.growth, 5500);
 });
 
+test('merchant billing normalizes optional bank transfer details and enables only complete instructions', () => {
+  const { normalizeMerchantBillingCopy, isMerchantBankTransferReady } = loadModule('merchantBilling.ts');
+  const incomplete = normalizeMerchantBillingCopy({
+    bankTransfer: { bankName: '  Example Bank  ', accountNumber: ' 123 ' }
+  });
+  assert.equal(incomplete.bankTransfer.bankName, 'Example Bank');
+  assert.equal(isMerchantBankTransferReady(incomplete.bankTransfer), false);
+
+  const ready = normalizeMerchantBillingCopy({
+    bankTransfer: {
+      bankName: 'Example Bank',
+      accountName: 'Online Bar Limited',
+      accountNumber: '1234567890',
+      branch: 'Nairobi',
+      instructions: 'Use the invoice number as payment reference.'
+    }
+  });
+  assert.equal(isMerchantBankTransferReady(ready.bankTransfer), true);
+  assert.equal(ready.bankTransfer.instructions, 'Use the invoice number as payment reference.');
+});
+
 test('gross profit is withheld when any sold units lack recorded cost', () => {
   const { calculateMerchantGrossProfit, calculateMerchantOperatingProfit } = require('../lib/merchantProfit.mjs');
   assert.deepEqual(calculateMerchantGrossProfit([

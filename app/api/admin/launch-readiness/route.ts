@@ -107,7 +107,7 @@ export async function GET(request: Request) {
     }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
   }
 
-  const [databaseResult, storageResult, checklistResult, searchResult, forensicsResult, deliveryResult, whatsappResult] = await Promise.all([
+  const [databaseResult, storageResult, checklistResult, searchResult, forensicsResult, deliveryResult, whatsappResult, orderSupportResult] = await Promise.all([
     database.from('settings').select('key').limit(1),
     database.storage.listBuckets(),
     database.from('launch_readiness_items')
@@ -117,7 +117,8 @@ export async function GET(request: Request) {
     database.rpc('get_launch_search_insights', { p_days: days }),
     database.from('audit_logs').select('event_hash').limit(0),
     database.from('delivery_events').select('id').limit(0),
-    database.from('whatsapp_inbound_messages').select('message_id').limit(0)
+    database.from('whatsapp_inbound_messages').select('message_id').limit(0),
+    database.from('support_tickets').select('order_id').limit(0)
   ]);
 
   if (databaseResult.error) console.error('[LaunchReadiness] Database probe failed:', databaseResult.error);
@@ -127,6 +128,7 @@ export async function GET(request: Request) {
   if (forensicsResult.error) console.error('[LaunchReadiness] Forensics schema probe failed:', forensicsResult.error);
   if (deliveryResult.error) console.error('[LaunchReadiness] Delivery schema probe failed:', deliveryResult.error);
   if (whatsappResult.error) console.error('[LaunchReadiness] WhatsApp webhook schema probe failed:', whatsappResult.error);
+  if (orderSupportResult.error) console.error('[LaunchReadiness] Order-linked support schema probe failed:', orderSupportResult.error);
 
   const databaseCheck = {
     id: 'database-connection',
@@ -172,6 +174,15 @@ export async function GET(request: Request) {
       status: searchResult.error ? 'missing' : 'verified',
       detail: searchResult.error ? 'Run the launch-readiness migration and collect analytics-consented traffic.' : 'Search aggregates are available; no traffic yet is different from broken tracking.',
       blocker: false
+    },
+    {
+      id: 'order-linked-support',
+      label: 'Order-linked customer support',
+      status: orderSupportResult.error ? 'missing' : 'verified',
+      detail: orderSupportResult.error
+        ? 'Order-linked support is not installed; customer support tickets will not link to verified orders.'
+        : 'Support can store verified order references; phone verification and customer-safe responses still need an end-to-end test.',
+      blocker: false
     }
   ];
 
@@ -183,7 +194,8 @@ export async function GET(request: Request) {
     setupErrors: {
       ...(checklistResult.error ? { checklist: 'Run supabase/LAUNCH_READINESS_MIGRATION.sql in the production Supabase project.' } : {}),
       ...(searchResult.error ? { search: 'Run supabase/LAUNCH_READINESS_MIGRATION.sql and enable analytics consent before testing search tracking.' } : {}),
-      ...(whatsappResult.error ? { whatsappWebhook: 'Run supabase/WHATSAPP_INBOUND_WEBHOOK_MIGRATION.sql in the production Supabase project.' } : {})
+      ...(whatsappResult.error ? { whatsappWebhook: 'Run supabase/WHATSAPP_INBOUND_WEBHOOK_MIGRATION.sql in the production Supabase project.' } : {}),
+      ...(orderSupportResult.error ? { orderLinkedSupport: 'Run supabase/ORDER_LINKED_SUPPORT_MIGRATION.sql in the production Supabase project.' } : {})
     },
     ...(databaseResult.error ? { warning: 'Database connectivity is not healthy; readiness must remain blocked.' } : {})
   }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });

@@ -5,7 +5,7 @@ import { useWishlist } from "@/context/WishlistContext";
 import { getLocalSession } from "@/lib/localAuth";
 import { supabase } from "../../lib/supabaseClient";
 import Image from 'next/image';
-import { Menu, Search, ShoppingCart, Heart, X, Zap, Package, User as UserIcon, Bell, CheckCircle, ChevronRight, History, ArrowRight, MapPin } from "lucide-react";
+import { Menu, Search, ShoppingCart, Heart, X, Zap, Package, User as UserIcon, Bell, CheckCircle, ChevronRight, History, ArrowRight, MapPin, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
@@ -187,6 +187,7 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationNode[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [messageToast, setMessageToast] = useState<NotificationNode | null>(null);
   const [recentlyViewed, setRecentlyViewed] = useState<RecentView[]>([]);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
 
@@ -320,6 +321,9 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
                 if (!isMounted) return;
                 const newNode = payload.new as NotificationNode;
                 setNotifications(prev => [newNode, ...prev.slice(0, 9)]);
+                if (newNode.title === 'New message about an order' || newNode.title === 'New message from a merchant') {
+                    setMessageToast(newNode);
+                }
             })
             .on('postgres_changes', {
                 event: 'UPDATE',
@@ -343,6 +347,14 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
         }
     };
   }, [pathname]);
+
+  useEffect(() => {
+      if (!messageToast) return;
+      const timeout = window.setTimeout(() => {
+          setMessageToast(current => current?.id === messageToast.id ? null : current);
+      }, 8000);
+      return () => window.clearTimeout(timeout);
+  }, [messageToast]);
 
   // 🛡️ [STABILITY_NODE] Derive unread count from notifications state safely
   useEffect(() => {
@@ -425,6 +437,27 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
           : "bg-white/80 backdrop-blur-md border-b border-slate-100 shadow-sm"
       }`}
     >
+      {messageToast && (
+        <div role="status" aria-live="polite" className="fixed right-4 top-24 z-[2100] flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-200 bg-white p-4 text-left shadow-2xl">
+          <div className="rounded-xl bg-amber-100 p-2 text-amber-900"><MessageSquare size={18} /></div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-black text-slate-950">{messageToast.title}</p>
+            <p className="mt-1 text-xs leading-5 text-slate-600">{messageToast.message}</p>
+            {messageToast.action_url?.startsWith('/') && !messageToast.action_url.startsWith('//') && (
+              <Link
+                href={messageToast.action_url}
+                onClick={() => setMessageToast(null)}
+                className="mt-2 inline-block text-xs font-black text-amber-900 underline underline-offset-2"
+              >
+                Open conversation
+              </Link>
+            )}
+          </div>
+          <button type="button" onClick={() => setMessageToast(null)} aria-label="Dismiss message notification" className="rounded-full p-1 text-slate-500 hover:bg-slate-100">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <div className="container mx-auto px-4 max-[430px]:px-2 max-[360px]:px-2 sm:px-6 py-4 max-[360px]:py-3">
         <div className="flex items-center justify-between gap-2 max-[430px]:gap-1 max-[360px]:gap-1 lg:gap-4">
           <div className="flex items-center space-x-2 max-[430px]:space-x-1 max-[360px]:space-x-1 lg:space-x-4 shrink-0">

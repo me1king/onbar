@@ -24,6 +24,8 @@ import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { useAdmin } from '@/context/AdminContext';
 import { logAuditAction } from '@/lib/auditService';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
 interface UniversalItem {
     id: string;
@@ -41,6 +43,8 @@ interface UniversalItem {
 
 export default function SupportCaseManagement() {
     const { email: adminEmail } = useAdmin();
+    const pathname = usePathname();
+    const orderListPath = pathname?.startsWith('/admin/') ? '/admin/orders' : '/lord/orders';
     const [items, setItems] = React.useState<UniversalItem[]>([]);
     const [loading, setLoading] = React.useState(true);
     const [searchQuery, setSearchQuery] = React.useState('');
@@ -91,6 +95,7 @@ export default function SupportCaseManagement() {
                     metadata: {
                         sla: t.sla_hours,
                         assigned_to: t.assigned_to,
+                        order_id: t.order_id,
                         paidMerchantPriority: String(t.category || '').startsWith('Merchant ·') && t.priority === 'High'
                     }
                 })),
@@ -353,6 +358,14 @@ export default function SupportCaseManagement() {
                                         <div className="pt-6 flex items-center gap-6 text-[9px] font-black uppercase text-slate-400 tracking-widest">
                                             <div className="flex items-center gap-2"><Clock size={12} /> Established {new Date(item.created_at).toLocaleString()}</div>
                                             {item.metadata?.sla ? <div className="flex items-center gap-2 text-rose-400"><AlertCircle size={12} /> SLA: {String(item.metadata.sla)}h Remaining</div> : null}
+                                            {item.type === 'Support' && Number.isSafeInteger(Number(item.metadata?.order_id)) && Number(item.metadata?.order_id) > 0 && (
+                                                <Link
+                                                    href={`${orderListPath}?order=${Number(item.metadata?.order_id)}`}
+                                                    className="text-primary underline-offset-2 hover:underline"
+                                                >
+                                                    Order #{Number(item.metadata?.order_id)}
+                                                </Link>
+                                            )}
                                         </div>
                                     </div>
                                 </div>

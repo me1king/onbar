@@ -3,6 +3,7 @@ import { isSameOriginRequest } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 import { getPublicBaseUrl } from '@/lib/utils';
 import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsurfMail.server';
+import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,6 +58,8 @@ export async function POST(request: Request) {
     message?: unknown;
     category?: unknown;
     website?: unknown;
+    orderId?: unknown;
+    customerPhone?: unknown;
   };
   try {
     body = await request.json() as typeof body;
@@ -70,6 +73,17 @@ export async function POST(request: Request) {
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   const category = typeof body.category === 'string' ? body.category : '';
   const website = typeof body.website === 'string' ? body.website.trim() : '';
+  const rawOrderId = typeof body.orderId === 'string'
+    ? body.orderId.trim()
+    : typeof body.orderId === 'number' && Number.isSafeInteger(body.orderId)
+      ? String(body.orderId)
+      : '';
+  const customerPhone = typeof body.customerPhone === 'string' ? body.customerPhone.trim() : '';
+  const hasOrderLink = rawOrderId.length > 0 || customerPhone.length > 0;
+  const orderId = rawOrderId && /^\d+$/.test(rawOrderId) && Number.isSafeInteger(Number(rawOrderId))
+    && Number(rawOrderId) > 0
+    ? Number(rawOrderId)
+    : null;
 
   if (website) {
     return NextResponse.json({ error: 'Please submit the form without filling in hidden fields.' }, { status: 400 });
@@ -82,6 +96,13 @@ export async function POST(request: Request) {
     || !categories.includes(category)
   ) {
     return NextResponse.json({ error: 'Check your name, email, topic, subject, and message before sending.' }, { status: 400 });
+  }
+  if (hasOrderLink && (!orderId || !customerPhone || customerPhone.length > 24)) {
+    return NextResponse.json({ error: 'To link an order, enter a valid order number and the phone used at checkout.' }, { status: 400 });
+  }
+  const normalizedSubmittedPhone = hasOrderLink ? normalizeTicketPhoneNumber(customerPhone) : null;
+  if (hasOrderLink && !normalizedSubmittedPhone) {
+    return NextResponse.json({ error: 'Enter the checkout phone in a valid international or local format.' }, { status: 400 });
   }
 
   const database = createServerSupabaseClient();
@@ -100,21 +121,42 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Too many messages were sent from this connection. Please try again in 15 minutes.' }, { status: 429 });
   }
 
-  const { data: ticket, error: ticketError } = await database.from('support_tickets')
-    .insert({
+  if (hasOrderLink && orderId && normalizedSubmittedPhone) {
+    const { data: order, error: orderError } = await database.from('orders')
+      .select('id,customer_phone')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (orderError) {
+      console.error('[ContactMessage] Could not verify the requested order link:', orderError);
+      return NextResponse.json({ error: 'The order could not be verified right now. Please try again shortly.' }, { status: 503 });
+    }
+    if (!order || normalizeTicketPhoneNumber(String(order.customer_phone || '')) !== normalizedSubmittedPhone) {
+      return NextResponse.json({ error: 'That order number and checkout phone could not be matched.' }, { status: 404 });
+    }
+  }
+
+  const ticketRecord = {
       customer_name: name,
       customer_email: email,
       subject,
       description: message,
       category,
       priority: 'Medium',
-      status: 'Open'
-    })
+      status: 'Open',
+      ...(hasOrderLink && orderId ? { order_id: orderId } : {})
+  };
+  const { data: ticket, error: ticketError } = await database.from('support_tickets')
+    .insert(ticketRecord)
     .select('id')
     .single();
 
   if (ticketError || !ticket) {
     console.error('[ContactMessage] Could not save support ticket:', ticketError);
+    if (ticketError?.code === 'PGRST204' || ticketError?.code === '42703') {
+      return NextResponse.json({
+        error: 'Order-linked support is not installed yet. Apply supabase/ORDER_LINKED_SUPPORT_MIGRATION.sql.'
+      }, { status: 503 });
+    }
     return NextResponse.json({ error: 'Your message could not be saved. Please try again or contact us directly.' }, { status: 503 });
   }
 
@@ -139,11 +181,12 @@ export async function POST(request: Request) {
           <p><b>Ticket:</b> ${escapeHtml(ticket.id)}</p>
           <p><b>Topic:</b> ${escapeHtml(category)}</p>
           <p><b>From:</b> ${escapeHtml(name)} &lt;${escapeHtml(email)}&gt;</p>
+          ${orderId ? `<p><b>Order:</b> #${orderId}</p>` : ''}
           <p><b>Subject:</b> ${escapeHtml(subject)}</p>
           <div style="white-space:pre-wrap;background:#f5f7fa;border-radius:12px;padding:16px;margin:20px 0">${escapeHtml(message)}</div>
           <a href="${escapeHtml(getPublicBaseUrl())}/lord/support" style="display:inline-block;background:#f5a000;color:#101827;text-decoration:none;font-weight:bold;padding:12px 18px;border-radius:10px">Open support workspace</a>
         </div>`,
-        text: `Online Bar · New support enquiry\nTicket: ${ticket.id}\nTopic: ${category}\nFrom: ${name} <${email}>\nSubject: ${subject}\n\n${message}\n\nOpen support workspace: ${getPublicBaseUrl()}/lord/support`,
+        text: `Online Bar · New support enquiry\nTicket: ${ticket.id}\nTopic: ${category}\nFrom: ${name} <${email}>\n${orderId ? `Order: #${orderId}\n` : ''}Subject: ${subject}\n\n${message}\n\nOpen support workspace: ${getPublicBaseUrl()}/lord/support`,
         idempotencyKey: `support-ticket-${ticket.id}`
       });
       emailSent = true;

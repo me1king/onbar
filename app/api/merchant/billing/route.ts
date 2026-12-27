@@ -268,12 +268,17 @@ export async function POST(request: Request) {
       ok: true,
       invoice: {
         id: invoice.id,
+        enrollment_id: invoice.enrollment_id,
         invoice_number: invoice.invoice_number,
+        invoice_type: invoice.invoice_type,
         amount_kes: Number(invoice.amount_kes),
         due_date: invoice.due_date,
         period_start: invoice.period_start,
         period_end: invoice.period_end,
-        status: invoice.status
+        status: invoice.status,
+        payment_reference: invoice.payment_reference,
+        payment_method: invoice.payment_method,
+        note: invoice.note
       }
     }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   }
@@ -308,7 +313,7 @@ export async function POST(request: Request) {
     const enrollmentIds = (enrollments || []).map(enrollment => enrollment.id);
     const { data: invoice, error: invoiceError } = enrollmentIds.length
       ? await database.from('merchant_pilot_invoices')
-        .select('id,enrollment_id,amount_kes,status,invoice_number')
+        .select('id,enrollment_id,amount_kes,status,invoice_number,payment_reference,payment_method')
         .eq('id', invoiceId)
         .in('enrollment_id', enrollmentIds)
         .maybeSingle()
@@ -317,6 +322,9 @@ export async function POST(request: Request) {
     if (!invoice) return NextResponse.json({ error: 'That invoice is not linked to your verified merchant account.' }, { status: 404 });
     if (invoice.status !== 'pending') {
       return NextResponse.json({ error: 'Only pending invoices can be paid online.' }, { status: 409 });
+    }
+    if (invoice.payment_reference || invoice.payment_method) {
+      return NextResponse.json({ error: 'A payment report already exists for this invoice. Contact OnlineBar before using another payment method.' }, { status: 409 });
     }
 
     const callbackSecret = randomBytes(32).toString('hex');
@@ -385,6 +393,72 @@ export async function POST(request: Request) {
       console.error('[MerchantBilling] PayHero subscription prompt result is uncertain:', error);
       return NextResponse.json({ error: 'PayHero could not confirm whether the prompt started. Check your phone before retrying or contact OnlineBar.' }, { status: 503 });
     }
+  }
+
+  if (body.action === 'report_bank_transfer') {
+    const invoiceId = typeof body.invoiceId === 'string' ? body.invoiceId : '';
+    const paymentReference = typeof body.paymentReference === 'string' ? body.paymentReference.trim() : '';
+    if (!uuidPattern.test(invoiceId) || paymentReference.length < 3 || paymentReference.length > 100
+      || /[\u0000-\u001f\u007f]/.test(paymentReference)) {
+      return NextResponse.json({ error: 'Enter the invoice and bank transfer reference exactly as shown by your bank.' }, { status: 400 });
+    }
+
+    const database: SupabaseClient = createClient(configuration.url, configuration.serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const ownedResult = await getOwnedApprovedApplications(database, user.id, email);
+    if (ownedResult.error) return serviceUnavailable('Your approved business locations could not be loaded.', ownedResult.error);
+    const applicationIds = (ownedResult.applications || []).map(application => application.id);
+    if (!applicationIds.length) return NextResponse.json({ error: 'No approved merchant location is linked to this owner account.' }, { status: 403 });
+
+    const { data: enrollments, error: enrollmentsError } = await database
+      .from('merchant_pilot_enrollments')
+      .select('id')
+      .in('application_id', applicationIds);
+    if (enrollmentsError) return serviceUnavailable('Your subscription details could not be loaded.', enrollmentsError);
+    const enrollmentIds = (enrollments || []).map(enrollment => enrollment.id);
+    const { data: invoice, error: invoiceError } = enrollmentIds.length
+      ? await database.from('merchant_pilot_invoices')
+        .select('id,status,payment_reference,payment_method')
+        .eq('id', invoiceId)
+        .in('enrollment_id', enrollmentIds)
+        .maybeSingle()
+      : { data: null, error: null };
+    if (invoiceError) return serviceUnavailable('The invoice could not be loaded.', invoiceError);
+    if (!invoice) return NextResponse.json({ error: 'That invoice is not linked to your verified merchant account.' }, { status: 404 });
+    if (invoice.status !== 'pending') {
+      return NextResponse.json({ error: 'Only pending invoices can receive a bank transfer report.' }, { status: 409 });
+    }
+    if (invoice.payment_reference || invoice.payment_method) {
+      return NextResponse.json({ error: 'A payment report already exists for this invoice. Contact OnlineBar before retrying.' }, { status: 409 });
+    }
+
+    const { data: reportedInvoice, error: reportError } = await database.rpc('report_merchant_subscription_bank_transfer', {
+      p_invoice_id: invoice.id,
+      p_actor_user_id: user.id,
+      p_payment_reference: paymentReference
+    });
+    if (reportError) {
+      console.error('[MerchantBilling] Could not record merchant bank transfer report:', reportError);
+      if (reportError.code === 'P0001' || reportError.code === 'P0002') {
+        return NextResponse.json({ error: reportError.message }, { status: 409 });
+      }
+      if (reportError.code === 'PGRST202' || reportError.code === '42883') {
+        return NextResponse.json({
+          error: 'Merchant bank transfer reporting is not installed. Apply supabase/MERCHANT_SUBSCRIPTION_BANK_TRANSFER_MIGRATION.sql.'
+        }, { status: 503 });
+      }
+      return serviceUnavailable('Your bank transfer report could not be saved.', reportError);
+    }
+    if (!reportedInvoice || reportedInvoice.id !== invoice.id) {
+      console.error('[MerchantBilling] Bank transfer report RPC returned an invalid invoice:', reportedInvoice);
+      return NextResponse.json({ error: 'The transfer report could not be confirmed. Refresh billing before submitting again.' }, { status: 503 });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: 'Your bank transfer reference was recorded. The invoice remains pending until OnlineBar verifies the payment.'
+    }, { status: 202, headers: { 'Cache-Control': 'no-store' } });
   }
 
   if (body.action === 'submit_weekly_review') {

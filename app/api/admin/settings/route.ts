@@ -103,14 +103,21 @@ function isSettingUpdate(value: unknown): value is SettingUpdate {
     const config = update.value;
     const planBenefits = config.planBenefits;
     const planMonthlyPricesKes = config.planMonthlyPricesKes;
+    const bankTransfer = config.bankTransfer;
     const hasPlanPrices = planMonthlyPricesKes !== undefined;
+    const hasBankTransfer = bankTransfer !== undefined;
     if (typeof config.supportMessage !== 'string'
       || config.supportMessage.trim().length < 5
       || config.supportMessage.length > 500
       || !planBenefits || typeof planBenefits !== 'object' || Array.isArray(planBenefits)
-      || (hasPlanPrices && (!planMonthlyPricesKes || typeof planMonthlyPricesKes !== 'object' || Array.isArray(planMonthlyPricesKes)))) return false;
+      || (hasPlanPrices && (!planMonthlyPricesKes || typeof planMonthlyPricesKes !== 'object' || Array.isArray(planMonthlyPricesKes)))
+      || (hasBankTransfer && (!bankTransfer || typeof bankTransfer !== 'object' || Array.isArray(bankTransfer)))) return false;
     const benefitRecord = planBenefits as Record<string, unknown>;
     const priceRecord = hasPlanPrices ? planMonthlyPricesKes as Record<string, unknown> : {};
+    const bankRecord = hasBankTransfer ? bankTransfer as Record<string, unknown> : {};
+    if (hasBankTransfer && !['bankName', 'accountName', 'accountNumber', 'branch', 'instructions'].every(field =>
+      typeof bankRecord[field] === 'string'
+      && bankRecord[field].length <= (field === 'instructions' ? 500 : field === 'accountNumber' ? 64 : 120))) return false;
     return merchantBillingPlans.every(plan => {
       const benefits = benefitRecord[plan.id];
       return Array.isArray(benefits)
