@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { findMerchantStaffMembership } from '@/lib/merchantStaff.server';
 import { getMerchantPlanAccess } from '@/lib/merchantPlanAccess.server';
 import { normalizeMerchantBillingCopy } from '@/lib/merchantBilling';
+import { isMissingMerchantBillingSchema } from '@/lib/merchantSupport.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -144,14 +145,20 @@ export async function POST(request: Request) {
 
   const name = application.trading_name || application.business_name || user.user_metadata?.full_name || 'Merchant';
   let priority = 'Medium';
+  let priorityNotice: string | null = null;
   try {
     const planAccess = await getMerchantPlanAccess(clients.database, application.id);
     if (planAccess.accessSource === 'paid') priority = 'High';
   } catch (planError) {
-    console.error('[MerchantSupport] Could not verify paid-plan support priority:', planError);
-    return NextResponse.json({ error: 'Your subscription status could not be verified. The support request was not submitted.' }, { status: 503 });
+    if (isMissingMerchantBillingSchema(planError)) {
+      console.warn('[MerchantSupport] Billing migrations are missing; submitting the request at standard priority.');
+      priorityNotice = 'Merchant billing is not installed yet, so this request was submitted at standard priority.';
+    } else {
+      console.error('[MerchantSupport] Could not verify paid-plan support priority:', planError);
+      return NextResponse.json({ error: 'Your subscription status could not be verified. The support request was not submitted.' }, { status: 503 });
+    }
   }
-  const { data: ticket, error } = await clients.database.from('support_tickets')
+  const { error } = await clients.database.from('support_tickets')
     .insert({
       user_id: user.id,
       customer_name: name,
@@ -161,12 +168,19 @@ export async function POST(request: Request) {
       category: `Merchant · ${category}`,
       priority,
       status: 'Open'
-    })
-    .select('id, subject, description, category, priority, status, admin_response, created_at, updated_at')
-    .single();
-  if (error || !ticket) {
+    });
+  if (error) {
     console.error('[MerchantSupport] Could not create merchant support ticket:', error);
-    return NextResponse.json({ error: 'The support request could not be saved.' }, { status: 503 });
+    const message = error.code === '42P01' || error.code === 'PGRST205'
+      ? 'Support ticket storage is not installed. OnlineBar must apply the support-ticket schema migration.'
+      : error.code === '42501'
+        ? 'Support ticket storage permissions are not configured. Contact OnlineBar support.'
+        : 'The support request could not be saved. Please contact OnlineBar through another support channel.';
+    return NextResponse.json({ error: message }, { status: 503 });
   }
-  return NextResponse.json({ ticket }, { status: 201, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+  return NextResponse.json({
+    submitted: true,
+    priority,
+    priorityNotice
+  }, { status: 201, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
 }

@@ -153,11 +153,19 @@ export default function MerchantSupportPage() {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(form)
       });
-      const data = await response.json() as { ticket?: SupportTicket; error?: string };
-      if (!response.ok || !data.ticket) throw new Error(data.error || 'The support request could not be submitted.');
+      const data = await response.json() as { submitted?: boolean; priorityNotice?: string | null; error?: string };
+      if (!response.ok || !data.submitted) throw new Error(data.error || 'The support request could not be submitted.');
       setForm({ subject: '', category: categories[0], description: '' });
-      await loadSupport(token, applicationId);
-      setMessage(`Support request ${data.ticket.id.slice(0, 8)} is now in the OnBar support queue.`);
+      setMessage(data.priorityNotice
+        ? `Your support request is in the OnBar support queue. ${data.priorityNotice}`
+        : 'Your support request is in the OnBar support queue.');
+      try {
+        await loadSupport(token, applicationId);
+      } catch (refreshError) {
+        setError(refreshError instanceof Error
+          ? `Your request was submitted, but the list could not refresh: ${refreshError.message}`
+          : 'Your request was submitted, but the list could not refresh.');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The support request could not be submitted.');
     } finally {
