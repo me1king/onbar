@@ -88,6 +88,7 @@ export function canAccessRoute(
 
     // Global Rules
     if (r === 'OWNER') return true;
+    if (permissions.is_administrator === true) return true;
 
     const permissionKeys: Record<Permission, string> = {
         CAN_VIEW_REVENUE: 'can_view_revenue',
@@ -115,7 +116,7 @@ export function canAccessRoute(
         [['/lord/staff'], 'CAN_MANAGE_STAFF'],
         [['/lord/audit'], 'CAN_VIEW_AUDIT_LOGS'],
         [['/lord/security', '/lord/settings', '/lord/ticketing', '/lord/experience', '/lord/concierge-trainer', '/lord/delivery-zones', '/lord/operations/vendors', '/lord/gamification'], 'CAN_MANAGE_SETTINGS'],
-        [['/lord/marketing', '/lord/growth', '/lord/broadcast', '/lord/blog', '/lord/content', '/lord/subscribers', '/lord/coupons', '/lord/spin-campaign', '/lord/media', '/lord/updates', '/lord/buzz', '/lord/leads', '/lord/affiliates'], 'CAN_MANAGE_MARKETING'],
+        [['/lord/marketing', '/lord/growth', '/lord/merchant-reel-studio', '/lord/broadcast', '/lord/blog', '/lord/content', '/lord/subscribers', '/lord/coupons', '/lord/spin-campaign', '/lord/media', '/lord/updates', '/lord/buzz', '/lord/leads', '/lord/affiliates'], 'CAN_MANAGE_MARKETING'],
         [['/lord/communications', '/lord/messages', '/lord/abandoned', '/lord/support', '/lord/customers', '/lord/waitlist', '/lord/reviews'], 'CAN_MANAGE_COMMUNICATIONS'],
         [['/lord/orders', '/lord/dispatch', '/lord/delivery', '/lord/riders', '/lord/operations/tasks', '/lord/operations', '/lord/traceability', '/lord/engraving-production'], 'CAN_MANAGE_ORDERS'],
         [        ['/lord/inventory', '/lord/forge', '/lord/souvenirs', '/lord/bites', '/lord/munchies', '/lord/warranty', '/lord/upload', '/lord/operations/sourcing', '/lord/operations/suppliers'], 'CAN_MANAGE_INVENTORY'],
