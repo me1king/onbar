@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { getAdminSession } from '@/lib/adminAccess.server';
-import { InvalidImageUploadError, normalizeImageToWebp } from '@/lib/imageStorage.server';
+import { InvalidProductImageError, validateProductImage } from '@/lib/productImageValidation.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -49,19 +49,21 @@ async function uploadProductImage(request: Request) {
     }
 
     let imageBytes: Buffer;
+    let extension: string;
     try {
-        imageBytes = await normalizeImageToWebp(Buffer.from(await file.arrayBuffer()), file.type);
+        imageBytes = Buffer.from(await file.arrayBuffer());
+        extension = validateProductImage(imageBytes, file.type);
     } catch (error) {
-        if (error instanceof InvalidImageUploadError) {
+        if (error instanceof InvalidProductImageError) {
             return NextResponse.json({ error: error.message }, { status: 400 });
         }
-        console.error('[ProductImage] Could not convert product photo to WebP:', error);
-        return NextResponse.json({ error: 'The product image could not be converted to WebP.' }, { status: 500 });
+        console.error('[ProductImage] Could not validate product photo:', error);
+        return NextResponse.json({ error: 'The product image could not be validated.' }, { status: 500 });
     }
 
-    const path = `products/${crypto.randomUUID()}.webp`;
+    const path = `products/${crypto.randomUUID()}.${extension}`;
     const { error } = await access.database.storage.from(BUCKET).upload(path, imageBytes, {
-        contentType: 'image/webp',
+        contentType: file.type,
         upsert: false
     });
     if (error) {
@@ -73,7 +75,7 @@ async function uploadProductImage(request: Request) {
             error: missingBucket
                 ? `The ${BUCKET} Storage bucket is missing. Run supabase/FINAL_ESTABLISHMENT_SQL.sql in Supabase.`
                 : unsupportedType
-                    ? 'The product image Storage bucket must allow image/webp. Update its allowed MIME types in Supabase Storage and try again.'
+                    ? `The product image Storage bucket must allow ${file.type}. Update its allowed MIME types in Supabase Storage and try again.`
                 : 'Product image storage is temporarily unavailable. Please try again.'
         }, { status: 503 });
     }

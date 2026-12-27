@@ -198,6 +198,7 @@ function UploadContent() {
   const [selectedImagePreviews, setSelectedImagePreviews] = useState<string[]>([]);
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRefreshingProducts, setIsRefreshingProducts] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [hubs, setHubs] = useState<Hub[]>([]);
   const [hubStock, setHubStock] = useState<Record<string, string>>({});
@@ -304,36 +305,42 @@ function UploadContent() {
     if (!editingId) setForm(prev => ({ ...prev, category: categoryScope || initialForm.category }));
   }, [categoryScope, editingId]);
 
-  const fetchProducts = async () => {
-    if (!supabase) return;
+  const fetchProducts = async (): Promise<boolean> => {
+    setIsRefreshingProducts(true);
     try {
-      const [productsResponse, hubRes] = await Promise.all([
-        fetch('/api/admin/products?scope=inventory', { cache: 'no-store' }),
-        supabase.from('hubs').select('id, name').eq('is_active', true)
-      ]);
+      const productsResponse = await fetch('/api/admin/products?scope=inventory', { cache: 'no-store' });
       const productResult = await productsResponse.json() as { products?: Product[]; error?: string };
       if (!productsResponse.ok || !Array.isArray(productResult.products)) {
         throw new Error(productResult.error || 'Could not load the product inventory.');
       }
-      if (hubRes.error) {
-        console.error('[ProductUpload] Could not load active hubs:', hubRes.error);
-        setMessage({ type: 'error', text: 'Products loaded, but active hubs could not be loaded. Hub stock assignment is unavailable.' });
-      }
       setProducts(productResult.products);
-      setHubs(hubRes.data || []);
+
+      if (supabase) {
+        const { data, error } = await supabase.from('hubs').select('id, name').eq('is_active', true);
+        if (error) {
+          console.error('[ProductUpload] Could not load active hubs:', error);
+          setMessage({ type: 'error', text: 'Products loaded, but active hubs could not be loaded. Hub stock assignment is unavailable.' });
+        } else {
+          setHubs(data || []);
+        }
+      } else {
+        setHubs([]);
+      }
+      return true;
     } catch (error) {
       console.error('[ProductUpload] Could not load product inventory:', error);
       setMessage({
         type: 'error',
         text: error instanceof Error ? error.message : 'Could not load the product inventory.'
       });
+      return false;
+    } finally {
+      setIsRefreshingProducts(false);
     }
   };
 
   useEffect(() => {
-    if (supabase) {
-      fetchProducts();
-    }
+    void fetchProducts();
 
     (window as Window & { onTitanScan?: (sku: string) => void }).onTitanScan = (sku: string) => {
         setForm(prev => ({ ...prev, sku: sku }));
@@ -626,11 +633,15 @@ function UploadContent() {
       productSaved = true;
 
       await logAuditAction(email || 'admin', editingId ? 'UPDATE_PRODUCT' : 'CREATE_PRODUCT', { id: savedId, name: productData.name });
-      setMessage({ type: 'success', text: editingId ? `Product #${savedId} Refined & Saved!` : `Product #${savedId} Ingested to Cellar Hub!` });
-      setTimeout(() => setMessage(null), 4000);
       cancelEditing();
-      fetchProducts();
-      fetchProducts();
+      const refreshed = await fetchProducts();
+      if (!refreshed) {
+          setMessage(prev => ({
+              type: 'error',
+              text: `Product #${savedId} was saved, but the inventory could not be refreshed. ${prev?.text || 'Press refresh to try again.'}`
+          }));
+          return;
+      }
       setMessage({ type: 'success', text: 'Grid Node Synchronized!' });
       setTimeout(() => setMessage(null), 3000);
     } catch (err: unknown) {
@@ -1398,7 +1409,9 @@ function UploadContent() {
                           <h2 className="text-xl font-black text-foreground uppercase tracking-tighter leading-none">{isExtrasPage ? 'Extras Inventory' : 'Cellar Inventory'}</h2>
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-2">{visibleProducts.length} Products</p>
                       </div>
-                      <button onClick={fetchProducts} className="text-slate-300 hover:text-primary transition-colors"><RefreshCcw size={16} /></button>
+                      <button type="button" onClick={() => void fetchProducts()} disabled={isRefreshingProducts} aria-label="Refresh inventory" title="Refresh inventory" className="text-slate-300 hover:text-primary transition-colors disabled:cursor-wait">
+                          <RefreshCcw size={16} className={isRefreshingProducts ? 'animate-spin' : ''} />
+                      </button>
                   </div>
                   <div className="flex-1 overflow-y-auto divide-y divide-slate-50 no-scrollbar">
                       {visibleProducts.map(p => (
