@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowDown, ArrowRight, Gift, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowRight, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatPrice, normalizeImage } from '@/lib/utils';
 import { supabase } from '@/lib/supabaseClient';
@@ -100,7 +100,7 @@ export default function NeuralHero() {
                 <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
                     <div className="min-w-0 space-y-7 sm:space-y-9">
                         <div className={`inline-flex max-w-full items-center gap-2 rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-[0.18em] shadow-sm sm:text-xs sm:tracking-[0.22em] ${christmasMode ? 'border-amber-800/20 bg-white/75 text-emerald-900' : 'border-amber-300/70 bg-white/80 text-amber-800'}`}>
-                            <Sparkles aria-hidden="true" className={`h-4 w-4 shrink-0 ${christmasMode ? 'text-amber-300' : 'text-amber-500'}`} />
+                            <Gift aria-hidden="true" className={`h-4 w-4 shrink-0 ${christmasMode ? 'text-amber-300' : 'text-amber-500'}`} />
                             {christmasMode ? 'Christmas at Online Bar' : homepage.hero_badge_text || 'Nairobi drinks, snacks & gifting'}
                         </div>
 
@@ -165,7 +165,7 @@ export default function NeuralHero() {
                                 <div aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
                                     <div className="h-40 w-40 rounded-full border border-white/70 bg-white/35 shadow-[0_20px_70px_-20px_rgba(120,53,15,0.3)] backdrop-blur-sm sm:h-60 sm:w-60" />
                                     <div className="absolute h-28 w-20 rounded-[1.25rem] border border-white/80 bg-gradient-to-br from-white/80 to-amber-100/80 shadow-xl rotate-[-8deg] sm:h-40 sm:w-28 sm:rounded-[1.75rem]" />
-                                    <Sparkles aria-hidden="true" className="absolute right-[17%] top-[17%] h-8 w-8 text-white sm:h-12 sm:w-12" />
+                                    <Gift aria-hidden="true" className="absolute right-[17%] top-[17%] h-8 w-8 text-white sm:h-12 sm:w-12" />
                                 </div>
                             )}
 

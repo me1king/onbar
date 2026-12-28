@@ -3,13 +3,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Moon, Sparkles, User } from 'lucide-react';
+import { Home, Moon, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
     { label: 'Home', icon: Home, href: '/' },
     { label: 'See Night', icon: Moon, href: '/concierge' },
-    { label: 'Build My Night', icon: Sparkles, href: '/build-the-night' },
+    { label: 'Build My Night', icon: Moon, href: '/build-the-night' },
     { label: 'My Bar', icon: User, href: '/profile' }
 ];
 

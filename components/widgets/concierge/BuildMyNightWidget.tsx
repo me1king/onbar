@@ -14,7 +14,7 @@ import {
     Package,
     Plus,
     ShoppingBag,
-    Sparkles,
+    CalendarDays,
     Users,
     Wine,
     Zap,
@@ -44,7 +44,7 @@ type PlannerStep = 0 | 1 | 2 | 3 | 4;
 type BuildMode = 'essential' | 'value' | 'premium';
 
 const OCCASIONS = [
-    { id: 'CELEBRATION', label: 'Celebration', icon: Sparkles, color: 'bg-amber-50 text-amber-700' },
+    { id: 'CELEBRATION', label: 'Celebration', icon: CalendarDays, color: 'bg-amber-50 text-amber-700' },
     { id: 'DATE_NIGHT', label: 'Date night', icon: Heart, color: 'bg-rose-50 text-rose-600' },
     { id: 'PARTY', label: 'House party', icon: Users, color: 'bg-indigo-50 text-indigo-600' },
     { id: 'DINNER', label: 'Dinner tonight', icon: Wine, color: 'bg-emerald-50 text-emerald-700' },
@@ -557,7 +557,7 @@ export default function BuildMyNightWidget({ compact = false, dismissible = fals
                     onClick={() => setPlannerVisible(true)}
                     className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
                 >
-                    <Sparkles size={16} aria-hidden="true" /> Show Build My Night
+                    <CalendarDays size={16} aria-hidden="true" /> Show Build My Night
                 </button>
             </section>
         ) : (
@@ -569,7 +569,7 @@ export default function BuildMyNightWidget({ compact = false, dismissible = fals
                 <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
                     <div className="max-w-2xl">
                         <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-amber-800">
-                            <Sparkles size={13} aria-hidden="true" /> Your night, thoughtfully planned
+                            <CalendarDays size={13} aria-hidden="true" /> Your night, thoughtfully planned
                         </div>
                         <h1 className="font-sans text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">Build my night</h1>
                         <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
@@ -584,7 +584,7 @@ export default function BuildMyNightWidget({ compact = false, dismissible = fals
                             variant="outline"
                             className="h-11 shrink-0 rounded-xl border-amber-300 bg-white px-4 text-sm font-semibold text-amber-900 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
                         >
-                            <Sparkles size={16} className="mr-2" aria-hidden="true" /> Surprise me
+                            <CalendarDays size={16} className="mr-2" aria-hidden="true" /> Surprise me
                         </Button>
                         {dismissible && (
                             <Button

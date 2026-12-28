@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Wine, Sparkles, Edit3, Check, Loader2 } from 'lucide-react';
+import { Wine, Edit3, Check, Loader2 } from 'lucide-react';
 import {
     PolarGrid,
     PolarAngleAxis,
@@ -153,7 +153,7 @@ export default function TasteDNA({ dna, userId, onUpdate }: TasteDNAProps) {
 
                 <div className="p-6 bg-slate-50 rounded-3xl border border-slate-100 space-y-4">
                     <div className="flex items-center gap-3">
-                        <Sparkles size={16} className="text-primary animate-pulse" />
+                        <Wine size={16} className="text-primary animate-pulse" />
                         <p className="text-[10px] font-black uppercase tracking-widest text-foreground">Discovery Intelligence</p>
                     </div>
                     <p className="text-xs font-bold text-slate-600 leading-relaxed italic">

@@ -14,7 +14,7 @@ import {
     AlertTriangle,
     Flame,
     Box,
-    Sparkles
+    ImagePlus
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -245,7 +245,7 @@ export default function ProductForgeDashboard() {
                                                 className="object-contain p-2"
                                             />
                                         ) : (
-                                            <Sparkles className="text-slate-200" />
+                                            <ImagePlus className="text-slate-200" />
                                         )}
                                     </div>
                                     <div className="min-w-0 flex-1 text-left">
@@ -313,7 +313,7 @@ export default function ProductForgeDashboard() {
                     </Link>
                     <div className="h-8 w-[1px] bg-slate-100" />
                     <button type="button" onClick={fetchData} disabled={loading} className="flex items-center gap-3 rounded-xl p-2 transition-all hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60">
-                        <Sparkles size={14} className="text-primary" />
+                        <ImagePlus size={14} className="text-primary" />
                         <span className="text-[9px] font-black text-slate-600 uppercase tracking-widest">{loading ? 'Syncing catalog' : 'Refresh studio data'}</span>
                     </button>
                  </div>

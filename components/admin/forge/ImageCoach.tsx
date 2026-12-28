@@ -8,8 +8,8 @@ import {
     AlertTriangle,
     XCircle,
     Info,
-    Sparkles,
-    Wand2
+    ImagePlus,
+    Wrench
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -128,7 +128,7 @@ export default function ImageCoach({ onImageSelected, onStatusChange, currentIma
                             disabled={!file || analyzing}
                             className="flex-1 h-14 rounded-2xl bg-indigo-600 text-white font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-100 hover:bg-indigo-700 active:scale-95 transition-all"
                         >
-                            <Wand2 size={16} className="mr-2" /> Auto-Fix Node
+                            <Wrench size={16} className="mr-2" /> Auto-Fix Node
                         </Button>
                     </div>
                 </div>
@@ -195,7 +195,7 @@ export default function ImageCoach({ onImageSelected, onStatusChange, currentIma
                             </div>
                         ) : (
                             <div className="py-20 flex flex-col items-center justify-center text-center gap-4 opacity-20">
-                                <Sparkles size={40} />
+                                <ImagePlus size={40} />
                                 <p className="text-[9px] font-black uppercase tracking-widest max-w-[200px]">Awaiting master visual for neural audit.</p>
                             </div>
                         )}

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, LoaderCircle, RotateCcw, ShoppingBag, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, LoaderCircle, RotateCcw, ShoppingBag } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { trackEvent } from '@/lib/analyticsSdk';
 import { isAllowed } from '@/lib/consentService';
@@ -625,7 +625,7 @@ export default function FindYourPourPage() {
                   type="button"
                 >
                   {catalogLoading ? <LoaderCircle className="animate-spin" size={18} /> : null}
-                  I’m 18 or over. Let’s go <Sparkles size={18} />
+                  I’m 18 or over. Let’s go <Check size={18} />
                 </button>
               </div>
             )}

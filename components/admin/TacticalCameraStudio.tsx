@@ -6,7 +6,6 @@ import { supabase } from '@/lib/supabaseClient';
 import {
     Camera,
     Upload,
-    Sparkles,
     MessageCircle,
     Camera as Instagram,
     Share2 as Facebook,
@@ -286,7 +285,7 @@ export default function TacticalCameraStudio() {
                                 variant="outline"
                                 className="rounded-xl h-10 px-4 border-amber-200 bg-amber-50 text-primary font-black uppercase text-[9px] tracking-widest hover:bg-amber-100"
                             >
-                                {generatingAI ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Sparkles size={14} className="mr-2" />}
+                                {generatingAI ? <Loader2 size={14} className="mr-2 animate-spin" /> : <Camera size={14} className="mr-2" />}
                                 AI Regenerate
                             </Button>
                         </div>

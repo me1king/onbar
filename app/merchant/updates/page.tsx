@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, ExternalLink, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
+import { Bell, ExternalLink, Megaphone, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { featureHistory } from '@/lib/featureHistory';
 import { platformUpdateDate } from '@/lib/platformUpdates.mjs';
@@ -128,7 +128,7 @@ export default function MerchantUpdatesPage() {
               }`}
             >
               <div className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-indigo-800">
-                {update.content_type === 'feature' ? <Sparkles size={14} /> : <Megaphone size={14} />}
+                {update.content_type === 'feature' ? <Bell size={14} /> : <Megaphone size={14} />}
                 {update.content_type === 'feature' ? 'Feature release' : 'Merchant update'}
                 {update.is_history && <span className="rounded-full bg-slate-100 px-2 py-1 text-[9px] text-slate-500">Archive</span>}
               </div>

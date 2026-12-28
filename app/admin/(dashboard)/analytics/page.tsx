@@ -6,7 +6,6 @@ import {
     BarChart3,
     Activity as Zap,
     Download,
-    Sparkles,
     Loader2,
     RefreshCw,
     DollarSign,
@@ -310,7 +309,7 @@ export default function AdminAnalyticsPage() {
             {/* 10 ANALYTICS TABS NAVIGATION BAR */}
             <div className="flex gap-2 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-md overflow-x-auto no-scrollbar max-w-full">
                 {[
-                    { id: 'overview', label: '1. Executive Overview', icon: Sparkles },
+                    { id: 'overview', label: '1. Executive Overview', icon: BarChart3 },
                     { id: 'roi', label: '2. Completed Sales', icon: DollarSign },
                     { id: 'performance', label: '3. Channel Attribution', icon: BarChart3 },
                     { id: 'ab_testing', label: '4. Experiment Tracking', icon: Zap },
@@ -372,7 +371,7 @@ export default function AdminAnalyticsPage() {
                     <Card className="p-5 sm:p-8 rounded-2xl sm:rounded-[3.5rem] bg-white text-foreground border border-slate-200 shadow-sm space-y-4 relative overflow-hidden">
                         <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-200 pb-4">
                             <div className="flex items-center gap-3">
-                                <Sparkles className="h-6 w-6 text-primary" />
+                                <BarChart3 className="h-6 w-6 text-primary" />
                                 <div>
                                     <h3 className="text-xl font-black uppercase tracking-tight">Analytics availability</h3>
                                     <p className="text-[9px] font-bold text-slate-500 uppercase">Recorded store metrics</p>

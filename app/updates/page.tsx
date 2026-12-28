@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ExternalLink, Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
+import { ExternalLink, Gift, Megaphone, RefreshCw, BadgeCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { featureHistory } from '@/lib/featureHistory';
 import { platformUpdateDate } from '@/lib/platformUpdates.mjs';
@@ -140,7 +140,7 @@ export default function UpdatesPage() {
                   {update.content_type === 'offer'
                     ? <Gift size={13} />
                     : update.content_type === 'feature'
-                      ? <Sparkles size={13} />
+                      ? <BadgeCheck size={13} />
                       : <Megaphone size={13} />}
                   {update.content_type === 'feature' ? 'Feature release' : update.content_type === 'offer' ? 'Offer' : 'Update'}
                 </p>

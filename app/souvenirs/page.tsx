@@ -7,7 +7,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
     Gift,
-    Sparkles,
     ArrowLeft,
     Type,
     X,
@@ -187,7 +186,7 @@ export default function SouvenirPalacePage() {
                     </div>
                 </div>
 
-                <Sparkles className="absolute -bottom-10 -right-10 h-72 w-72 text-slate-900/5 rotate-12 pointer-events-none" />
+                <Gift className="absolute -bottom-10 -right-10 h-72 w-72 text-slate-900/5 rotate-12 pointer-events-none" />
             </header>
 
             {/* CATEGORY CHIPS */}

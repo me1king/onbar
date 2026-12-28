@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { Sparkles, ArrowRight, TrendingUp, AlertTriangle, Package, Loader2 } from 'lucide-react';
+import { BarChart3, ArrowRight, TrendingUp, AlertTriangle, Package, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import Link from 'next/link';
@@ -92,7 +92,7 @@ export default function BarIntelligenceLegacy() {
                 <div className="space-y-6 flex-1 text-left">
                     <div className="flex items-center gap-3">
                         <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm">
-                            <Sparkles className="h-5 w-5" />
+                            <BarChart3 className="h-5 w-5" />
                         </div>
                         <div>
                             <h2 className="text-2xl font-black uppercase tracking-tighter text-foreground">Bar Intelligence</h2>
@@ -135,7 +135,7 @@ export default function BarIntelligenceLegacy() {
 
             </div>
 
-            <Sparkles className="absolute -bottom-10 -right-10 h-64 w-64 text-primary/5 rotate-12 -z-0" />
+            <BarChart3 className="absolute -bottom-10 -right-10 h-64 w-64 text-primary/5 rotate-12 -z-0" />
         </section>
     );
 }

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { Gift, Zap, Loader2, Sparkles, Trophy } from 'lucide-react';
+import { Gift, Zap, Loader2, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -132,7 +132,7 @@ export default function RewardInteractive() {
                                 status === 'opening' ? "opacity-50 blur-sm" : "group-hover:scale-110"
                             )} />
                             <div className="absolute inset-0 flex items-center justify-center">
-                                <Sparkles className="h-12 w-12 text-white animate-pulse" />
+                                <Trophy className="h-12 w-12 text-white animate-pulse" />
                             </div>
                         </div>
 

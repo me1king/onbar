@@ -6,7 +6,6 @@ import {
     Gift,
     Heart,
     Users,
-    Sparkles,
     ArrowRight,
     ArrowLeft,
     CheckCircle2,
@@ -31,7 +30,7 @@ const RECIPIENTS = [
     { id: 'PARTNER', label: 'Partner', icon: Heart, color: 'bg-rose-50 text-rose-500' },
     { id: 'PARENT', label: 'Parent', icon: Users, color: 'bg-indigo-50 text-indigo-500' },
     { id: 'CLIENT', label: 'Client', icon: Target, color: 'bg-slate-100 text-slate-600' },
-    { id: 'FRIEND', label: 'Friend', icon: Sparkles, color: 'bg-amber-50 text-amber-600' },
+    { id: 'FRIEND', label: 'Friend', icon: Users, color: 'bg-amber-50 text-amber-600' },
 ];
 
 const OCCASIONS = [

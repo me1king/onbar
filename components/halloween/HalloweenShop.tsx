@@ -14,7 +14,7 @@ import {
 import { HalloweenTryOnStudio } from '@/components/tryon/HalloweenTryOnStudio';
 import { HalloweenFitQuiz } from '@/components/halloween/HalloweenFitQuiz';
 import { HalloweenPhotoTryOn } from '@/components/halloween/HalloweenPhotoTryOn';
-import { ArrowRight, Sparkles, Wand2, Shirt, Camera } from 'lucide-react';
+import { ArrowRight, PackagePlus, Camera, Shirt } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isAllowed } from '@/lib/consentService';
@@ -128,7 +128,7 @@ export function HalloweenShop() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1.5 text-[9px] font-black uppercase tracking-[0.28em] text-violet-200">
-              <Sparkles size={12} /> Halloween drop
+              <PackagePlus size={12} /> Halloween drop
             </p>
             <h1 className="mt-4 text-4xl font-black uppercase leading-[0.9] tracking-[-0.06em] text-white sm:text-5xl lg:text-6xl">
               Costume store <span className="text-violet-300">for the season</span>
@@ -299,7 +299,7 @@ export function HalloweenShop() {
                     setSelectedProductId(product.id);
                   }}
                 >
-                  <Wand2 size={14} className="mr-2" /> Try it on
+                  <Camera size={14} className="mr-2" /> Try it on
                 </Button>
               </div>
             </div>

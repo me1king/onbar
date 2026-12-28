@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Rocket, Send, Camera, Share2 as Facebook, MessageCircle, Loader2, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Rocket, Send, Camera, Share2 as Facebook, MessageCircle, Loader2, PenLine, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { launchCampaign } from '@/lib/engines/marketingEngine';
 
@@ -74,7 +74,7 @@ export default function CampaignCommand() {
                         <div className="flex justify-between items-center px-1">
                             <label className="text-[9px] font-black uppercase text-slate-400">Core Content (Base Message)</label>
                             <button className="text-[8px] font-black text-primary uppercase flex items-center gap-1 hover:opacity-70">
-                                <Sparkles size={10} /> AI Polish
+                                <PenLine size={10} /> AI Polish
                             </button>
                         </div>
                         <Textarea

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Gift, PartyPopper, Sparkles, Utensils } from 'lucide-react';
+import { ArrowRight, Gift, PartyPopper, Utensils } from 'lucide-react';
 import { chooseVisitorExperience, type VisitorExperienceSignals } from '@/lib/visitorExperience';
 
 const experienceContent = {
@@ -36,7 +36,7 @@ const experienceContent = {
     detail: 'Browse the full menu and find something for the occasion.',
     href: '/shop',
     action: 'Explore the menu',
-    icon: Sparkles
+    icon: Gift
   }
 } as const;
 

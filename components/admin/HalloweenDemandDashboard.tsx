@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Camera, Eye, RefreshCw, Search, ShoppingBag, Sparkles } from 'lucide-react';
+import { AlertTriangle, Camera, Eye, RefreshCw, Search, ShoppingBag, SlidersHorizontal } from 'lucide-react';
 
 interface HalloweenDemand {
   days: number;
@@ -62,7 +62,7 @@ export default function HalloweenDemandDashboard() {
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.24em] text-violet-700">
-            <Sparkles size={14} /> Consented Halloween storefront signals
+            <SlidersHorizontal size={14} /> Consented Halloween storefront signals
           </p>
           <h1 className="mt-2 text-2xl font-black uppercase tracking-tight text-slate-950 sm:text-4xl">Halloween Demand Intelligence</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">Search demand, zero-result searches, try-on interest and cart intent. Signals are recorded only when visitors have enabled analytics consent.</p>
@@ -88,7 +88,7 @@ export default function HalloweenDemandDashboard() {
           { title: 'Product interest', value: totals.productViews, Icon: Eye },
           { title: 'Try-on opens', value: totals.tryOns, Icon: Camera },
           { title: 'Add-to-cart intent', value: totals.addToCart, Icon: ShoppingBag },
-          { title: 'Shop filters', value: totals.filters, Icon: Sparkles }
+          { title: 'Shop filters', value: totals.filters, Icon: SlidersHorizontal }
         ].map(card => <article key={card.title} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{card.title}</p><card.Icon size={16} className="text-violet-700" /></div>
           <p className="mt-3 text-2xl font-black text-slate-950">{loading ? '—' : number(card.value)}</p>

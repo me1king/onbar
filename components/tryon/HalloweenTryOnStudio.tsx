@@ -5,7 +5,7 @@ import { useCart } from '@/context/CartContext';
 import { HalloweenProduct } from '@/lib/halloweenCatalog';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { Sparkles, Wand2, X } from 'lucide-react';
+import { Check, ImagePlus, X } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 
@@ -139,7 +139,7 @@ export function HalloweenTryOnStudio({ product, onClose }: { product: HalloweenP
             <div className="flex items-center justify-between border-b border-white/5 px-4 py-3 text-[9px] font-black uppercase tracking-[0.28em] text-slate-300">
               <span>Live preview</span>
               <span className="flex items-center gap-2 text-violet-200">
-                <Sparkles size={12} /> Style-fit perfect
+                <Check size={12} /> Style-fit perfect
               </span>
             </div>
             <div className="h-[420px] w-full">
@@ -157,7 +157,7 @@ export function HalloweenTryOnStudio({ product, onClose }: { product: HalloweenP
 
           <div className="flex flex-col gap-4 rounded-[1.6rem] border border-white/10 bg-white/5 p-4 sm:p-5">
             <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.28em] text-amber-300">
-              <Wand2 size={12} /> {product.tryOnLabel}
+              <ImagePlus size={12} /> {product.tryOnLabel}
             </div>
 
             <div>

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { Layout, Plus, Sparkles, Loader2 } from 'lucide-react';
+import { Layout, Plus, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -211,7 +211,7 @@ export default function ContentCommandStudio() {
                                     disabled={productsLoading || !selectedProduct}
                                     className="h-14 px-10 rounded-2xl bg-primary text-white font-black uppercase text-[10px] tracking-widest flex items-center gap-3"
                                 >
-                                    <Sparkles size={18} /> Review Draft
+                                    <FileText size={18} /> Review Draft
                                 </Button>
                             </div>
                         </Card>

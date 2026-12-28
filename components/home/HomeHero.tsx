@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from "@/components/ui/button";
-import { ArrowRight, Zap, ShieldCheck, Trophy, Sparkles, Wine } from "lucide-react";
+import { ArrowRight, Zap, ShieldCheck, Trophy, Wine } from "lucide-react";
 import Link from "next/link";
 
 export default function HomeHero() {
@@ -16,7 +16,7 @@ export default function HomeHero() {
 
           <div className="space-y-8 animate-in fade-in slide-in-from-left-8 duration-1000">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-slate-50 border border-slate-100 shadow-sm">
-                <Sparkles className="h-4 w-4 text-primary animate-pulse" />
+                <Wine className="h-4 w-4 text-primary animate-pulse" />
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">The Premium Bar is Open</span>
             </div>
 

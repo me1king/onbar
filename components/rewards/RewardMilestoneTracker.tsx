@@ -4,8 +4,7 @@ import * as React from 'react';
 import {
     Trophy,
     Crown,
-    ShieldCheck,
-    Sparkles
+    ShieldCheck
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { loyaltyEngine, TierInfo } from '@/lib/engines/loyaltyEngine';
@@ -83,7 +82,7 @@ export default function RewardMilestoneTracker() {
                 </div>
             </div>
 
-            <Sparkles className="absolute -bottom-10 -left-10 h-64 w-64 text-slate-100/20 -rotate-12 pointer-events-none" />
+            <Trophy className="absolute -bottom-10 -left-10 h-64 w-64 text-slate-100/20 -rotate-12 pointer-events-none" />
         </Card>
     );
 }

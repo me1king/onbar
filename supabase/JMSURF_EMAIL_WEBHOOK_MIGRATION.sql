@@ -21,6 +21,9 @@ ALTER TABLE public.message_campaign_deliveries
     ADD COLUMN IF NOT EXISTS provider_delivery_status TEXT,
     ADD COLUMN IF NOT EXISTS provider_updated_at TIMESTAMPTZ;
 
+ALTER TABLE public.email_command_center_messages
+    ADD COLUMN IF NOT EXISTS provider_updated_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS message_campaign_deliveries_provider_message_idx
     ON public.message_campaign_deliveries (provider_message_id)
     WHERE provider_message_id IS NOT NULL;

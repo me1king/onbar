@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ArrowRight, Gift, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Gift, X } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -157,7 +157,7 @@ export default function WaitlistGiftExperience() {
               <X size={18} />
             </button>
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
-              <Sparkles size={30} />
+              <Gift size={30} />
             </span>
             <p className="mt-5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-800">Welcome to Online Bar</p>
             <h2 id="waitlist-gift-title" className="mt-2 text-2xl font-black text-slate-950">Your mystery gift is waiting 🎁</h2>

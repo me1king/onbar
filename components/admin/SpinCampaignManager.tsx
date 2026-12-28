@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CheckCircle2, Loader2, Plus, RefreshCcw, Save, ShieldAlert, Sparkles, Trash2, UserPlus } from 'lucide-react';
+import { CheckCircle2, Loader2, Plus, RefreshCcw, Save, ShieldAlert, SlidersHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -135,7 +135,7 @@ export default function SpinCampaignManager() {
     <div className="min-h-screen space-y-6 bg-slate-50 p-4 pb-32 text-left sm:p-8">
       <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary"><Sparkles className="h-4 w-4" /> Campaign controls</p>
+          <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-primary"><SlidersHorizontal className="h-4 w-4" /> Campaign controls</p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">Spin the Bottle</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Control the campaign, set prize odds and limits, assign winners yourself, and track every issued code.</p>
         </div>

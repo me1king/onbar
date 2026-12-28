@@ -8,7 +8,7 @@ import {
     Wine,
     ArrowRight,
     Zap,
-    Sparkles,
+    PackagePlus,
     CheckCircle2,
     Heart,
     GlassWater,
@@ -196,7 +196,7 @@ export default function PremiumOnboarding({
             { id: 'gin', label: 'Gin', icon: GlassWater },
             { id: 'beer', label: 'Beer', icon: Beer },
             { id: 'snacks', label: 'Gifts', icon: ShoppingBag },
-            { id: 'new', label: 'New Arrivals', icon: Sparkles }
+            { id: 'new', label: 'New Arrivals', icon: PackagePlus }
         ];
 
         return (

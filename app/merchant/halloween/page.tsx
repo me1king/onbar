@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
-import { ImagePlus, Package, Sparkles, Store } from 'lucide-react';
+import { ImagePlus, Package, PackagePlus, Store } from 'lucide-react';
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import {
   HALLOWEEN_LISTINGS_STORAGE_KEY,
@@ -168,7 +168,7 @@ export default function MerchantHalloweenPage() {
       <div className="mt-8 grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
         <div className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-5 flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.28em] text-violet-700">
-            <Sparkles size={12} /> New listing
+            <PackagePlus size={12} /> New listing
           </div>
 
           <form className="space-y-4" onSubmit={handleSubmit}>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, LoaderCircle, Printer, ReceiptText, Sparkles, X } from 'lucide-react';
+import { Check, LoaderCircle, Printer, ReceiptText, X } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 
 type ReceiptPrintButtonProps = {
@@ -139,7 +139,7 @@ export default function ReceiptPrintButton({
                     )}>
                       <div className="mb-2 flex items-center justify-between text-[8px] font-black uppercase tracking-widest text-primary">
                         <span>Online Bar</span>
-                        <Sparkles className="h-3 w-3" />
+                        <ReceiptText className="h-3 w-3" />
                       </div>
                       <div className="space-y-1 border-y border-dashed border-slate-200 py-2 text-[9px] text-slate-500">
                         <div className="flex justify-between"><span>Order</span><span className="font-bold text-slate-800">#{orderId}</span></div>

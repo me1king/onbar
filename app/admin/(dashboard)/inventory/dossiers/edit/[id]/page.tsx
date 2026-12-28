@@ -11,7 +11,6 @@ import {
     BookOpen,
     Target,
     FlaskConical,
-    Sparkles,
     ArrowUpRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -358,7 +357,7 @@ export default function DossierEditor() {
                     <Card className="p-8 rounded-[3rem] bg-indigo-600 text-white space-y-8 relative overflow-hidden shadow-2xl">
                         <div className="relative z-10 space-y-6 text-left">
                             <div className="flex items-center gap-4">
-                                <div className="h-12 w-12 rounded-2xl bg-white/10 flex items-center justify-center backdrop-blur-md border border-white/20 shadow-sm"><Sparkles size={24} className="text-primary" /></div>
+                                <div className="h-12 w-12 rounded-2xl bg-white/10 flex items-center justify-center backdrop-blur-md border border-white/20 shadow-sm"><BookOpen size={24} className="text-primary" /></div>
                                 <h3 className="text-xl font-black uppercase tracking-tighter leading-none">Research Assistant</h3>
                             </div>
                             <p className="text-xs font-medium opacity-80 leading-relaxed italic">

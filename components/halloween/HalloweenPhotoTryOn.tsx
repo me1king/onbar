@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
-import { ImagePlus, Sparkles, Wand2 } from 'lucide-react';
+import { ImagePlus, Check, Shirt } from 'lucide-react';
 import { ChangeEvent, useEffect, useMemo, useState } from 'react';
 
 export function HalloweenPhotoTryOn({ productName, onClose }: { productName: string; onClose?: () => void }) {
@@ -99,13 +99,13 @@ export function HalloweenPhotoTryOn({ productName, onClose }: { productName: str
             onClick={() => setActive((current) => !current)}
             disabled={!preview}
           >
-            <Wand2 size={14} className="mr-2" /> {active ? 'Remove style overlay' : 'Apply style overlay'}
+            <Shirt size={14} className="mr-2" /> {active ? 'Remove style overlay' : 'Apply style overlay'}
           </Button>
         </div>
 
         <div className="mt-4 rounded-2xl border border-violet-400/20 bg-violet-500/5 p-3 text-sm text-violet-100/80">
           <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.24em] text-violet-200">
-            <Sparkles size={12} /> Fit guidance
+            <Check size={12} /> Fit guidance
           </div>
           <p className="mt-2">This demo applies a visual overlay only; it does not generate a garment fit or AI try-on result. Keep shoulders visible and stand straight for the 3D preview.</p>
         </div>

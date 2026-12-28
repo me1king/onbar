@@ -16,7 +16,7 @@ import {
     Star,
     Mail,
     X,
-    Sparkles
+    MessageCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -421,7 +421,7 @@ export default function SupportCaseManagement() {
                     <div className="p-8 border-t border-slate-100 bg-white space-y-4">
                         <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-between animate-in slide-in-from-bottom-2">
                              <div className="flex items-center gap-3">
-                                 <Sparkles size={14} className="text-indigo-500 animate-pulse" />
+                                 <MessageCircle size={14} className="text-indigo-500 animate-pulse" />
                                  <p className="text-[10px] font-bold text-indigo-700 italic">AI Suggestion: &quot;{getAISuggestion(activeChat)}&quot;</p>
                              </div>
                              <button onClick={() => setReplyText(getAISuggestion(activeChat))} className="text-[8px] font-black uppercase text-indigo-600 hover:underline">Apply</button>

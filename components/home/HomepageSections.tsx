@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Sparkles } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import NeuralHero from '@/components/home/hero/NeuralHero';
 import DeliveryEstimateBanner from '@/components/home/DeliveryEstimateBanner';
 import ProductList from '@/components/home/ProductList';
@@ -41,7 +41,7 @@ export default function HomepageSections({ initialProducts }: { initialProducts:
                     href="/find-your-pour"
                 >
                     <span className="flex items-start gap-4">
-                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-stone-950"><Sparkles size={22} /></span>
+                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-300 text-stone-950"><Compass size={22} /></span>
                         <span>
                             <span className="block text-xs font-black uppercase tracking-[0.2em] text-amber-800">Meet Baraka · 18+</span>
                             <span className="mt-1 block text-xl font-black text-stone-950 sm:text-2xl">Not sure what to pour? Find your pour.</span>
@@ -49,7 +49,7 @@ export default function HomepageSections({ initialProducts }: { initialProducts:
                         </span>
                     </span>
                     <span className="inline-flex items-center gap-2 self-start rounded-xl bg-stone-950 px-5 py-3 text-sm font-black text-white transition group-hover:bg-stone-800 sm:self-center">
-                        Start the quiz <Sparkles size={16} />
+                        Start the quiz <Compass size={16} />
                     </span>
                 </Link>
             </section>

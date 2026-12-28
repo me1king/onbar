@@ -4,9 +4,25 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import Link from 'next/link';
 import Image from 'next/image';
 import {
-  ArrowLeft, Check, Clapperboard, Download, ImagePlus, LoaderCircle,
-  Music2, Palette, Play, Plus, RefreshCw, RotateCcw, RotateCw, Send, Shuffle,
-  Trash2, Upload, Video, WandSparkles
+  ArrowLeft,
+  Check,
+  Clapperboard,
+  Download,
+  ImagePlus,
+  LoaderCircle,
+  Music2,
+  Palette,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Send,
+  Shuffle,
+  Trash2,
+  Upload,
+  Video,
+  ListPlus
 } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 
@@ -1060,7 +1076,7 @@ export default function ReelhouseStudioWorkspace({ adminMode = false, applicatio
                   <label className="text-xs font-bold text-slate-300">Schedule time (optional)<input type="datetime-local" value={scheduleAt} onChange={event => setScheduleAt(event.target.value)} className="mt-1 h-11 w-full rounded-lg border border-white/10 bg-slate-950 px-3 text-sm text-white" /></label>
                 </div>
                 <label className="mt-3 block text-xs font-bold text-slate-300">Platform caption<textarea value={postCaption} onChange={event => setPostCaption(event.target.value)} maxLength={2200} rows={4} className="mt-1 w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white" /></label>
-                <button type="button" onClick={addCaptionIdeas} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><WandSparkles size={14} /> Add 3 editable caption ideas</button>
+                <button type="button" onClick={addCaptionIdeas} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/5"><ListPlus size={14} /> Add 3 editable caption ideas</button>
                 <label className="mt-3 block text-xs font-bold text-slate-300">Hashtags<input value={postHashtags} onChange={event => setPostHashtags(event.target.value)} maxLength={500} className="mt-1 h-11 w-full rounded-lg border border-white/10 bg-slate-950 px-3 text-sm text-white" /></label>
                 <div className="mt-3 flex flex-wrap gap-3">{data.platformIntegrations.map(platform => <label key={platform.id} className="flex items-center gap-2 text-xs font-bold text-slate-300"><input type="checkbox" checked={platforms.includes(platform.id)} onChange={event => setPlatforms(current => event.target.checked ? [...current, platform.id] : current.filter(item => item !== platform.id))} />{platform.label} · not connected</label>)}</div>
                 <button type="submit" disabled={working !== '' || postDraftDisabled} title={postDraftDisabled ? 'Export the video first.' : undefined} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-black text-slate-950 disabled:opacity-40"><Plus size={16} /> {working === 'save-post' ? 'Saving…' : 'Save publishing draft'}</button>

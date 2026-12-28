@@ -173,9 +173,13 @@ export async function POST(request: Request) {
       .eq('provider_message_id', providerMessageId)
       .or(`provider_updated_at.is.null,provider_updated_at.lte.${providerUpdatedAt}`),
     database.from('email_command_center_messages')
-      .update({ status: centerStatus[eventType], updated_at: providerUpdatedAt })
+        .update({
+          status: centerStatus[eventType],
+          provider_updated_at: providerUpdatedAt,
+          updated_at: new Date().toISOString()
+        })
       .eq('provider_message_id', providerMessageId)
-      .lte('updated_at', providerUpdatedAt)
+        .or(`provider_updated_at.is.null,provider_updated_at.lte.${providerUpdatedAt}`)
   ]);
   if (notificationError || ticketError || campaignError || centerError) {
     console.error('[EmailWebhook] Could not update matching delivery:', notificationError || ticketError || campaignError || centerError);

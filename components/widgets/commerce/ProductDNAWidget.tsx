@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Card } from '@/components/ui/card';
-import { Wine, Info, Sparkles, Droplets, Zap } from 'lucide-react';
+import { Wine, Info, Gauge, Droplets, Zap } from 'lucide-react';
 import {
     PolarGrid,
     PolarAngleAxis,
@@ -75,7 +75,7 @@ export default function ProductDNAWidget({ dna }: { dna?: DNAData }) {
 
                 <div className="grid grid-cols-2 gap-4">
                     {[
-                        { label: 'Complexity', val: 'Elite', icon: Sparkles },
+                        { label: 'Complexity', val: 'Elite', icon: Gauge },
                         { label: 'Viscosity', val: 'Medium-Heavy', icon: Droplets }
                     ].map(node => (
                         <div key={node.label} className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center gap-3">

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, Gift, Sparkles } from 'lucide-react';
+import { ArrowRight, Gift } from 'lucide-react';
 
 export default function ChristmasModeBanner() {
     return (
@@ -17,7 +17,7 @@ export default function ChristmasModeBanner() {
                     <div className="min-w-0">
                         <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] sm:text-xs">
                             Christmas at Online Bar
-                            <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" />
+                            <Gift aria-hidden="true" className="h-3.5 w-3.5 text-amber-600" />
                         </p>
                         <p className="hidden truncate text-xs text-emerald-900/75 sm:block">
                             Find something for the celebrations, gatherings, and gifts.

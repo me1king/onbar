@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, Sparkles } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 
 type MerchantUpdate = {
@@ -64,7 +64,7 @@ export default function MerchantUpdatesBanner() {
     >
       <div className="mx-auto flex max-w-7xl items-center gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100">
-          {newestFeature ? <Sparkles className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+          {newestFeature ? <Bell className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-black uppercase tracking-[0.16em]">

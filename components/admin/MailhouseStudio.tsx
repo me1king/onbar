@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, Clock3, FolderOpen, LoaderCircle, Mail, RefreshCw, Save, Send, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock3, FolderOpen, LoaderCircle, Mail, RefreshCw, Save, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -74,6 +74,17 @@ type CampaignReport = {
   pageSize: number;
 };
 
+type StudioTestMessage = {
+  id: string;
+  recipient_email: string;
+  subject: string;
+  status: string;
+  provider_message_id: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 type StudioData = {
   provider: { provider: string | null; from: string; configured: boolean };
   schedulerConfigured: boolean;
@@ -82,6 +93,8 @@ type StudioData = {
   tasteAudienceWarning?: string;
   welcomeTemplate: WaitlistWelcomeTemplate;
   products: StudioProduct[];
+  testMessages: StudioTestMessage[];
+  testHistoryWarning?: string;
   campaigns: StudioCampaign[];
 };
 
@@ -137,6 +150,20 @@ function providerEventLabel(event: string) {
     'email.failed': 'Resend reported a send failure'
   };
   return labels[event] || `Resend event: ${event}`;
+}
+
+function testMessageStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    sending: 'Sending',
+    sent: 'Accepted by Resend · waiting for delivery confirmation',
+    delivered: 'Delivered to recipient mail server · check inbox or spam',
+    opened: 'Opened',
+    clicked: 'Link clicked',
+    bounced: 'Bounced · recipient server rejected it',
+    complained: 'Marked as spam',
+    failed: 'Failed'
+  };
+  return labels[status] || status;
 }
 
 export default function MailhouseStudio() {
@@ -458,9 +485,25 @@ export default function MailhouseStudio() {
             <h2 className="text-xl font-black">Compose campaign</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">Promotional sends are checked against active consent, unsubscribe state, and the bounce/complaint suppression list at send time.</p>
             <p className="mt-2 rounded-lg bg-violet-50 p-3 text-xs leading-5 text-violet-950">
-              You can save an incomplete design as a draft. Before sending or scheduling, add a subject, headline, story, button text, an HTTPS button URL on the Online Bar domain, and your business postal address.
+              You can save an incomplete design as a draft and test your current edits without saving. Before sending to your audience or scheduling, add a subject, headline, story, button text, an HTTPS button URL on the Online Bar domain, and your business postal address.
             </p>
           </div>
+          <label className="block text-sm font-bold" htmlFor="mailhouse-campaign-test-email">
+            Send a test of this campaign to
+            <Input
+              id="mailhouse-campaign-test-email"
+              autoComplete="email"
+              className="mt-2"
+              maxLength={254}
+              onChange={event => setTestEmail(event.target.value)}
+              placeholder="you@example.com"
+              type="email"
+              value={testEmail}
+            />
+            <span className="mt-1 block text-xs font-normal leading-5 text-slate-500">
+              This editable address receives only the test—not the audience campaign. The test is sent to Resend even while the draft is incomplete.
+            </span>
+          </label>
           <label className="block text-sm font-bold">Audience
             <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" value={design.audience} onChange={event => {
               const audience = event.target.value as Design['audience'];
@@ -579,13 +622,40 @@ export default function MailhouseStudio() {
           </div>
           <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4">
             <Button className="rounded-xl" disabled={busy} onClick={() => void submit('save_draft')} type="button"><Save className="mr-2" size={16} />Save draft</Button>
-            <Button className="rounded-xl" disabled={busy || !data?.provider.configured || !testEmail} onClick={() => void submit('send_test')} type="button"><Mail className="mr-2" size={16} />Send test</Button>
+            <Button className="rounded-xl" disabled={busy || !data?.provider.configured || !testEmail.trim()} onClick={() => void submit('send_test')} type="button"><Mail className="mr-2" size={16} />Send campaign test</Button>
             <Button className="rounded-xl bg-amber-500 text-stone-950 hover:bg-amber-400" disabled={busy || !data?.provider.configured || loading || (design.audience === 'taste' && (
               !design.tasteCategory
               || (data?.tasteAudienceCounts[design.tasteCategory] || 0) < MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE
               || Boolean(data?.tasteAudienceWarning)
             ))} onClick={sendCampaign} type="button"><Send className="mr-2" size={16} />Send campaign now</Button>
           </div>
+          <section aria-label="Recent test email delivery status" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black">Recent test emails</h3>
+                <p className="text-xs leading-5 text-slate-600">Resend acceptance is not delivery confirmation. Refresh after sending; delivery events arrive through your Resend webhook. A delivered event means the recipient server accepted it, not that it is in the inbox.</p>
+                <Link className="mt-1 inline-block text-xs font-bold text-violet-800 hover:underline" href="/lord/communications/email">Check webhook setup and Email Command Center</Link>
+              </div>
+              <Button className="rounded-lg" disabled={loading || busy} onClick={() => void load()} type="button" variant="outline">
+                <RefreshCw aria-hidden="true" className={`mr-2 ${loading ? 'animate-spin' : ''}`} size={14} />Refresh status
+              </Button>
+            </div>
+            {data?.testHistoryWarning && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="status">{data.testHistoryWarning}</p>}
+            <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+              {(data?.testMessages || []).map(message => (
+                <article className="space-y-1 p-3" key={message.id}>
+                  <p className="break-all text-sm font-bold">{message.recipient_email}</p>
+                  <p className="text-xs text-slate-600">{message.subject} · {dateLabel(message.created_at)}</p>
+                  <p className={`text-xs font-semibold ${['failed', 'bounced', 'complained'].includes(message.status) ? 'text-rose-700' : message.status === 'delivered' || message.status === 'opened' || message.status === 'clicked' ? 'text-emerald-700' : 'text-amber-800'}`}>
+                    {testMessageStatusLabel(message.status)}
+                  </p>
+                  {message.provider_message_id && <p className="break-all text-[11px] text-slate-500">Resend message ID: <code>{message.provider_message_id}</code></p>}
+                  {message.error_message && <p className="break-words text-xs text-rose-700">{message.error_message}</p>}
+                </article>
+              ))}
+              {!loading && !data?.testMessages.length && <p className="p-3 text-sm text-slate-500">No test emails sent yet. Add your email above, then select “Send campaign test.”</p>}
+            </div>
+          </section>
           <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
             <label className="block text-sm font-bold">Schedule a one-time send
               <Input
@@ -615,7 +685,7 @@ export default function MailhouseStudio() {
         <Card className="overflow-hidden rounded-2xl p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <div><h2 className="text-xl font-black">Inbox preview</h2><p className="text-xs text-slate-500">Animation is preview-only unless you provide a hosted animated GIF.</p></div>
-            <Sparkles className="text-amber-600" size={20} aria-hidden="true" />
+            <Mail className="text-amber-600" size={20} aria-hidden="true" />
           </div>
           <div className="mx-auto mt-5 max-w-[600px] overflow-hidden rounded-xl border border-slate-200 shadow-sm">
             <div className="bg-slate-100 p-3 text-xs text-slate-600"><b>Online Bar</b> · {design.subject || 'Your subject line'}<p className="truncate text-slate-500">{design.previewText || 'Your inbox preview text will show here.'}</p></div>

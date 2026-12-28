@@ -6,7 +6,7 @@ import {
     Rocket,
     ArrowRight,
     ArrowLeft,
-    Sparkles,
+    PenLine,
     Camera as InstagramIcon,
     MessageCircle,
     Mail,
@@ -327,7 +327,7 @@ export default function CreateCampaign() {
                                     disabled={!campaign.name || !selectedProduct || isGenerating}
                                     className="h-14 px-10 rounded-2xl bg-primary text-white font-black uppercase text-[10px] tracking-widest shadow-xl shadow-primary/20 hover:scale-105 transition-all"
                                 >
-                                    {isGenerating ? <><Loader2 size={16} className="animate-spin mr-2" /> Syncing AI Assistant...</> : <><Sparkles size={16} className="mr-2" /> Generate Tactical Content</>}
+                                    {isGenerating ? <><Loader2 size={16} className="animate-spin mr-2" /> Syncing AI Assistant...</> : <><PenLine size={16} className="mr-2" /> Generate Tactical Content</>}
                                 </Button>
                             </div>
                         </Card>
@@ -339,7 +339,7 @@ export default function CreateCampaign() {
                             <Card className="rounded-[3rem] border border-border p-10 bg-card shadow-sm space-y-10">
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-3">
-                                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Sparkles size={18} /></div>
+                                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><PenLine size={18} /></div>
                                         <h2 className="text-xl font-black uppercase text-foreground">Content Assistant</h2>
                                     </div>
                                     <Button variant="outline" onClick={() => setStep('context')} className="h-10 rounded-xl text-[8px] font-black uppercase">Change Context</Button>

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { Trophy, Star, Sparkles, X } from 'lucide-react';
+import { Trophy, Star, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LevelBadge } from '@/components/ui/LevelBadge';
 
@@ -76,7 +76,7 @@ export default function LevelUpCelebration() {
                 </div>
 
                 {/* Decorative Background Elements */}
-                <Sparkles className="absolute top-10 left-10 h-10 w-10 text-primary/20 animate-pulse" />
+                <Trophy className="absolute top-10 left-10 h-10 w-10 text-primary/20 animate-pulse" />
                 <Star className="absolute bottom-10 right-10 h-12 w-12 text-amber-500/10 rotate-12" />
                 <Trophy className="absolute -bottom-10 -left-10 h-48 w-48 text-slate-50 rotate-12 -z-0" />
 

@@ -3,9 +3,8 @@
 import * as React from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import {
-    Sparkles,
-    ArrowRight,
     Wine,
+    ArrowRight,
     Zap,
     ShoppingBag
 } from 'lucide-react';
@@ -61,7 +60,7 @@ export default function SommelierWidget() {
             <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-slate-100 pb-10">
                 <div className="space-y-4 text-left">
                     <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Sparkles size={20} fill="currentColor" /></div>
+                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Wine size={20} fill="currentColor" /></div>
                         <span className="text-[10px] font-black uppercase tracking-[0.4em] text-primary">Neural Personalization</span>
                     </div>
                     <h2 className="text-4xl lg:text-5xl font-black text-foreground uppercase tracking-tighter leading-none">

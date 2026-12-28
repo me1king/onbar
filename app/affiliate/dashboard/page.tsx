@@ -23,7 +23,7 @@ import {
   QrCode,
   Search,
   ShoppingBag,
-  Sparkles,
+  ShieldCheck,
   Wallet
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -441,7 +441,7 @@ export default function AffiliateDashboard() {
 
               <Card className="rounded-2xl border-slate-200 bg-white p-6">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-5 w-5 text-amber-500" />
+                  <ShieldCheck className="h-5 w-5 text-amber-500" />
                   <h2 className="text-lg font-bold">Your next move</h2>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-slate-600">
@@ -727,7 +727,7 @@ export default function AffiliateDashboard() {
               </Link>
             </Card>
             <Card className="space-y-4 rounded-2xl border-slate-200 bg-white p-6">
-              <div className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-amber-500" /><h2 className="text-lg font-bold">Responsible promotion</h2></div>
+              <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-amber-500" /><h2 className="text-lg font-bold">Responsible promotion</h2></div>
               <ul className="list-disc space-y-3 pl-5 text-sm leading-6 text-slate-600">
                 <li>Clearly disclose when a post contains an affiliate link or paid promotion.</li>
                 <li>Follow applicable age restrictions, advertising rules and alcohol marketing requirements. Never target underage people or encourage unsafe drinking.</li>

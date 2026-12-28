@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Sparkles } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 interface QuizState {
@@ -98,7 +98,7 @@ export function HalloweenFitQuiz({ onClose }: { onClose?: () => void }) {
 
         <div className="mt-6 rounded-[1.5rem] border border-violet-400/20 bg-violet-500/5 p-4">
           <div className="flex items-center gap-2 text-[9px] font-black uppercase tracking-[0.28em] text-violet-200">
-            <Sparkles size={12} /> Recommendation
+            <Check size={12} /> Recommendation
           </div>
           {submitted ? (
             <div className="mt-3">

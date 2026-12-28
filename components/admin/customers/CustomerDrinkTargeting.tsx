@@ -1,4 +1,4 @@
-import { Megaphone, ShieldCheck, Sparkles } from 'lucide-react';
+import { Megaphone, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 
 type CustomerDrinkTargetingProps = {
@@ -51,7 +51,7 @@ export default function CustomerDrinkTargeting({
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="rounded-xl border border-slate-100 bg-slate-50 p-4">
           <h3 className="flex items-center gap-2 text-xs font-black uppercase tracking-wide text-slate-600">
-            <Sparkles className="h-4 w-4 text-amber-600" />
+            <Megaphone className="h-4 w-4 text-amber-600" />
             Best category match
           </h3>
           {!canPersonalize ? (

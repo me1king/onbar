@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { formatPrice, cn, normalizeImage } from "@/lib/utils";
 import { Product } from "@/types/product";
 import Link from "next/link";
-import { Plus, Check, Sparkles } from 'lucide-react';
+import { Plus, Check } from 'lucide-react';
 import { useCart } from "@/context/CartContext";
 import { supabase } from '@/lib/supabaseClient';
 import { useEffect } from 'react';
@@ -59,7 +59,7 @@ export default function RelatedProducts({ product }: RelatedProductsProps) {
       <div className="flex items-end justify-between mb-12">
         <div className="text-left">
             <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="h-4 w-4 text-primary" />
+                <Plus className="h-4 w-4 text-primary" />
                 <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary">Premium Curations</span>
             </div>
             <h2 className="text-4xl font-black text-foreground uppercase tracking-tighter">Perfect Pairings</h2>

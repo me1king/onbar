@@ -6,7 +6,6 @@ import {
     ArrowLeft,
     Users,
     Bot,
-    Sparkles,
     MessageSquare,
     PhoneCall
 } from 'lucide-react';
@@ -55,7 +54,7 @@ export default function VIPVideoRelay() {
                             </div>
                         </div>
 
-                        <Sparkles className="absolute -bottom-10 -left-10 h-64 w-64 text-indigo-500/5 rotate-12 -z-0" />
+                        <ShieldCheck className="absolute -bottom-10 -left-10 h-64 w-64 text-indigo-500/5 rotate-12 -z-0" />
                     </Card>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -101,7 +100,7 @@ export default function VIPVideoRelay() {
                     </Card>
 
                     <div className="p-8 rounded-[3rem] bg-white border border-slate-100 shadow-sm space-y-6 text-left">
-                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Sparkles size={20} /></div>
+                        <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><ShieldCheck size={20} /></div>
                         <h4 className="text-lg font-black uppercase text-foreground leading-none">VIP Video Support Unavailable</h4>
                         <p className="text-[10px] text-muted-foreground font-medium leading-relaxed italic">
                             No customer session, eligibility status, or video-support provider is connected to this page.

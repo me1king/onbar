@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Gift, Megaphone, RefreshCw, Sparkles } from 'lucide-react';
+import { Gift, Megaphone, RefreshCw, BadgeCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { featureHistory } from '@/lib/featureHistory';
@@ -209,7 +209,7 @@ export default function AdminUpdatesPage() {
                   {update.content_type === 'offer'
                     ? <Gift size={16} className="text-amber-700" />
                     : update.content_type === 'feature'
-                      ? <Sparkles size={16} className="text-indigo-700" />
+                      ? <BadgeCheck size={16} className="text-indigo-700" />
                       : <Megaphone size={16} className="text-emerald-700" />}
                   <span className="text-xs font-black uppercase tracking-wide">{update.content_type === 'feature' ? 'Feature release' : update.content_type} · {update.target_audience}</span>
                 </div>

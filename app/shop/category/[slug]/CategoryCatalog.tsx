@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ChevronDown, ChevronRight, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronRight, Search, SlidersHorizontal, CheckCircle2 } from 'lucide-react';
 import ProductCard from '@/components/home/ProductCard';
 import { Product } from '@/types/product';
 import { isStorefrontProductVisible } from '@/lib/productVisibility';
@@ -95,7 +95,7 @@ export default function CategoryCatalog({
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 left-0 h-72 w-72 rounded-full bg-orange-200/50 blur-3xl" />
         <div className="mx-auto max-w-7xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/70 bg-white/80 px-4 py-2 text-[10px] font-black uppercase tracking-[0.22em] text-amber-800 shadow-sm">
-            <Sparkles aria-hidden="true" className="h-4 w-4 text-amber-500" />
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-amber-500" />
             Live menu
           </div>
           <div className="mt-6 max-w-3xl">

@@ -11,7 +11,6 @@ import {
     MapPin,
     Smartphone,
     ArrowRight,
-    Sparkles,
     X,
     CheckCircle2
 } from 'lucide-react';
@@ -211,7 +210,7 @@ function BuzzDiscoveryContent() {
 
                     <div className="space-y-4 max-w-xl">
                         <div className="flex items-center gap-3">
-                            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Sparkles size={20} fill="currentColor" /></div>
+                            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Wine size={20} fill="currentColor" /></div>
                             <span className="text-[10px] font-black uppercase tracking-[0.4em] text-primary">Nairobi Intelligence Node</span>
                         </div>
                         <h1 className="text-5xl lg:text-7xl font-black text-foreground uppercase tracking-tighter leading-[0.85] italic">

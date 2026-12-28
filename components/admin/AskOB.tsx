@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import {
-    Sparkles,
+    MessageCircle,
     Send,
     Loader2,
     X,
@@ -184,7 +184,7 @@ export default function AskOB() {
                     onClick={() => setIsOpen(true)}
                     className="h-16 w-16 rounded-full bg-primary text-white shadow-2xl shadow-primary/40 hover:scale-110 active:scale-95 transition-all p-0 flex items-center justify-center animate-bounce"
                 >
-                    <Sparkles className="h-8 w-8" />
+                    <MessageCircle className="h-8 w-8" />
                 </Button>
             ) : (
                 <Card className="h-[min(600px,calc(100dvh-2rem))] w-[min(400px,calc(100vw-2rem))] rounded-[2rem] border border-slate-100 bg-white shadow-[0_30px_100px_-15px_rgba(0,0,0,0.15)] flex flex-col overflow-hidden animate-in zoom-in-95 slide-in-from-bottom-10 duration-500 sm:rounded-[3rem]">
@@ -205,7 +205,7 @@ export default function AskOB() {
                         >
                             <X size={24} />
                         </button>
-                        <Sparkles className="absolute -bottom-10 -right-10 h-48 w-48 text-white/5 -rotate-12 z-0" />
+                        <MessageCircle className="absolute -bottom-10 -right-10 h-48 w-48 text-white/5 -rotate-12 z-0" />
                     </div>
 
                     {/* Chat Area */}
@@ -213,7 +213,7 @@ export default function AskOB() {
                         {messages.length === 0 ? (
                             <div className="h-full flex flex-col items-center justify-center text-center space-y-8 py-10">
                                 <div className="h-24 w-24 rounded-[2.5rem] bg-white flex items-center justify-center shadow-inner">
-                                    <Sparkles className="h-10 w-10 text-primary animate-pulse" />
+                                    <MessageCircle className="h-10 w-10 text-primary animate-pulse" />
                                 </div>
                                 <div className="space-y-3">
                                     <h4 className="text-xl font-black text-foreground uppercase tracking-tight">Mission Briefing</h4>

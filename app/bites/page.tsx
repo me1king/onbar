@@ -12,7 +12,6 @@ import {
     CheckCircle2,
     Loader2,
     Coffee,
-    Sparkles,
     Plus,
     X
 } from 'lucide-react';
@@ -397,7 +396,7 @@ export default function BiteCommandPage() {
                                     </Button>
                                 </div>
 
-                                <Sparkles className="absolute -bottom-6 -right-6 h-32 w-32 text-slate-900/5 rotate-12 -z-0" />
+                                <Utensils className="absolute -bottom-6 -right-6 h-32 w-32 text-slate-900/5 rotate-12 -z-0" />
                             </Card>
                         ))}
                     </div>

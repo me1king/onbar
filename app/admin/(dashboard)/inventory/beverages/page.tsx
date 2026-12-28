@@ -13,7 +13,7 @@ import {
     Search,
     X,
     CheckCircle2,
-    Sparkles,
+    Wine,
     PackageCheck,
     Image as ImageIcon,
     Upload,
@@ -567,7 +567,7 @@ export default function BeverageCommandAdmin() {
                             </button>
                             <div className="relative flex items-start gap-4 pr-12">
                                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-300 to-sky-500 text-slate-950 shadow-lg shadow-cyan-950/30">
-                                    <Sparkles size={22} />
+                                    <Wine size={22} />
                                 </div>
                                 <div>
                                     <p className="text-[10px] font-black uppercase tracking-[0.24em] text-cyan-200">Beverage Vault · New product</p>

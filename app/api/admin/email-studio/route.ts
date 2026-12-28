@@ -278,6 +278,41 @@ export async function GET(request: Request) {
     console.error('[Mailhouse] Waitlist welcome template could not be loaded:', welcomeTemplateResult.error);
     return NextResponse.json({ error: 'Waitlist welcome template could not be loaded from settings.' }, { status: 503 });
   }
+  const { data: testMessages, error: testMessagesError } = await database.from('email_command_center_messages')
+    .select('id,recipient_email,subject,status,provider_message_id,error_message,created_at,updated_at')
+    .eq('category', 'studio_test')
+    .order('created_at', { ascending: false })
+    .limit(10);
+  if (testMessagesError) {
+    console.error('[Mailhouse] Test email history could not be loaded:', testMessagesError);
+    return NextResponse.json({
+      error: missingStudioMigration(testMessagesError)
+        ? 'Run the Mailhouse campaign studio migration before viewing test email status.'
+        : 'Test email status could not be loaded.'
+    }, { status: 503 });
+  }
+  const testMessageIds = [...new Set((testMessages || [])
+    .map(message => message.provider_message_id)
+    .filter((messageId): messageId is string => Boolean(messageId)))];
+  const latestTestEventByMessage = new Map<string, { event_type: string; provider_created_at: string | null }>();
+  let testHistoryWarning: string | undefined;
+  if (testMessageIds.length) {
+    const { data: testEvents, error: testEventsError } = await database.from('jmsurf_email_webhook_events')
+        .select('provider_message_id,event_type,provider_created_at')
+        .in('provider_message_id', testMessageIds)
+        .order('provider_created_at', { ascending: false, nullsFirst: false })
+        .order('received_at', { ascending: false });
+    if (testEventsError) {
+        console.error('[Mailhouse] Resend test delivery events could not be loaded:', testEventsError);
+        testHistoryWarning = 'Resend delivery events are unavailable. Apply JMSURF_EMAIL_WEBHOOK_MIGRATION.sql to see delivery confirmation.';
+    } else {
+        for (const event of testEvents || []) {
+          if (!latestTestEventByMessage.has(event.provider_message_id)) {
+            latestTestEventByMessage.set(event.provider_message_id, event);
+          }
+        }
+    }
+  }
   const welcomeTemplate = welcomeTemplateResult.data
     ? parseWaitlistWelcomeTemplate(welcomeTemplateResult.data.value)
     : DEFAULT_WAITLIST_WELCOME_TEMPLATE;
@@ -375,6 +410,17 @@ export async function GET(request: Request) {
       .filter(isStorefrontProductVisible)
       .filter(product => Boolean(variantFor(product)))
       .map(product => ({ ...product, price: Number(product.price), stock: Number(product.stock || 0) })),
+    testMessages: (testMessages || []).map(message => {
+      const event = message.provider_message_id
+        ? latestTestEventByMessage.get(message.provider_message_id)
+        : undefined;
+      return {
+        ...message,
+        status: event?.event_type.replace(/^email\./, '') || message.status,
+        updated_at: event?.provider_created_at || message.updated_at
+      };
+    }),
+    testHistoryWarning,
     campaigns: campaigns.map(campaign => ({
       ...campaign,
       metrics: resultsByCampaign.get(campaign.id) || { sent: campaign.sent_count || 0, failed: campaign.failed_count || 0, opened: 0, clicked: 0 }
@@ -486,7 +532,8 @@ export async function POST(request: Request) {
   }
   const designInput = scheduledCampaign ? scheduledCampaign.design_config : body.design;
   const isSavingDraft = action === 'save_draft';
-  if (!isSavingDraft) {
+  const isSendingTest = action === 'send_test';
+  if (!isSavingDraft && !isSendingTest) {
     const issues = getMailhouseCampaignDesignIssues(designInput, getPublicBaseUrl());
     if (issues.length) {
       return NextResponse.json({
@@ -494,7 +541,7 @@ export async function POST(request: Request) {
       }, { status: 400 });
     }
   }
-  const design = parseMailhouseCampaignDesign(designInput, getPublicBaseUrl(), isSavingDraft);
+  const design = parseMailhouseCampaignDesign(designInput, getPublicBaseUrl(), isSavingDraft || isSendingTest);
   if (!design) {
     return NextResponse.json({
       error: isSavingDraft
@@ -518,8 +565,15 @@ export async function POST(request: Request) {
   }
 
   const origin = getPublicBaseUrl();
+  const testPreviewDesign = (): StudioDesign => ({
+    ...design,
+    subject: design.subject || 'Campaign preview',
+    headline: design.headline || 'Campaign headline preview',
+    story: design.story || 'This test email previews your current campaign design.',
+    businessAddress: design.businessAddress || 'Add your business postal address before sending to your audience.'
+  });
   const htmlFor = (email: string, name: string, isTest = false) => renderCampaign({
-    design,
+    design: isTest ? testPreviewDesign() : design,
     products: selectedProducts.map(({ product, variant }) => ({ product, price: variant.price, size: variant.size })),
     origin,
     recipientName: name,
@@ -528,10 +582,10 @@ export async function POST(request: Request) {
   });
   const textFor = (email: string, isTest = false) => [
     isTest ? '[TEST EMAIL — not sent to subscribers]' : '',
-    design.headline,
-    design.story,
+    design.headline || (isTest ? 'Campaign headline preview' : ''),
+    design.story || (isTest ? 'This test email previews your current campaign design.' : ''),
     design.offer,
-    design.businessAddress,
+    design.businessAddress || (isTest ? 'Add your business postal address before sending to your audience.' : ''),
     ...selectedProducts.map(({ product, variant }) => `${product.name}${variant.size ? ` (${variant.size})` : ''} — KSh ${Math.round(variant.price).toLocaleString('en-KE')} ${origin}/shop/${product.id}`),
     `${design.ctaLabel}: ${design.ctaUrl}`,
     `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`
@@ -646,9 +700,10 @@ export async function POST(request: Request) {
     if (!config.configured || !config.from) {
       return NextResponse.json({ error: 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL in the server environment before sending tests.' }, { status: 503 });
     }
+    const testSubject = `[TEST] ${design.subject || 'Campaign preview'}`;
     const { data: log, error: logError } = await database.from('email_command_center_messages').insert({
       recipient_email: testEmail,
-      subject: `[TEST] ${design.subject}`,
+      subject: testSubject,
       message: 'Mailhouse campaign preview test.',
       category: 'studio_test',
       status: 'sending',
@@ -662,14 +717,15 @@ export async function POST(request: Request) {
       const result = await sendTransactionalEmail({
         from: config.from,
         to: testEmail,
-        subject: `[TEST] ${design.subject}`,
+        subject: testSubject,
         text: textFor(testEmail, true),
         html: htmlFor(testEmail, 'there', true),
         idempotencyKey: `mailhouse-test-${log.id}`
       });
       const { error: updateError } = await database.from('email_command_center_messages')
         .update({ status: 'sent', provider_message_id: result.messageId || null, updated_at: new Date().toISOString() })
-        .eq('id', log.id);
+        .eq('id', log.id)
+        .eq('status', 'sending');
       if (updateError) {
         console.error('[Mailhouse] Test email sent but audit update failed:', updateError);
         return NextResponse.json({ error: 'Test email was sent, but its delivery record could not be updated. Check Email Command Center before retrying.', sent: true }, { status: 502 });

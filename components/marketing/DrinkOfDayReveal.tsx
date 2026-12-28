@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, Loader2, Wine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 type DrinkOfDayData = {
@@ -53,7 +53,7 @@ export default function DrinkOfDayReveal({ token }: { token: string }) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-center text-white">
         <section className="max-w-md space-y-3 rounded-3xl border border-white/10 bg-white/5 p-8">
-          <Sparkles className="mx-auto h-8 w-8 text-amber-400" />
+          <Wine className="mx-auto h-8 w-8 text-amber-400" />
           <h1 className="text-2xl font-black">This reveal is unavailable</h1>
           <p role="alert" className="text-sm text-slate-300">{error || 'The link may have expired or the drink is no longer available.'}</p>
           <Link href="/" className="inline-flex text-sm font-bold text-amber-300 underline">Visit Online Bar</Link>
@@ -105,7 +105,7 @@ export default function DrinkOfDayReveal({ token }: { token: string }) {
               </div>
             ) : (
               <div className="flex min-h-56 items-center justify-center bg-gradient-to-br from-amber-100 to-rose-100 text-amber-800">
-                <Sparkles className="h-16 w-16" />
+                <Wine className="h-16 w-16" />
               </div>
             )}
             <div className="flex flex-col justify-center p-7 sm:p-9">
@@ -140,7 +140,7 @@ export default function DrinkOfDayReveal({ token }: { token: string }) {
             />
           ))}
           <section role="dialog" aria-modal="true" aria-labelledby="drink-reveal-title" className="relative z-[101] w-full max-w-md rounded-[2rem] border border-amber-200/30 bg-white p-7 text-center text-slate-950 shadow-2xl sm:p-9">
-            <Sparkles className="mx-auto h-12 w-12 text-amber-500" />
+            <Wine className="mx-auto h-12 w-12 text-amber-500" />
             <p className="mt-4 text-xs font-black uppercase tracking-[0.25em] text-amber-700">A little surprise for you</p>
             <h2 id="drink-reveal-title" className="mt-2 text-3xl font-black">Your Drink of the Day</h2>
             <p className="mt-3 text-lg font-bold text-slate-800">{product.name}</p>

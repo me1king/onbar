@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Card } from '@/components/ui/card';
-import { Globe, TrendingUp, TrendingDown, Loader2, Sparkles } from 'lucide-react';
+import { Globe, TrendingUp, TrendingDown, Loader2 } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 
 interface CompetitorData {
@@ -81,7 +81,7 @@ export default function MarketIntel() {
 
             <div className="p-8 bg-indigo-50 border border-indigo-100 rounded-[2.5rem] space-y-4">
                 <div className="flex items-center gap-3">
-                    <Sparkles size={18} className="text-indigo-500" />
+                    <Globe size={18} className="text-indigo-500" />
                     <p className="text-xs font-black uppercase text-indigo-700">Market Insight</p>
                 </div>
                 <p className="text-sm font-medium italic text-indigo-600 leading-relaxed">

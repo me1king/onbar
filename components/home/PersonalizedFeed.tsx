@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Compass, Heart, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Compass, Heart, RotateCcw, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 import ProductCard from './ProductCard';
@@ -202,7 +202,7 @@ export default function PersonalizedFeed() {
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-amber-100/70 px-3 py-1.5 text-[9px] font-black uppercase tracking-[0.18em] text-amber-900">
-              <Sparkles aria-hidden="true" size={13} /> {hasTasteSignal ? 'Picked for your preferences' : 'Available now'}
+              <CheckCircle2 aria-hidden="true" size={13} /> {hasTasteSignal ? 'Picked for your preferences' : 'Available now'}
             </div>
             <h2 className="mt-4 text-2xl font-black uppercase tracking-tight text-slate-950 sm:text-3xl">
               {hasTasteSignal ? 'A little more of what you like' : 'Good finds for tonight'}

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import {
-    Sparkles,
+    Wine,
     ShoppingBag,
     Zap
 } from 'lucide-react';
@@ -33,7 +33,7 @@ export default function PerfectPairingNode({ productId, category }: { productId:
     return (
         <section className="space-y-6 animate-in fade-in duration-1000">
             <header className="flex items-center gap-3 px-4">
-                <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Sparkles size={20} fill="currentColor" /></div>
+                <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary shadow-sm"><Wine size={20} fill="currentColor" /></div>
                 <div>
                     <h3 className="text-xl font-black uppercase tracking-tighter text-foreground leading-none">Perfect Pairings</h3>
                     <p className="text-[9px] font-black uppercase text-slate-400 tracking-widest mt-1">Curated by AI Sommelier</p>

@@ -172,7 +172,8 @@ export async function POST(request: Request) {
     });
     const { error: updateError } = await access.database.from('email_command_center_messages')
       .update({ status: 'sent', provider_message_id: result.messageId || null, updated_at: new Date().toISOString() })
-      .eq('id', log.id);
+      .eq('id', log.id)
+      .eq('status', 'sending');
     if (updateError) {
       console.error('[MailhouseFlows] Test email sent but audit update failed:', updateError);
       return NextResponse.json({

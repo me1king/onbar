@@ -10,7 +10,7 @@ import {
     Loader2,
     Trash2,
     ChevronRight,
-    Sparkles,
+    PenLine,
     AlertCircle,
     Calendar
 } from 'lucide-react';
@@ -131,7 +131,7 @@ export default function ContentCommandHub() {
                             <div className="space-y-2">
                                 <div className="flex justify-between items-center px-1">
                                     <label className="text-[9px] font-black uppercase text-slate-400">Core Description</label>
-                                    <button className="text-[8px] font-black text-primary uppercase flex items-center gap-1 hover:opacity-70"><Sparkles size={10} /> AI Polish</button>
+                                    <button className="text-[8px] font-black text-primary uppercase flex items-center gap-1 hover:opacity-70"><PenLine size={10} /> AI Polish</button>
                                 </div>
                                 <textarea
                                     value={newDesc}
@@ -252,7 +252,7 @@ export default function ContentCommandHub() {
                     <Card className="p-10 rounded-[3.5rem] bg-indigo-600 text-white space-y-8 relative overflow-hidden shadow-2xl">
                         <div className="relative z-10 space-y-6 text-left">
                             <div className="flex items-center gap-4">
-                                <div className="h-12 w-12 rounded-2xl bg-white/10 flex items-center justify-center backdrop-blur-md border border-white/20"><Sparkles size={24} className="text-primary" /></div>
+                                <div className="h-12 w-12 rounded-2xl bg-white/10 flex items-center justify-center backdrop-blur-md border border-white/20"><PenLine size={24} className="text-primary" /></div>
                                 <h3 className="text-2xl font-black uppercase tracking-tighter leading-none">Performance Insights</h3>
                             </div>
                             <p className="text-sm font-medium text-slate-100 italic leading-relaxed">

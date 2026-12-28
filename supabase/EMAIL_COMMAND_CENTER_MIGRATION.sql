@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS public.email_command_center_messages (
         'sending', 'sent', 'failed', 'delivered', 'bounced', 'complained', 'opened', 'clicked'
     )),
     provider_message_id TEXT,
+    provider_updated_at TIMESTAMPTZ,
     error_message TEXT,
     sent_by TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

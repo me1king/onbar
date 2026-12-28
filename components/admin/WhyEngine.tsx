@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Brain, Sparkles, Loader2 } from 'lucide-react';
+import { Brain, CheckCircle2, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { analyzeMissionTimeline, AnalysisResult } from '@/lib/engines/reasoningEngine';
 
@@ -77,7 +77,7 @@ export default function WhyEngine({ events, missionId }: { events: MissionEvent[
                         )}
 
                         <div className="p-5 bg-primary/5 border border-primary/10 rounded-2xl flex items-start gap-4">
-                            <Sparkles size={18} className="text-primary mt-0.5 shrink-0" />
+                            <CheckCircle2 size={18} className="text-primary mt-0.5 shrink-0" />
                             <div>
                                 <p className="text-[10px] font-black uppercase text-primary tracking-widest mb-1">Recommendation</p>
                                 <p className="text-[11px] font-medium text-slate-600 leading-relaxed italic">{result.recommendation}</p>
@@ -94,7 +94,7 @@ export default function WhyEngine({ events, missionId }: { events: MissionEvent[
                     </div>
                 ) : (
                     <div className="py-10 text-center opacity-30">
-                        <Sparkles size={48} className="mx-auto mb-4 text-slate-300" />
+                        <CheckCircle2 size={48} className="mx-auto mb-4 text-slate-300" />
                         <p className="text-[10px] font-black uppercase tracking-widest italic text-slate-400">Awaiting manual analysis trigger.</p>
                     </div>
                 )}

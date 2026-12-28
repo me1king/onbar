@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { BookOpen, MapPin, Factory, Sparkles, ChevronRight } from 'lucide-react';
+import { BookOpen, MapPin, Factory, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface Props {
@@ -71,7 +71,7 @@ export default function DossierEditorialHub({ story, origin, production, brandNa
                 </div>
 
                 {/* Decorative Pattern */}
-                <Sparkles className="absolute -bottom-20 -right-20 h-80 w-80 text-primary/5 rotate-12 -z-0" />
+                <BookOpen className="absolute -bottom-20 -right-20 h-80 w-80 text-primary/5 rotate-12 -z-0" />
             </div>
 
             {/* Footer CTA */}
