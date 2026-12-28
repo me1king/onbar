@@ -1032,16 +1032,19 @@ as well as callback processing. Existing databases must apply the promotions
 migration before applying or re-running the PayHero migration. After the customer
 messaging and ticketing email delivery migrations (including
 `CUSTOMER_NOTIFICATION_AUTOMATION_MIGRATION.sql`) are installed, run
-`JMSURF_EMAIL_WEBHOOK_MIGRATION.sql` to record signed JMSURF email events and
-link them to transactional message records. The owner/admin-only
+`JMSURF_EMAIL_WEBHOOK_MIGRATION.sql` to record signed Resend email events and
+link them to transactional message records. Configure Resend's webhook URL as
+`https://www.onlinebar.co.ke/api/webhooks/resend`, select the supported email
+events, and save its signing secret in the server-only `RESEND_WEBHOOK_SECRET`
+environment variable. The endpoint verifies Resend's Svix signature and
+matches the event `email_id` to the sent-message record. The old
+`/api/webhooks/jmsurf-mail` path remains compatible with the legacy signature.
+The owner/admin-only
 `/lord/ticketing/sales` report includes purchaser name and email, selected
 ticket types and quantities, chosen ticket-email color, and the email send/provider status. Buyer email-color reporting and storage require
-`TICKETING_BUYER_EMAIL_THEME_MIGRATION.sql`. Provider-
-confirmed delivery requires this webhook migration and a configured signed
-JMSURF webhook; a provider accepting a send is not proof that the message
-reached the recipient's mail server or inbox. Point the provider webhook at
-`/api/webhooks/jmsurf-mail` and configure the matching server-only
-`JMSURF_WEBHOOK_SECRET`.
+`TICKETING_BUYER_EMAIL_THEME_MIGRATION.sql`. Provider-confirmed delivery requires this webhook migration and the configured
+signed Resend webhook; a provider accepting a send is not proof that the message
+reached the recipient's mail server or inbox.
 Wave I/II/III configuration, audited admin controls, transactional reservation
 gates, and the server-side availability query support public event listings.
 The publishing migration installs the owner-only event publish/pause RPC used

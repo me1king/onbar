@@ -3,12 +3,16 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { ArrowLeft, CheckCircle2, LoaderCircle, Mail, RefreshCw, Save, Send, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock3, FolderOpen, LoaderCircle, Mail, RefreshCw, Save, Send, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DEFAULT_WAITLIST_WELCOME_TEMPLATE, type WaitlistWelcomeTemplate } from '@/lib/waitlistWelcomeTemplate';
+import {
+  MAILHOUSE_MAX_SCHEDULE_DELAY_MS,
+  MAILHOUSE_MIN_SCHEDULE_DELAY_MS
+} from '@/lib/mailhouseSchedule.mjs';
 import {
   MAILHOUSE_MIN_INTEREST_AUDIENCE_SIZE,
   MAILHOUSE_TASTE_CATEGORIES,
@@ -43,12 +47,35 @@ type StudioCampaign = {
   sent_count: number;
   failed_count: number;
   created_at: string;
+  updated_at: string;
+  scheduled_at: string | null;
+  error_message: string | null;
   design_config: Design | null;
   metrics: CampaignMetrics;
 };
 
+type CampaignDelivery = {
+  id: string;
+  recipient_email: string | null;
+  status: 'sent' | 'failed';
+  error_message: string | null;
+  provider_message_id: string | null;
+  provider_delivery_status: string | null;
+  provider_updated_at: string | null;
+  created_at: string;
+};
+
+type CampaignReport = {
+  campaign: Pick<StudioCampaign, 'id' | 'name' | 'email_subject' | 'status' | 'recipient_count' | 'sent_count' | 'failed_count' | 'error_message'>;
+  deliveries: CampaignDelivery[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
 type StudioData = {
   provider: { provider: string | null; from: string; configured: boolean };
+  schedulerConfigured: boolean;
   audienceCounts: { newsletter: number; waitlist: number };
   tasteAudienceCounts: Partial<Record<MailhouseTasteCategory, number>>;
   tasteAudienceWarning?: string;
@@ -99,9 +126,23 @@ function dateLabel(value: string) {
   return new Date(value).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+function providerEventLabel(event: string) {
+  const labels: Record<string, string> = {
+    'email.delivered': 'Delivered to recipient mail server',
+    'email.bounced': 'Bounced by recipient mail server',
+    'email.complained': 'Marked as spam',
+    'email.opened': 'Open event received',
+    'email.clicked': 'Click event received',
+    'email.failed': 'Resend reported a send failure'
+  };
+  return labels[event] || `Resend event: ${event}`;
+}
+
 export default function MailhouseStudio() {
   const [data, setData] = useState<StudioData | null>(null);
   const [design, setDesign] = useState<Design>(initialDesign);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [scheduleLocal, setScheduleLocal] = useState('');
   const [welcomeTemplate, setWelcomeTemplate] = useState<WaitlistWelcomeTemplate>(DEFAULT_WAITLIST_WELCOME_TEMPLATE);
   const [testEmail, setTestEmail] = useState('');
   const [loading, setLoading] = useState(true);
@@ -109,6 +150,10 @@ export default function MailhouseStudio() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [productVariety, setProductVariety] = useState('__all__');
+  const [draftFolderOpen, setDraftFolderOpen] = useState(true);
+  const [report, setReport] = useState<CampaignReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -189,7 +234,11 @@ export default function MailhouseStudio() {
     }
   }
 
-  async function submit(action: 'save_draft' | 'send_test' | 'send_campaign', event?: FormEvent<HTMLFormElement>) {
+  async function submit(
+    action: 'save_draft' | 'send_test' | 'send_campaign' | 'schedule_campaign',
+    event?: FormEvent<HTMLFormElement>,
+    scheduledAt?: string
+  ) {
     event?.preventDefault();
     setBusy(true);
     setError('');
@@ -201,7 +250,9 @@ export default function MailhouseStudio() {
         body: JSON.stringify({
           action,
           design,
-          ...(action === 'send_test' ? { testEmail } : {})
+          ...(action === 'send_test' ? { testEmail } : {}),
+          ...(draftId ? { draftId } : {}),
+          ...(scheduledAt ? { scheduledAt } : {})
         })
       });
       const result = await response.json() as {
@@ -211,15 +262,22 @@ export default function MailhouseStudio() {
         provider?: string;
         messageId?: string;
         destination?: string;
+        campaignId?: string;
+        scheduledAt?: string;
         delivered?: number;
         failed?: number;
       };
       if (!response.ok) throw new Error(result.error || 'Mailhouse could not complete that action.');
+      if (action === 'save_draft' && result.campaignId) setDraftId(result.campaignId);
+      if (action === 'send_campaign' || action === 'schedule_campaign') setDraftId(null);
       setNotice(action === 'save_draft'
-        ? 'Draft saved in Supabase campaign history.'
+        ? 'Draft saved in the Drafts folder.'
         : action === 'send_test'
-          ? `${result.provider || 'Email provider'} accepted the test email for ${result.destination || testEmail}.${result.messageId ? ` Message ID: ${result.messageId}.` : ''} Check Email Command Center for the send record.`
-          : `Campaign sent to ${result.delivered || 0} consented recipients.`);
+          ? `${result.provider || 'Resend'} accepted the test email for ${result.destination || testEmail}.${result.messageId ? ` Message ID: ${result.messageId}.` : ''} Check Email Command Center for the send record.`
+          : action === 'schedule_campaign'
+            ? `Campaign scheduled for ${result.scheduledAt ? dateLabel(result.scheduledAt) : scheduleLocal}. The scheduler checks every 5 minutes.`
+            : `Resend accepted ${result.delivered || 0} consented recipient email(s). Check the send report below for each address and message ID.`);
+      if (action === 'schedule_campaign') setScheduleLocal('');
       await load();
     } catch (cause) {
       console.error('[Mailhouse] Campaign action failed:', cause);
@@ -241,7 +299,9 @@ export default function MailhouseStudio() {
 
   function editDraft(campaign: StudioCampaign) {
     if (campaign.status !== 'Draft' || !campaign.design_config) return;
+    setDraftId(campaign.id);
     setDesign(campaign.design_config);
+    setScheduleLocal('');
     setNotice(`Loaded draft “${campaign.email_subject || campaign.name}”.`);
     setError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -258,6 +318,67 @@ export default function MailhouseStudio() {
     void submit('send_campaign');
   }
 
+  function scheduleCampaign() {
+    const scheduledTimestamp = new Date(scheduleLocal).getTime();
+    if (!scheduleLocal || !Number.isFinite(scheduledTimestamp)) {
+      setError('Choose a date and time for the scheduled send.');
+      return;
+    }
+    if (scheduledTimestamp < Date.now() + MAILHOUSE_MIN_SCHEDULE_DELAY_MS
+      || scheduledTimestamp > Date.now() + MAILHOUSE_MAX_SCHEDULE_DELAY_MS) {
+      setError('Choose a send time at least 5 minutes from now and within the next 90 days.');
+      return;
+    }
+    if (!window.confirm(`Schedule “${design.subject}” to send to eligible, unsuppressed ${design.audience} contacts at ${new Date(scheduledTimestamp).toLocaleString()}?`)) return;
+    void submit('schedule_campaign', undefined, new Date(scheduledTimestamp).toISOString());
+  }
+
+  function startNewCampaign() {
+    setDraftId(null);
+    setDesign({ ...initialDesign, productIds: [] });
+    setScheduleLocal('');
+    setNotice('Started a new campaign.');
+    setError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function cancelScheduledCampaign(campaignId: string) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/admin/email-studio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel_scheduled_campaign', campaignId })
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Scheduled campaign could not be cancelled.');
+      setNotice('Scheduled send cancelled. The campaign is back in the Drafts folder.');
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Scheduled campaign could not be cancelled.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadCampaignReport(campaignId: string, page = 0) {
+    setReportLoading(true);
+    setReportError('');
+    setReport(null);
+    try {
+      const response = await fetch(`/api/admin/email-studio?campaignId=${encodeURIComponent(campaignId)}&page=${page}`, { cache: 'no-store' });
+      const result = await response.json() as CampaignReport & { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Campaign send report could not be loaded.');
+      setReport(result);
+    } catch (cause) {
+      setReportError(cause instanceof Error ? cause.message : 'Campaign send report could not be loaded.');
+    } finally {
+      setReportLoading(false);
+    }
+  }
+
   return (
     <main className="min-h-screen space-y-6 bg-slate-50 p-4 text-slate-950 sm:p-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -267,7 +388,7 @@ export default function MailhouseStudio() {
           </Link>
           <p className="mt-5 text-xs font-black uppercase tracking-[0.2em] text-violet-700">Email builder · live app connection</p>
           <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Mailhouse Studio</h1>
-          <p className="mt-2 max-w-3xl text-sm text-slate-600">Build an email, preview it, send a test, save it in Supabase, or send now to verified opt-in audiences.</p>
+          <p className="mt-2 max-w-3xl text-sm text-slate-600">Save and reopen drafts, test through Resend, schedule a one-time campaign, and inspect accepted or failed addresses.</p>
         </div>
         <Button type="button" variant="outline" onClick={() => void load()} disabled={loading} className="rounded-xl">
           <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} /> Refresh connected data
@@ -288,6 +409,42 @@ export default function MailhouseStudio() {
           Mail can only be sent after setting <code>RESEND_API_KEY</code> and <code>RESEND_FROM_EMAIL</code> on the server and verifying the sender domain in Resend.
         </div>
       )}
+      {data?.provider.configured && !data.schedulerConfigured && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          Resend is ready for immediate sends, but scheduling is not configured. Set a 32+ character <code>EMAIL_CAMPAIGN_SCHEDULER_SECRET</code> in the app environment and the GitHub production environment before scheduling campaigns.
+        </div>
+      )}
+
+      <Card className="rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-xl font-black"><FolderOpen aria-hidden="true" size={20} />Drafts folder <span className="rounded-full bg-violet-100 px-2 py-0.5 text-sm text-violet-900">{data?.campaigns.filter(campaign => campaign.status === 'Draft').length || 0}</span></h2>
+            <p className="mt-1 text-xs text-slate-500">Open a saved campaign to continue editing it. Saving again updates that draft instead of creating another copy.</p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={() => setDraftFolderOpen(open => !open)} className="rounded-xl">
+              {draftFolderOpen ? 'Close folder' : 'Open folder'}
+            </Button>
+            <Button type="button" onClick={startNewCampaign} className="rounded-xl">New campaign</Button>
+          </div>
+        </div>
+        {draftFolderOpen && (
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {(data?.campaigns || []).filter(campaign => campaign.status === 'Draft').map(campaign => (
+              <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3" key={campaign.id}>
+                <div className="min-w-0">
+                  <p className="truncate font-bold">{campaign.email_subject || campaign.name}</p>
+                  <p className="text-xs text-slate-500">Draft · updated {dateLabel(campaign.updated_at || campaign.created_at)}</p>
+                </div>
+                <Button type="button" variant="outline" className="shrink-0 rounded-lg" onClick={() => editDraft(campaign)}>Open draft</Button>
+              </div>
+            ))}
+            {!loading && !data?.campaigns.some(campaign => campaign.status === 'Draft') && (
+              <p className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500 sm:col-span-2 xl:col-span-3">No drafts saved yet. Compose a campaign and choose Save draft.</p>
+            )}
+          </div>
+        )}
+      </Card>
 
       <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
         <Card className="space-y-5 rounded-2xl p-5 sm:p-6">
@@ -420,9 +577,31 @@ export default function MailhouseStudio() {
               || Boolean(data?.tasteAudienceWarning)
             ))} onClick={sendCampaign} type="button"><Send className="mr-2" size={16} />Send campaign now</Button>
           </div>
+          <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <label className="block text-sm font-bold">Schedule a one-time send
+              <Input
+                className="mt-2"
+                onChange={event => setScheduleLocal(event.target.value)}
+                type="datetime-local"
+                value={scheduleLocal}
+              />
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Uses your local time ({Intl.DateTimeFormat().resolvedOptions().timeZone || 'local timezone'}). Choose 5 minutes to 90 days from now.
+              </span>
+            </label>
+            <Button
+              className="rounded-xl"
+              disabled={busy || !data?.provider.configured || !data.schedulerConfigured || !scheduleLocal}
+              onClick={scheduleCampaign}
+              type="button"
+              variant="outline"
+            >
+              <Clock3 aria-hidden="true" className="mr-2" size={16} />Schedule campaign
+            </Button>
+          </div>
           <Input autoComplete="email" className="max-w-md" onChange={event => setTestEmail(event.target.value)} placeholder="Test recipient email address" type="email" value={testEmail} />
           {busy && <p className="flex items-center gap-2 text-sm text-slate-600" role="status"><LoaderCircle className="animate-spin" size={16} />Connecting to the email provider and Supabase…</p>}
-          <p className="text-xs leading-5 text-slate-500">This workspace sends now or saves a draft. It does not claim to schedule sends or enable automated campaigns; those need a scheduled worker and workflow configuration.</p>
+          <p className="text-xs leading-5 text-slate-500">When the scheduler is configured, scheduled sends are checked every 5 minutes. Each recipient is rechecked for current opt-in and suppression status before Resend is called.</p>
         </Card>
 
         <Card className="overflow-hidden rounded-2xl p-5 sm:p-6">
@@ -481,23 +660,69 @@ export default function MailhouseStudio() {
 
       <Card className="rounded-2xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-xl font-black">Supabase campaigns and real results</h2><p className="text-xs text-slate-500">Provider open/click events appear here when the signed mail webhook is configured. Opens can be inflated by privacy proxies.</p></div>
+          <div><h2 className="text-xl font-black">Campaign send status</h2><p className="max-w-3xl text-xs leading-5 text-slate-500">“Accepted by Resend” means Resend accepted the send request; it does not prove inbox delivery. Open a report to see each address, failures, and Resend message IDs.</p></div>
           <Link className="text-sm font-bold text-violet-800 hover:underline" href="/lord/communications/email">Open Email Command Center</Link>
         </div>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-slate-100 text-xs uppercase text-slate-500"><tr><th className="py-3">Campaign</th><th>Status</th><th>Recipients</th><th>Sent</th><th>Opens</th><th>Clicks</th><th>Created</th></tr></thead>
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs uppercase text-slate-500"><tr><th className="py-3">Campaign</th><th>Status</th><th>Scheduled</th><th>Recipients</th><th>Accepted</th><th>Failed</th><th>Updated</th><th>Actions</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {(data?.campaigns || []).map(campaign => <tr key={campaign.id}>
                 <td className="py-3 pr-3"><span className="font-bold">{campaign.email_subject || campaign.name}</span><span className="block text-xs text-slate-500">{campaign.name}</span></td>
-                <td>{campaign.status}{campaign.status === 'Draft' && campaign.design_config && <button className="ml-2 font-bold text-violet-800 hover:underline" onClick={() => editDraft(campaign)} type="button">Edit</button>}</td><td>{campaign.recipient_count}</td><td>{campaign.metrics.sent || campaign.sent_count}</td>
-                <td>{campaign.metrics.opened}</td><td>{campaign.metrics.clicked}</td><td className="text-xs text-slate-500">{dateLabel(campaign.created_at)}</td>
+                <td><span className={campaign.status === 'Failed' || campaign.status === 'Partial' ? 'font-bold text-rose-700' : campaign.status === 'Sent' ? 'font-bold text-emerald-700' : 'font-medium'}>{campaign.status}</span>{campaign.error_message && <span className="block max-w-48 truncate text-xs text-rose-700" title={campaign.error_message}>{campaign.error_message}</span>}</td>
+                <td className="text-xs text-slate-600">{campaign.scheduled_at ? dateLabel(campaign.scheduled_at) : '—'}</td>
+                <td>{campaign.recipient_count}</td>
+                <td>{campaign.sent_count}</td>
+                <td className={campaign.failed_count ? 'font-bold text-rose-700' : ''}>{campaign.failed_count}</td>
+                <td className="text-xs text-slate-500">{dateLabel(campaign.updated_at || campaign.created_at)}</td>
+                <td className="space-x-2 whitespace-nowrap">
+                  {campaign.status === 'Draft' && campaign.design_config && <button className="font-bold text-violet-800 hover:underline" onClick={() => editDraft(campaign)} type="button">Open</button>}
+                  {campaign.status === 'Scheduled' && <button className="font-bold text-rose-700 hover:underline" disabled={busy} onClick={() => void cancelScheduledCampaign(campaign.id)} type="button">Cancel</button>}
+                  {(campaign.sent_count > 0 || campaign.failed_count > 0 || ['Sent', 'Partial', 'Failed'].includes(campaign.status)) && <button className="font-bold text-violet-800 hover:underline" onClick={() => void loadCampaignReport(campaign.id)} type="button">View report</button>}
+                </td>
               </tr>)}
-              {!loading && !data?.campaigns.length && <tr><td className="py-8 text-center text-slate-500" colSpan={7}>No saved or sent Mailhouse campaigns yet.</td></tr>}
+              {!loading && !data?.campaigns.length && <tr><td className="py-8 text-center text-slate-500" colSpan={8}>No saved or sent Mailhouse campaigns yet.</td></tr>}
             </tbody>
           </table>
         </div>
       </Card>
+      {reportError && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{reportError}</p>}
+      {reportLoading && <p className="flex items-center gap-2 text-sm text-slate-600" role="status"><LoaderCircle className="animate-spin" size={16} />Loading the recipient send report…</p>}
+      {report && (
+        <Card className="space-y-4 rounded-2xl p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-black">Send report · {report.campaign.email_subject || report.campaign.name}</h2>
+              <p className="mt-1 text-xs text-slate-500">{report.campaign.status} · {report.campaign.sent_count} accepted by Resend · {report.campaign.failed_count} failed · {report.total} recipient record(s)</p>
+              <p className="mt-1 text-xs text-slate-500">Resend acceptance is not confirmation that a message reached the recipient’s inbox.</p>
+            </div>
+            <Button className="rounded-xl" onClick={() => setReport(null)} type="button" variant="outline">Close report</Button>
+          </div>
+          {report.campaign.error_message && <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{report.campaign.error_message}</p>}
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {report.deliveries.map(delivery => (
+              <div className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto]" key={delivery.id}>
+                <div className="min-w-0">
+                  <p className="break-all font-semibold">{delivery.recipient_email || 'Unknown recipient'}</p>
+                  {delivery.provider_message_id && <p className="mt-1 break-all text-xs text-slate-500">Resend message ID: <code>{delivery.provider_message_id}</code></p>}
+                  {delivery.provider_delivery_status && <p className="mt-1 text-xs font-semibold text-violet-800">{providerEventLabel(delivery.provider_delivery_status)}{delivery.provider_updated_at ? ` · ${dateLabel(delivery.provider_updated_at)}` : ''}</p>}
+                  {delivery.error_message && <p className="mt-1 break-words text-xs text-rose-700">{delivery.error_message}</p>}
+                  <p className="mt-1 text-[11px] text-slate-400">{dateLabel(delivery.created_at)}</p>
+                </div>
+                <span className={`font-bold ${delivery.status === 'sent' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {delivery.status === 'sent' ? 'Accepted by Resend' : 'Failed'}
+                </span>
+              </div>
+            ))}
+            {!report.deliveries.length && <p className="p-4 text-sm text-slate-500">No per-recipient delivery attempts are recorded for this campaign.</p>}
+          </div>
+          <div className="flex items-center justify-between">
+            <Button disabled={reportLoading || report.page === 0} onClick={() => void loadCampaignReport(report.campaign.id, report.page - 1)} type="button" variant="outline">Previous</Button>
+            <span className="text-xs text-slate-500">Page {report.page + 1} of {Math.max(1, Math.ceil(report.total / report.pageSize))}</span>
+            <Button disabled={reportLoading || (report.page + 1) * report.pageSize >= report.total} onClick={() => void loadCampaignReport(report.campaign.id, report.page + 1)} type="button" variant="outline">Next</Button>
+          </div>
+        </Card>
+      )}
     </main>
   );
 }

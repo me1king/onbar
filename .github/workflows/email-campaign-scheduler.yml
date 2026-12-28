@@ -1,0 +1,33 @@
+name: Scheduled email campaigns
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-campaign-scheduler-production
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.15.0
+
+      - name: Process due Resend campaigns
+        run: node scripts/run-email-campaign-scheduler.mjs
+        env:
+          PRODUCTION_BASE_URL: ${{ secrets.PRODUCTION_BASE_URL }}
+          EMAIL_CAMPAIGN_SCHEDULER_SECRET: ${{ secrets.EMAIL_CAMPAIGN_SCHEDULER_SECRET }}

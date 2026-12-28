@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getAdminSession, hasAdminPermission, isSameOriginRequest } from '@/lib/adminAccess.server';
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
@@ -23,6 +23,7 @@ import {
   MAILHOUSE_CAMPAIGN_THEMES,
   type MailhouseCampaignTheme
 } from '@/lib/mailhouseThemes';
+import { normalizeMailhouseScheduledAt } from '@/lib/mailhouseSchedule.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -147,6 +148,15 @@ function authorize() {
   });
 }
 
+function isAuthorizedScheduler(request: Request) {
+  const secret = process.env.EMAIL_CAMPAIGN_SCHEDULER_SECRET?.trim();
+  const authorization = request.headers.get('authorization') || '';
+  if (!secret || secret.length < 32 || !authorization.startsWith('Bearer ')) return false;
+  const supplied = Buffer.from(authorization.slice(7));
+  const expected = Buffer.from(secret);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -246,14 +256,55 @@ function renderCampaign(input: {
 function missingStudioMigration(error: { code?: string; message?: string } | null) {
   return Boolean(error && (
     error.code === '42703' || error.code === 'PGRST204' || error.code === 'PGRST205'
-    || /email_subject|preview_text|html_content|design_config/i.test(error.message || '')
+    || /email_subject|preview_text|html_content|design_config|scheduled_at|schedule_claimed_at|error_message/i.test(error.message || '')
   ));
 }
 
-export async function GET() {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function GET(request: Request) {
   const access = await authorize();
   if ('response' in access) return access.response;
   const { database } = access;
+  const requestUrl = new URL(request.url);
+  const reportCampaignId = requestUrl.searchParams.get('campaignId');
+  if (reportCampaignId) {
+    if (!UUID_PATTERN.test(reportCampaignId)) {
+      return NextResponse.json({ error: 'A valid campaign ID is required.' }, { status: 400 });
+    }
+    const pageValue = Number(requestUrl.searchParams.get('page') || 0);
+    const page = Number.isSafeInteger(pageValue) && pageValue >= 0 ? Math.min(pageValue, 10_000) : 0;
+    const pageSize = 50;
+    const [campaignResult, deliveryResult] = await Promise.all([
+      database.from('message_campaigns')
+        .select('id,name,email_subject,status,recipient_count,sent_count,failed_count,error_message')
+        .eq('id', reportCampaignId).eq('channel', 'email').maybeSingle(),
+      database.from('message_campaign_deliveries')
+        .select('id,recipient_email,status,error_message,provider_message_id,provider_delivery_status,provider_updated_at,created_at', { count: 'exact' })
+        .eq('campaign_id', reportCampaignId)
+        .order('created_at', { ascending: false })
+        .range(page * pageSize, page * pageSize + pageSize - 1)
+    ]);
+    if (campaignResult.error || deliveryResult.error) {
+      const error = campaignResult.error || deliveryResult.error;
+      console.error('[Mailhouse] Campaign send report could not be loaded:', error);
+      return NextResponse.json({
+        error: missingStudioMigration(error)
+          ? 'Run the Mailhouse campaign migrations before viewing send reports.'
+          : 'Campaign send report could not be loaded.'
+      }, { status: 503 });
+    }
+    if (!campaignResult.data) {
+      return NextResponse.json({ error: 'Campaign was not found.' }, { status: 404 });
+    }
+    return NextResponse.json({
+      campaign: campaignResult.data,
+      deliveries: deliveryResult.data || [],
+      total: deliveryResult.count || 0,
+      page,
+      pageSize
+    }, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+  }
   const [newsletterResult, waitlistResult, productsResult, campaignsResult, welcomeTemplateResult] = await Promise.all([
     loadNewsletterRows(database),
     loadWaitlistRows(database),
@@ -263,8 +314,8 @@ export async function GET() {
       .or('status.is.null,status.not.in.(draft,hidden,inactive,archived,deleted)')
       .order('created_at', { ascending: false }).limit(300),
     database.from('message_campaigns')
-      .select('id,name,status,email_subject,preview_text,design_config,recipient_count,sent_count,failed_count,open_count,attributed_revenue,created_at,sent_at')
-      .eq('channel', 'email').order('created_at', { ascending: false }).limit(50),
+      .select('id,name,status,email_subject,preview_text,design_config,recipient_count,sent_count,failed_count,open_count,attributed_revenue,created_at,updated_at,sent_at,scheduled_at,schedule_claimed_at,error_message')
+      .eq('channel', 'email').order('created_at', { ascending: false }).limit(500),
     database.from('settings').select('value').eq('key', 'waitlist_welcome_template').maybeSingle()
   ]);
   if (newsletterResult.error || waitlistResult.error || productsResult.error) {
@@ -274,9 +325,12 @@ export async function GET() {
   }
   if (campaignsResult.error) {
     console.error('[Mailhouse] Campaign schema is unavailable:', campaignsResult.error);
+    const schedulerSchemaMissing = /scheduled_at|schedule_claimed_at|error_message/i.test(campaignsResult.error.message || '');
     return NextResponse.json({
       error: missingStudioMigration(campaignsResult.error)
-        ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before using the studio.'
+        ? schedulerSchemaMissing
+          ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql, then supabase/MAILHOUSE_CAMPAIGN_SCHEDULER_MIGRATION.sql before using the studio.'
+          : 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before using the studio.'
         : 'Campaign history could not be loaded.'
     }, { status: 503 });
   }
@@ -370,6 +424,7 @@ export async function GET() {
   }
   return NextResponse.json({
     provider: getTransactionalEmailConfig(),
+    schedulerConfigured: Boolean((process.env.EMAIL_CAMPAIGN_SCHEDULER_SECRET || '').trim().length >= 32),
     audienceCounts: { newsletter: newsletter.size, waitlist: waitlist.size },
     tasteAudienceCounts,
     tasteAudienceWarning: tasteAudienceResult.error
@@ -388,11 +443,25 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  const schedulerRequest = isAuthorizedScheduler(request);
+  if (!schedulerRequest && !isSameOriginRequest(request)) {
     return NextResponse.json({ error: 'Same-origin request required.' }, { status: 403 });
   }
-  const access = await authorize();
-  if ('response' in access) return access.response;
+  let database: AdminDatabase;
+  let sentBy: string;
+  if (schedulerRequest) {
+    const serviceDatabase = createServerSupabaseClient();
+    if (!serviceDatabase) {
+      return NextResponse.json({ error: 'Email database access is not configured.' }, { status: 503 });
+    }
+    database = serviceDatabase;
+    sentBy = 'Scheduled Mailhouse';
+  } else {
+    const access = await authorize();
+    if ('response' in access) return access.response;
+    database = access.database;
+    sentBy = access.session.email || access.session.role;
+  }
   let body: Record<string, unknown>;
   try {
     const value: unknown = await request.json();
@@ -404,10 +473,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid campaign request is required.' }, { status: 400 });
   }
   const action = body.action;
-  if (!['save_welcome_template', 'save_draft', 'send_test', 'send_campaign'].includes(String(action))) {
+  if (!['save_welcome_template', 'save_draft', 'send_test', 'send_campaign', 'schedule_campaign', 'cancel_scheduled_campaign', 'send_scheduled_campaign'].includes(String(action))) {
     return NextResponse.json({ error: 'Choose a valid Mailhouse action.' }, { status: 400 });
   }
-  const { database, session } = access;
+  if (schedulerRequest !== (action === 'send_scheduled_campaign')) {
+    return NextResponse.json({ error: 'Scheduled campaign execution is not authorized.' }, { status: 403 });
+  }
   if (action === 'save_welcome_template') {
     const template = parseWaitlistWelcomeTemplate(body.template);
     if (!template) {
@@ -425,7 +496,55 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ saved: true, welcomeTemplate: template }, { headers: { 'Cache-Control': 'private, no-store' } });
   }
-  const design = parseDesign(body.design);
+  if (action === 'cancel_scheduled_campaign') {
+    const campaignId = cleanText(body.campaignId, 36);
+    if (!UUID_PATTERN.test(campaignId)) {
+      return NextResponse.json({ error: 'A valid scheduled campaign is required.' }, { status: 400 });
+    }
+    const { data: cancelled, error } = await database.from('message_campaigns')
+      .update({
+        status: 'Draft',
+        scheduled_at: null,
+        schedule_claimed_at: null,
+        error_message: null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', campaignId).eq('channel', 'email').eq('status', 'Scheduled')
+      .select('id').maybeSingle();
+    if (error) {
+      console.error('[Mailhouse] Scheduled campaign could not be cancelled:', error);
+      return NextResponse.json({ error: 'Scheduled campaign could not be cancelled.' }, { status: 503 });
+    }
+    if (!cancelled) {
+      return NextResponse.json({ error: 'This campaign has already started or is no longer scheduled.' }, { status: 409 });
+    }
+    return NextResponse.json({ cancelled: true, campaignId });
+  }
+  let scheduledCampaign: {
+    id: string;
+    status: string;
+    design_config: unknown;
+    schedule_claimed_at: string | null;
+  } | null = null;
+  if (action === 'send_scheduled_campaign') {
+    const campaignId = cleanText(body.campaignId, 36);
+    if (!UUID_PATTERN.test(campaignId)) {
+      return NextResponse.json({ error: 'A valid scheduled campaign is required.' }, { status: 400 });
+    }
+    const { data, error } = await database.from('message_campaigns')
+      .select('id,status,design_config,schedule_claimed_at')
+      .eq('id', campaignId).eq('channel', 'email').maybeSingle();
+    if (error) {
+      console.error('[Mailhouse] Scheduled campaign could not be loaded:', error);
+      return NextResponse.json({ error: 'Scheduled campaign could not be loaded.' }, { status: 503 });
+    }
+    if (!data || data.status !== 'Sending' || !data.schedule_claimed_at
+      || Date.now() - Date.parse(data.schedule_claimed_at) > 30 * 60 * 1000) {
+      return NextResponse.json({ error: 'Scheduled campaign is not currently claimed for sending.' }, { status: 409 });
+    }
+    scheduledCampaign = data;
+  }
+  const design = parseDesign(scheduledCampaign ? scheduledCampaign.design_config : body.design);
   if (!design) {
     return NextResponse.json({ error: 'Complete a valid campaign design before saving or sending.' }, { status: 400 });
   }
@@ -465,7 +584,7 @@ export async function POST(request: Request) {
   ].filter(Boolean).join('\n\n');
 
   if (action === 'save_draft') {
-    const { data: draft, error } = await database.from('message_campaigns').insert({
+    const draftValues = {
       name: design.subject,
       email_subject: design.subject,
       preview_text: design.previewText,
@@ -479,17 +598,89 @@ export async function POST(request: Request) {
       attributed_revenue: 0,
       channel: 'email',
       message: design.story,
-      sent_by: session.email || session.role
-    }).select('id').single();
+      sent_by: sentBy,
+      scheduled_at: null,
+      schedule_claimed_at: null,
+      error_message: null,
+      updated_at: new Date().toISOString()
+    };
+    const draftId = cleanText(body.draftId, 36);
+    if (draftId && !UUID_PATTERN.test(draftId)) {
+      return NextResponse.json({ error: 'A valid draft is required.' }, { status: 400 });
+    }
+    const draftResult = draftId
+      ? await database.from('message_campaigns').update(draftValues)
+        .eq('id', draftId).eq('channel', 'email').eq('status', 'Draft')
+        .select('id').maybeSingle()
+      : await database.from('message_campaigns').insert(draftValues).select('id').single();
+    const { data: draft, error } = draftResult;
     if (error) {
       console.error('[Mailhouse] Could not save campaign draft:', error);
       return NextResponse.json({
         error: missingStudioMigration(error)
-          ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql in Supabase before saving drafts.'
+          ? 'Run supabase/MAILHOUSE_CAMPAIGN_STUDIO_MIGRATION.sql, then supabase/MAILHOUSE_CAMPAIGN_SCHEDULER_MIGRATION.sql before saving drafts.'
           : 'Campaign draft could not be saved.'
       }, { status: 503 });
     }
+    if (!draft) {
+      return NextResponse.json({ error: 'Draft is no longer editable. Open it again from the Drafts folder.' }, { status: 409 });
+    }
     return NextResponse.json({ saved: true, campaignId: draft.id });
+  }
+
+  if (action === 'schedule_campaign') {
+    const scheduledAt = normalizeMailhouseScheduledAt(body.scheduledAt);
+    if (!scheduledAt) {
+      return NextResponse.json({
+        error: 'Choose a send time at least 5 minutes from now and within the next 90 days.'
+      }, { status: 400 });
+    }
+    const config = getTransactionalEmailConfig();
+    if (!config.configured || !config.from) {
+      return NextResponse.json({ error: 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL before scheduling email.' }, { status: 503 });
+    }
+    const scheduledValues = {
+      name: design.subject,
+      email_subject: design.subject,
+      preview_text: design.previewText,
+      html_content: htmlFor('preview@example.com', 'there'),
+      design_config: design,
+      status: 'Scheduled',
+      sent_count: 0,
+      failed_count: 0,
+      recipient_count: 0,
+      open_count: 0,
+      attributed_revenue: 0,
+      channel: 'email',
+      message: design.story,
+      sent_by: sentBy,
+      scheduled_at: scheduledAt,
+      schedule_claimed_at: null,
+      error_message: null,
+      updated_at: new Date().toISOString()
+    };
+    const draftId = cleanText(body.draftId, 36);
+    if (draftId && !UUID_PATTERN.test(draftId)) {
+      return NextResponse.json({ error: 'A valid draft is required.' }, { status: 400 });
+    }
+    const scheduledResult = draftId
+      ? await database.from('message_campaigns').update(scheduledValues)
+        .eq('id', draftId).eq('channel', 'email').eq('status', 'Draft')
+        .select('id').maybeSingle()
+      : await database.from('message_campaigns').insert(scheduledValues).select('id').single();
+    const { data: scheduled, error } = scheduledResult;
+    if (error) {
+      console.error('[Mailhouse] Campaign could not be scheduled:', error);
+      return NextResponse.json({
+        error: missingStudioMigration(error)
+          ? 'Run supabase/MAILHOUSE_CAMPAIGN_SCHEDULER_MIGRATION.sql before scheduling campaigns.'
+          : 'Campaign could not be scheduled.'
+      }, { status: 503 });
+    }
+    if (!scheduled) {
+      return NextResponse.json({ error: 'Draft is no longer editable. Open it again from the Drafts folder.' }, { status: 409 });
+    }
+    return NextResponse.json({ scheduled: true, campaignId: scheduled.id, scheduledAt });
   }
 
   if (action === 'send_test') {
@@ -507,7 +698,7 @@ export async function POST(request: Request) {
       message: 'Mailhouse campaign preview test.',
       category: 'studio_test',
       status: 'sending',
-      sent_by: session.email || session.role
+      sent_by: sentBy
     }).select('id').single();
     if (logError) {
       console.error('[Mailhouse] Could not create test message audit:', logError);
@@ -587,7 +778,11 @@ export async function POST(request: Request) {
   }
   if (!recipients.length) return NextResponse.json({ error: 'Every contact in this audience is suppressed.' }, { status: 409 });
 
-  const { data: campaign, error: campaignError } = await database.from('message_campaigns').insert({
+  const draftId = action === 'send_campaign' ? cleanText(body.draftId, 36) : '';
+  if (draftId && !UUID_PATTERN.test(draftId)) {
+    return NextResponse.json({ error: 'A valid draft is required.' }, { status: 400 });
+  }
+  const campaignValues = {
     name: design.subject,
     email_subject: design.subject,
     preview_text: design.previewText,
@@ -601,9 +796,46 @@ export async function POST(request: Request) {
     attributed_revenue: 0,
     channel: 'email',
     message: design.story,
-    sent_by: session.email || session.role
-  }).select('id').single();
-  if (campaignError) {
+    sent_by: sentBy,
+    error_message: null,
+    updated_at: new Date().toISOString()
+  };
+  let campaignId: string | null = scheduledCampaign?.id || null;
+  let campaignError: { message: string } | null = null;
+  if (scheduledCampaign) {
+    const { data, error } = await database.from('message_campaigns')
+      .update({ ...campaignValues, status: 'Sending', recipient_count: recipients.length })
+      .eq('id', scheduledCampaign.id).eq('status', 'Sending')
+      .select('id').maybeSingle();
+    campaignId = data?.id || null;
+    campaignError = error || null;
+    if (!campaignId && !campaignError) {
+      return NextResponse.json({ error: 'Scheduled campaign is no longer available to send.' }, { status: 409 });
+    }
+  } else if (draftId) {
+    const { data, error } = await database.from('message_campaigns')
+      .update({
+        ...campaignValues,
+        status: 'Sending',
+        recipient_count: recipients.length,
+        scheduled_at: null,
+        schedule_claimed_at: null
+      })
+      .eq('id', draftId).eq('channel', 'email').eq('status', 'Draft')
+      .select('id').maybeSingle();
+    campaignId = data?.id || null;
+    campaignError = error || null;
+    if (!campaignId && !campaignError) {
+      return NextResponse.json({ error: 'Draft is no longer available to send.' }, { status: 409 });
+    }
+  } else {
+    const { data, error } = await database.from('message_campaigns')
+      .insert({ ...campaignValues, status: 'Sending', recipient_count: recipients.length, schedule_claimed_at: null })
+      .select('id').single();
+    campaignId = data?.id || null;
+    campaignError = error || null;
+  }
+  if (campaignError || !campaignId) {
     console.error('[Mailhouse] Could not create campaign record:', campaignError);
     return NextResponse.json({ error: 'Campaign could not be recorded; no emails were sent.' }, { status: 503 });
   }
@@ -613,7 +845,26 @@ export async function POST(request: Request) {
   let auditError: string | null = null;
   for (let offset = 0; offset < recipients.length; offset += 50) {
     const batch = recipients.slice(offset, offset + 50);
-    const results = await Promise.all(batch.map(async email => {
+    const existingResult = await database.from('message_campaign_deliveries')
+      .select('id,recipient_email,status,provider_message_id')
+      .eq('campaign_id', campaignId)
+      .in('recipient_email', batch);
+    if (existingResult.error) {
+      auditError = existingResult.error.message;
+      failed += batch.length;
+      console.error('[Mailhouse] Existing delivery results could not be loaded:', existingResult.error);
+      break;
+    }
+    const existingByEmail = new Map((existingResult.data || [])
+      .filter(row => row.recipient_email)
+      .map(row => [row.recipient_email as string, row]));
+    const alreadyAccepted = batch.filter(email => {
+      const existing = existingByEmail.get(email);
+      return existing?.status === 'sent' && Boolean(existing.provider_message_id);
+    });
+    delivered += alreadyAccepted.length;
+    const pendingBatch = batch.filter(email => !alreadyAccepted.includes(email));
+    const results = await Promise.all(pendingBatch.map(async email => {
       try {
         const result = await sendTransactionalEmail({
           from: config.from,
@@ -621,7 +872,7 @@ export async function POST(request: Request) {
           subject: design.subject,
           text: textFor(email),
           html: htmlFor(email, 'there'),
-          idempotencyKey: `mailhouse-${campaign.id}-${createHash('sha256').update(email).digest('hex').slice(0, 40)}`
+          idempotencyKey: `mailhouse-${campaignId}-${createHash('sha256').update(email).digest('hex').slice(0, 40)}`
         });
         return { error: null, messageId: result.messageId };
       } catch (error) {
@@ -630,27 +881,35 @@ export async function POST(request: Request) {
     }));
     delivered += results.filter(result => !result.error).length;
     failed += results.filter(result => Boolean(result.error)).length;
-    const deliveryRows = batch.map((email, index) => ({
-      campaign_id: campaign.id,
+    const deliveryRows = pendingBatch.map((email, index) => ({
+      campaign_id: campaignId,
       recipient_email: email,
       status: results[index].error ? 'failed' : 'sent',
-      error_message: results[index].error
+      error_message: results[index].error,
+      provider_message_id: results[index].messageId || null,
+      created_at: new Date().toISOString()
     }));
-    const { error: deliveryError } = await database.from('message_campaign_deliveries').insert(deliveryRows);
+    const existingRows = deliveryRows.filter(row => existingByEmail.has(row.recipient_email));
+    const newRows = deliveryRows.filter(row => !existingByEmail.has(row.recipient_email));
+    const insertResult = newRows.length
+      ? await database.from('message_campaign_deliveries').insert(newRows)
+      : { error: null };
+    const updateResults = await Promise.all(existingRows.map(row =>
+      database.from('message_campaign_deliveries')
+        .update({
+          status: row.status,
+          error_message: row.error_message,
+          provider_message_id: row.provider_message_id,
+          created_at: row.created_at
+        })
+        .eq('id', existingByEmail.get(row.recipient_email)?.id)
+    ));
+    const deliveryError = insertResult.error || updateResults.find(result => result.error)?.error;
     if (deliveryError) {
       auditError = deliveryError.message;
-      console.error('[Mailhouse] Delivery log insert failed after send attempt:', deliveryError);
+      console.error('[Mailhouse] Delivery log write failed after send attempt:', deliveryError);
       break;
     }
-    await Promise.all(deliveryRows.flatMap((row, index) => results[index].messageId
-      ? [database.from('message_campaign_deliveries')
-        .update({ provider_message_id: results[index].messageId })
-        .eq('campaign_id', campaign.id)
-        .eq('recipient_email', row.recipient_email)
-        .then(({ error }) => {
-          if (error) console.error('[Mailhouse] Provider ID could not be saved:', error);
-        })]
-      : []));
   }
   if (auditError && delivered + failed < recipients.length) failed += recipients.length - delivered - failed;
   const status = auditError || failed ? delivered ? 'Partial' : 'Failed' : 'Sent';
@@ -658,17 +917,24 @@ export async function POST(request: Request) {
     status,
     sent_count: delivered,
     failed_count: failed,
-    sent_at: new Date().toISOString()
-  }).eq('id', campaign.id);
+    sent_at: new Date().toISOString(),
+    schedule_claimed_at: null,
+    error_message: auditError || (failed ? `${failed} email(s) were not accepted by Resend.` : null),
+    updated_at: new Date().toISOString()
+  }).eq('id', campaignId);
   if (campaignUpdateError) {
     console.error('[Mailhouse] Campaign was attempted but summary update failed:', campaignUpdateError);
-    return NextResponse.json({ error: 'Emails were attempted but the campaign summary could not be saved. Check campaign history before retrying.', delivered, campaignId: campaign.id }, { status: 502 });
+    return NextResponse.json({ error: 'Emails were attempted but the campaign summary could not be saved. Check campaign history before retrying.', delivered, campaignId }, { status: 502 });
   }
   if (auditError || failed) {
-    return NextResponse.json({
+    const result = {
+      sent: delivered > 0,
+      provider: 'Resend',
+      status,
       error: `Campaign partially completed: ${delivered} sent, ${failed} failed${auditError ? `; delivery audit issue: ${auditError}` : ''}.`,
-      delivered, failed, campaignId: campaign.id
-    }, { status: 502 });
+      delivered, failed, campaignId
+    };
+    return NextResponse.json(result, { status: action === 'send_scheduled_campaign' ? 200 : 502 });
   }
-  return NextResponse.json({ sent: true, delivered, campaignId: campaign.id });
+  return NextResponse.json({ sent: true, provider: 'Resend', status: 'Sent', delivered, failed, campaignId });
 }
