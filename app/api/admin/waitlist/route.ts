@@ -359,6 +359,7 @@ async function sendWaitlistJoinInvitation(input: {
   const emailResult = await sendTransactionalEmail({
     from: config.from,
     to: input.member.email,
+    flowId: 'waitlist_invitation',
     subject: personalizedSubject,
     text: `${deliveredMessage}\n\nYou received this because you opted in to Online Bar event email updates. Unsubscribe: ${unsubscribeUrl}`,
     html: renderWaitlistCampaignEmail({

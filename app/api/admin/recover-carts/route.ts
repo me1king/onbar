@@ -109,6 +109,7 @@ export async function POST(request: Request) {
             try {
                 await sendTransactionalEmail({
                     to: email,
+                    flowId: 'cart_recovery',
                     subject: 'Your saved Online Bar cart',
                     idempotencyKey: `cart-recovery-${cart.id}`,
                     html: `<div style="font-family:sans-serif;padding:20px;">

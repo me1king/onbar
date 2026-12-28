@@ -187,6 +187,7 @@ export async function POST(request: Request) {
       await sendTransactionalEmail({
         from: emailConfig.from,
         to: email,
+        flowId: 'affiliate_invitation',
         subject: 'You’re invited to the Online Bar Affiliate Program',
         html: `<div style="font-family:sans-serif;color:#17202a;line-height:1.6"><h1>You’re invited, ${escapeHtml(businessName)}</h1><p>Online Bar has invited you to join its affiliate program at a commission rate of ${commissionRate}%.</p><p>This invitation is for <strong>${escapeHtml(email)}</strong> and expires in 7 days. Sign in or create an account with this email address to accept.</p><p><a href="${escapeHtml(invitationUrl)}" style="display:inline-block;padding:12px 20px;background:#d91c1c;color:white;text-decoration:none;border-radius:8px">Accept your invitation</a></p><p>If you were not expecting this invitation, you can ignore this email.</p></div>`,
         text: `You’re invited to join the Online Bar Affiliate Program at a commission rate of ${commissionRate}%. This invitation is for ${email} and expires in 7 days. Accept: ${invitationUrl}`

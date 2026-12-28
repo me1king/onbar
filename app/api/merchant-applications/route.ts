@@ -805,6 +805,7 @@ export async function POST(request: Request) {
                 await sendTransactionalEmail({
                   from: emailConfig.from,
                   to: email,
+                  flowId: 'merchant_application_received',
                   subject: emailContent.subject,
                   text: emailContent.text,
                   html: emailContent.html,

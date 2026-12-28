@@ -18,11 +18,12 @@ import {
   DEFAULT_WAITLIST_WELCOME_TEMPLATE,
   parseWaitlistWelcomeTemplate
 } from '@/lib/waitlistWelcomeTemplate';
+import { MAILHOUSE_CAMPAIGN_PALETTES } from '@/lib/mailhouseThemes';
 import {
-  MAILHOUSE_CAMPAIGN_PALETTES,
-  MAILHOUSE_CAMPAIGN_THEMES,
-  type MailhouseCampaignTheme
-} from '@/lib/mailhouseThemes';
+  getMailhouseCampaignDesignIssues,
+  parseMailhouseCampaignDesign,
+  type MailhouseCampaignDesign as StudioDesign
+} from '@/lib/mailhouseCampaignDesign';
 import { normalizeMailhouseScheduledAt } from '@/lib/mailhouseSchedule.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -118,23 +119,6 @@ type StudioProduct = {
   is_available_now?: boolean | null;
 };
 
-type StudioDesign = {
-  audience: 'newsletter' | 'waitlist' | 'taste';
-  tasteCategory: MailhouseTasteCategory | '';
-  subject: string;
-  previewText: string;
-  headline: string;
-  story: string;
-  offer: string;
-  ctaLabel: string;
-  ctaUrl: string;
-  heroImageUrl: string;
-  businessAddress: string;
-  theme: MailhouseCampaignTheme;
-  productIds: number[];
-  alcoholNotice: boolean;
-};
-
 function authorize() {
   return getAdminSession().then(session => {
     if (!session) return { response: NextResponse.json({ error: 'Admin access is required.' }, { status: 401 }) };
@@ -165,50 +149,6 @@ function escapeHtml(value: string) {
 
 function cleanText(value: unknown, maxLength: number) {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
-}
-
-function parseDesign(value: unknown): StudioDesign | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const raw = value as Record<string, unknown>;
-  const audience = raw.audience === 'waitlist' || raw.audience === 'taste'
-    ? raw.audience
-    : raw.audience === 'newsletter' ? 'newsletter' : null;
-  const tasteCategory = MAILHOUSE_TASTE_CATEGORIES.includes(raw.tasteCategory as MailhouseTasteCategory)
-    ? raw.tasteCategory as MailhouseTasteCategory
-    : '';
-  const theme = MAILHOUSE_CAMPAIGN_THEMES.includes(raw.theme as MailhouseCampaignTheme)
-    ? raw.theme as MailhouseCampaignTheme : null;
-  const productIds = Array.isArray(raw.productIds)
-    ? raw.productIds.slice(0, 3).map(Number)
-    : [];
-  const subject = cleanText(raw.subject, 180);
-  const previewText = cleanText(raw.previewText, 200);
-  const headline = cleanText(raw.headline, 180);
-  const story = cleanText(raw.story, 4000);
-  const offer = cleanText(raw.offer, 240);
-  const ctaLabel = cleanText(raw.ctaLabel, 60);
-  const ctaUrl = cleanText(raw.ctaUrl, 1000);
-  const heroImageUrl = cleanText(raw.heroImageUrl, 1000);
-  const businessAddress = cleanText(raw.businessAddress, 240);
-  if (!audience || (audience === 'taste' && !tasteCategory) || !theme || !subject || !headline || !story || !ctaLabel || !ctaUrl
-    || !businessAddress
-    || productIds.some(id => !Number.isSafeInteger(id) || id < 1)
-    || typeof raw.alcoholNotice !== 'boolean') return null;
-  try {
-    const parsedUrl = new URL(ctaUrl);
-    if (parsedUrl.protocol !== 'https:' || parsedUrl.origin !== new URL(getPublicBaseUrl()).origin
-      || parsedUrl.username || parsedUrl.password) return null;
-    if (heroImageUrl) {
-      const imageUrl = new URL(heroImageUrl);
-      if (imageUrl.protocol !== 'https:' || imageUrl.username || imageUrl.password) return null;
-    }
-  } catch {
-    return null;
-  }
-  return {
-    audience, tasteCategory, subject, previewText, headline, story, offer, ctaLabel, ctaUrl,
-    heroImageUrl, businessAddress, theme, productIds, alcoholNotice: raw.alcoholNotice
-  };
 }
 
 function variantFor(product: StudioProduct) {
@@ -250,7 +190,7 @@ function renderCampaign(input: {
   const testBanner = input.isTest
     ? '<tr><td style="padding:10px;text-align:center;background:#fef3c7;color:#78350f;font-weight:700">TEST EMAIL — not sent to subscribers</td></tr>'
     : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.design.subject)}</title></head><body style="margin:0;background:${palette.background};font-family:Arial,Helvetica,sans-serif;color:${palette.foreground}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.design.previewText)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:20px 8px;background:${palette.background}"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.panel};border-radius:18px;overflow:hidden">${testBanner}<tr><td style="padding:14px 22px;background:${palette.accent};color:${palette.buttonText};font-size:12px;font-weight:700;letter-spacing:2px">ONLINE BAR · ${escapeHtml(input.design.offer || 'A NOTE FOR YOU')}</td></tr>${heroHtml ? `<tr><td>${heroHtml}</td></tr>` : ''}<tr><td style="padding:28px 24px 12px"><p style="margin:0 0 14px;color:${palette.muted};font-size:14px">Hello ${escapeHtml(name)},</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${escapeHtml(input.design.headline)}</h1><p style="margin:0;color:${palette.muted};font-size:16px;line-height:1.7">${storyHtml}</p></td></tr>${input.design.offer ? `<tr><td style="padding:12px 24px"><div style="padding:14px;border:2px dashed ${palette.accent};text-align:center;font-weight:700;color:${palette.foreground}">${escapeHtml(input.design.offer)}</div></td></tr>` : ''}${productsHtml}<tr><td align="center" style="padding:24px"><a href="${escapeHtml(input.design.ctaUrl)}" style="display:inline-block;padding:15px 24px;border-radius:10px;background:${palette.accent};color:${palette.buttonText};font-weight:700;text-decoration:none">${escapeHtml(input.design.ctaLabel)}</a></td></tr><tr><td style="padding:16px 24px;border-top:1px solid #ffffff22;color:${palette.muted};font-size:11px;line-height:1.6;text-align:center">${input.design.alcoholNotice ? '18+ only. Please drink responsibly.<br>' : ''}You received this message because you opted in to Online Bar marketing emails. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:${palette.accent}">Unsubscribe</a><br>${escapeHtml(input.design.businessAddress)}<br>Online Bar Kenya · onlinebar.co.ke</td></tr></table></td></tr></table></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.design.subject)}</title></head><body style="margin:0;background:${palette.background};font-family:Arial,Helvetica,sans-serif;color:${palette.foreground}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.design.previewText)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:20px 8px;background:${palette.background}"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.panel};border-radius:18px;overflow:hidden">${testBanner}<tr><td style="padding:14px 22px;background:${palette.accent};color:${palette.buttonText};font-size:12px;font-weight:700;letter-spacing:2px">ONLINE BAR · ${escapeHtml(input.design.offer || 'A NOTE FOR YOU')}</td></tr>${heroHtml ? `<tr><td>${heroHtml}</td></tr>` : ''}<tr><td style="padding:28px 24px 12px"><p style="margin:0 0 14px;color:${palette.muted};font-size:14px">Hello ${escapeHtml(name)},</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${escapeHtml(input.design.headline)}</h1><p style="margin:0;color:${palette.muted};font-size:16px;line-height:1.7">${storyHtml}</p></td></tr>${input.design.offer ? `<tr><td style="padding:12px 24px"><div style="padding:14px;border:2px dashed ${palette.accent};text-align:center;font-weight:700;color:${palette.foreground}">${escapeHtml(input.design.offer)}</div></td></tr>` : ''}${productsHtml}${input.design.ctaUrl && input.design.ctaLabel ? `<tr><td align="center" style="padding:24px"><a href="${escapeHtml(input.design.ctaUrl)}" style="display:inline-block;padding:15px 24px;border-radius:10px;background:${palette.accent};color:${palette.buttonText};font-weight:700;text-decoration:none">${escapeHtml(input.design.ctaLabel)}</a></td></tr>` : ''}<tr><td style="padding:16px 24px;border-top:1px solid #ffffff22;color:${palette.muted};font-size:11px;line-height:1.6;text-align:center">${input.design.alcoholNotice ? '18+ only. Please drink responsibly.<br>' : ''}You received this message because you opted in to Online Bar marketing emails. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:${palette.accent}">Unsubscribe</a><br>${escapeHtml(input.design.businessAddress)}<br>Online Bar Kenya · onlinebar.co.ke</td></tr></table></td></tr></table></body></html>`;
 }
 
 function missingStudioMigration(error: { code?: string; message?: string } | null) {
@@ -544,11 +484,25 @@ export async function POST(request: Request) {
     }
     scheduledCampaign = data;
   }
-  const design = parseDesign(scheduledCampaign ? scheduledCampaign.design_config : body.design);
-  if (!design) {
-    return NextResponse.json({ error: 'Complete a valid campaign design before saving or sending.' }, { status: 400 });
+  const designInput = scheduledCampaign ? scheduledCampaign.design_config : body.design;
+  const isSavingDraft = action === 'save_draft';
+  if (!isSavingDraft) {
+    const issues = getMailhouseCampaignDesignIssues(designInput, getPublicBaseUrl());
+    if (issues.length) {
+      return NextResponse.json({
+        error: `Fix these campaign fields before sending: ${issues.join(', ')}.`
+      }, { status: 400 });
+    }
   }
-  const { data: rawProducts, error: productError } = design.productIds.length
+  const design = parseMailhouseCampaignDesign(designInput, getPublicBaseUrl(), isSavingDraft);
+  if (!design) {
+    return NextResponse.json({
+      error: isSavingDraft
+        ? 'Draft contains invalid settings. Check the audience, theme, product selection, and HTTPS links.'
+        : 'Campaign design contains invalid settings. Refresh the studio and check the campaign fields.'
+    }, { status: 400 });
+  }
+  const { data: rawProducts, error: productError } = !isSavingDraft && design.productIds.length
     ? await database.from('products').select(PRODUCT_COLUMNS).in('id', design.productIds)
     : { data: [], error: null };
   if (productError) {
@@ -559,7 +513,7 @@ export async function POST(request: Request) {
     .filter(isStorefrontProductVisible)
     .map(product => ({ product, variant: variantFor(product) }))
     .filter((entry): entry is { product: StudioProduct; variant: NonNullable<ReturnType<typeof variantFor>> } => Boolean(entry.variant));
-  if (selectedProducts.length !== design.productIds.length) {
+  if (!isSavingDraft && selectedProducts.length !== design.productIds.length) {
     return NextResponse.json({ error: 'A selected product is no longer available. Refresh the catalogue and select available products.' }, { status: 409 });
   }
 

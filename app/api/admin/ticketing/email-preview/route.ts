@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     await sendTransactionalEmail({
       from: config.from,
       to: recipient,
+      flowId: 'ticket_confirmation',
       subject: `[TEST] ${preview.subject}`,
       html: preview.html,
       text: preview.text,

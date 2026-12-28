@@ -128,6 +128,7 @@ export async function PATCH(request: Request) {
       const sent = await sendTransactionalEmail({
         from: withTransactionalEmailSenderName(emailConfig.from, 'Online Bar Support'),
         to: destination,
+        flowId: 'support_reply',
         subject: replySubject,
         text: `Hi ${typeof customerMessage.name === 'string' && customerMessage.name.trim() ? customerMessage.name.trim() : 'there'},\n\n${response}\n\nOnline Bar Support`,
         html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#172033"><h2>Online Bar Support</h2><p>Hi ${safeName},</p><p>${safeResponse}</p><p>Reply to this email if you need more help.</p></div>`,

@@ -121,6 +121,7 @@ export async function POST(request: Request) {
   try {
     await sendTransactionalEmail({
       to: riderEmail,
+      flowId: 'rider_welcome',
       subject: email.subject,
       text: email.text,
       html: email.html,
@@ -202,6 +203,7 @@ export async function PATCH(request: Request) {
     const terminalUrl = `${getPublicBaseUrl()}/rider/dashboard?phone=${encodeURIComponent(rider.rider_phone)}`;
     await sendTransactionalEmail({
       to: riderEmail,
+      flowId: 'rider_pin_reset',
       subject: 'Your Online Bar rider PIN was reset',
       text: `Hi ${rider.rider_name}, an Online Bar administrator reset your rider sign-in PIN. Your temporary PIN is 0000. Sign in at ${terminalUrl} and change it in the Security section of your rider terminal. If you did not request this, contact Online Bar support immediately.`,
       html: `<p>Hi ${escapeHtml(rider.rider_name || 'Rider')},</p><p>An Online Bar administrator reset your rider sign-in PIN.</p><p>Your temporary PIN is <strong>0000</strong>.</p><p><a href="${escapeHtml(terminalUrl)}">Open your rider terminal</a> and change it in the Security section. If you did not request this, contact Online Bar support immediately.</p>`,

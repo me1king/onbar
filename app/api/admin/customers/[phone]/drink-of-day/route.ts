@@ -288,6 +288,7 @@ export async function POST(
       await sendTransactionalEmail({
         from: emailConfig.from,
         to: context.email,
+        flowId: 'drink_of_day',
         subject,
         html,
         text,

@@ -248,6 +248,7 @@ async function sendEmail(
   return sendTransactionalEmail({
     from: withTransactionalEmailSenderName(getTransactionalEmailConfig().from, 'Online Bar'),
     to,
+    flowId: status === 'Payment Failed' ? 'payment_failed' : 'order_status',
     subject,
     html: renderCustomerOrderEmail(email),
     text: renderCustomerOrderEmailText(email)

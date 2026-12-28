@@ -175,6 +175,7 @@ export async function PATCH(request: Request) {
         try {
           await sendTransactionalEmail({
             to: email,
+            flowId: 'engraving_update',
             subject: `Production update: ${productName}`,
             text: `Hello ${typeof order.customer_name === 'string' ? order.customer_name : ''}, your ${productName} is now ${statusLabel}.`,
             html: `<p>Hello ${escapeHtml(typeof order.customer_name === 'string' ? order.customer_name : 'there')},</p><p>Your <strong>${escapeHtml(productName)}</strong> is now <strong>${escapeHtml(statusLabel)}</strong>.</p><p>Thank you for your order.</p>`,

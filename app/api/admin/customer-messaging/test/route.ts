@@ -98,6 +98,7 @@ export async function POST(request: Request) {
       const result = await sendTransactionalEmail({
         from: withTransactionalEmailSenderName(config.from, 'Online Bar'),
         to: destination,
+        flowId: status === 'Payment Failed' ? 'payment_failed' : 'order_status',
         subject: `[TEST] ${subject}`,
         text: renderCustomerOrderEmailText(email),
         html: renderCustomerOrderEmail(email)

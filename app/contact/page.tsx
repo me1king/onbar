@@ -40,7 +40,13 @@ export default function Contact() {
     website: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submission, setSubmission] = useState<{ ticketId: string; emailSent: boolean; emailWarning?: string } | null>(null);
+  const [submission, setSubmission] = useState<{
+    ticketId: string;
+    emailSent: boolean;
+    emailWarning?: string;
+    customerAcknowledgementSent: boolean;
+    customerAcknowledgementWarning?: string;
+  } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleInputChange = (
@@ -75,6 +81,8 @@ export default function Contact() {
         ticketId?: string;
         emailSent?: boolean;
         emailWarning?: string;
+        customerAcknowledgementSent?: boolean;
+        customerAcknowledgementWarning?: string;
         error?: string;
       };
       if (!response.ok || !result.success || !result.ticketId) {
@@ -85,6 +93,8 @@ export default function Contact() {
         ticketId: result.ticketId,
         emailSent: Boolean(result.emailSent),
         emailWarning: result.emailWarning,
+        customerAcknowledgementSent: Boolean(result.customerAcknowledgementSent),
+        customerAcknowledgementWarning: result.customerAcknowledgementWarning,
       });
       setFormData({
         name: "",
@@ -208,6 +218,16 @@ export default function Contact() {
                             <p className="mt-3 flex items-start gap-2 text-xs font-bold text-amber-800">
                               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                               {submission.emailWarning || "Your message is in the admin panel, but the email alert needs attention."}
+                            </p>
+                          )}
+                          {submission.customerAcknowledgementSent ? (
+                            <p className="mt-3 inline-flex items-center gap-2 text-xs font-bold text-emerald-800">
+                              <Mail className="h-4 w-4" /> A receipt confirmation was emailed to you.
+                            </p>
+                          ) : (
+                            <p className="mt-3 flex items-start gap-2 text-xs font-bold text-amber-800">
+                              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                              {submission.customerAcknowledgementWarning || "Your message is saved, but the receipt confirmation email could not be sent."}
                             </p>
                           )}
                         </div>

@@ -76,6 +76,7 @@ export async function notifyAdminOfMerchantApplication(
     await sendTransactionalEmail({
       from: emailConfig.from,
       to: recipient,
+      flowId: 'merchant_internal_alert',
       subject: `New merchant application: ${input.businessName.replace(/[\r\n]/g, ' ')}`,
       text,
       html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:24px;color:#152238">

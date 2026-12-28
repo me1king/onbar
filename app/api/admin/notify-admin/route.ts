@@ -69,6 +69,7 @@ export async function POST(request: Request) {
     await sendTransactionalEmail({
       from: emailConfig.from,
       to: adminEmail,
+      flowId: body.type === 'NEW_ORDER' ? 'admin_order_alert' : 'admin_operations_alert',
       subject,
       html,
       text: subject

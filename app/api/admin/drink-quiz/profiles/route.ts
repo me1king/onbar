@@ -530,6 +530,7 @@ export async function POST(request: Request) {
     await sendTransactionalEmail({
       from: emailConfig.from,
       to: email,
+      flowId: 'customer_recommendations',
       subject,
       html,
       text,

@@ -1,6 +1,13 @@
 import 'server-only';
 
 import { Resend } from 'resend';
+import { createServerSupabaseClient } from '@/lib/serverSupabase';
+import {
+  MAILHOUSE_EMAIL_FLOW_SETTINGS_KEY,
+  parseMailhouseEmailFlowTemplates,
+  renderMailhouseEmailFlow,
+  type MailhouseEmailFlowId
+} from '@/lib/mailhouseEmailFlows';
 
 export interface TransactionalEmail {
   from?: string;
@@ -8,6 +15,7 @@ export interface TransactionalEmail {
   subject: string;
   html: string;
   text?: string;
+  flowId?: MailhouseEmailFlowId;
   replyTo?: string;
   idempotencyKey?: string;
   attachments?: Array<{
@@ -16,6 +24,32 @@ export interface TransactionalEmail {
     contentType?: string;
     contentId?: string;
   }>;
+}
+
+async function applyMailhouseFlow(email: TransactionalEmail): Promise<TransactionalEmail> {
+  if (!email.flowId) return email;
+  const database = createServerSupabaseClient();
+  if (!database) {
+    console.error(`[MailhouseFlows] Could not load "${email.flowId}" styling: server database is not configured.`);
+    return email;
+  }
+  const { data, error } = await database.from('settings')
+    .select('value')
+    .eq('key', MAILHOUSE_EMAIL_FLOW_SETTINGS_KEY)
+    .maybeSingle();
+  if (error) {
+    console.error(`[MailhouseFlows] Could not load "${email.flowId}" styling:`, error);
+    return email;
+  }
+  if (!data) return email;
+  const templates = parseMailhouseEmailFlowTemplates(data.value);
+  if (!templates) {
+    console.error('[MailhouseFlows] Saved email flow settings are invalid; sending the original email design.');
+    return email;
+  }
+  const template = templates[email.flowId];
+  if (!template.enabled) return email;
+  return { ...email, ...renderMailhouseEmailFlow(template, email) };
 }
 
 export function getTransactionalEmailConfig() {
@@ -51,16 +85,17 @@ export async function sendTransactionalEmail(email: TransactionalEmail) {
     throw new Error('Email sender is missing or invalid. Configure a verified RESEND_FROM_EMAIL.');
   }
 
+  const preparedEmail = await applyMailhouseFlow(email);
   const resend = new Resend(resendKey);
   const result = await resend.emails.send({
     from,
-    to: email.to,
-    subject: email.subject,
-    html: email.html,
-    ...(email.text ? { text: email.text } : {}),
-    ...(email.replyTo ? { replyTo: email.replyTo } : {}),
-    ...(email.attachments?.length ? {
-      attachments: email.attachments.map(attachment => ({
+    to: preparedEmail.to,
+    subject: preparedEmail.subject,
+    html: preparedEmail.html,
+    ...(preparedEmail.text ? { text: preparedEmail.text } : {}),
+    ...(preparedEmail.replyTo ? { replyTo: preparedEmail.replyTo } : {}),
+    ...(preparedEmail.attachments?.length ? {
+      attachments: preparedEmail.attachments.map(attachment => ({
         ...attachment,
         content: typeof attachment.content === 'string' || Buffer.isBuffer(attachment.content)
           ? attachment.content

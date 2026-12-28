@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import MailhouseFlowEditor from '@/components/admin/MailhouseFlowEditor';
 import { DEFAULT_WAITLIST_WELCOME_TEMPLATE, type WaitlistWelcomeTemplate } from '@/lib/waitlistWelcomeTemplate';
 import {
   MAILHOUSE_MAX_SCHEDULE_DELAY_MS,
@@ -446,11 +447,19 @@ export default function MailhouseStudio() {
         )}
       </Card>
 
+      <MailhouseFlowEditor
+        onTestEmailChange={setTestEmail}
+        testEmail={testEmail}
+      />
+
       <section className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
         <Card className="space-y-5 rounded-2xl p-5 sm:p-6">
           <div>
             <h2 className="text-xl font-black">Compose campaign</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">Promotional sends are checked against active consent, unsubscribe state, and the bounce/complaint suppression list at send time.</p>
+            <p className="mt-2 rounded-lg bg-violet-50 p-3 text-xs leading-5 text-violet-950">
+              You can save an incomplete design as a draft. Before sending or scheduling, add a subject, headline, story, button text, an HTTPS button URL on the Online Bar domain, and your business postal address.
+            </p>
           </div>
           <label className="block text-sm font-bold">Audience
             <select className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" value={design.audience} onChange={event => {
@@ -599,7 +608,6 @@ export default function MailhouseStudio() {
               <Clock3 aria-hidden="true" className="mr-2" size={16} />Schedule campaign
             </Button>
           </div>
-          <Input autoComplete="email" className="max-w-md" onChange={event => setTestEmail(event.target.value)} placeholder="Test recipient email address" type="email" value={testEmail} />
           {busy && <p className="flex items-center gap-2 text-sm text-slate-600" role="status"><LoaderCircle className="animate-spin" size={16} />Connecting to the email provider and Supabase…</p>}
           <p className="text-xs leading-5 text-slate-500">When the scheduler is configured, scheduled sends are checked every 5 minutes. Each recipient is rechecked for current opt-in and suppression status before Resend is called.</p>
         </Card>

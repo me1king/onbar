@@ -173,6 +173,7 @@ export async function POST(request: Request) {
       await sendTransactionalEmail({
         from: emailConfig.from,
         to: recipient,
+        flowId: 'support_received',
         replyTo: email,
         subject: `New website enquiry: ${subject}`,
         html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:24px;color:#152238">
@@ -196,5 +197,35 @@ export async function POST(request: Request) {
     emailWarning = 'The support ticket is saved in the admin panel, but its email alert could not be sent.';
   }
 
-  return NextResponse.json({ success: true, ticketId: ticket.id, emailSent, emailWarning });
+  let customerAcknowledgementSent = false;
+  let customerAcknowledgementWarning: string | undefined;
+  if (emailConfig.configured && emailConfig.from) {
+    const safeSubject = subject.replace(/[\r\n]+/g, ' ').slice(0, 150);
+    try {
+      await sendTransactionalEmail({
+        from: emailConfig.from,
+        to: email,
+        flowId: 'support_customer_ack',
+        subject: `We received your message: ${safeSubject}`,
+        text: `Hi ${name},\n\nWe received your message and our support team will follow up as soon as possible.\n\nTicket reference: ${ticket.id}\nSubject: ${safeSubject}`,
+        html: `<p>Hi ${escapeHtml(name)},</p><p>We received your message and our support team will follow up as soon as possible.</p><p><strong>Ticket reference:</strong> ${escapeHtml(ticket.id)}<br><strong>Subject:</strong> ${escapeHtml(safeSubject)}</p>`,
+        idempotencyKey: `support-customer-ack-${ticket.id}`
+      });
+      customerAcknowledgementSent = true;
+    } catch (error) {
+      console.error('[ContactMessage] Ticket saved, but customer acknowledgement failed:', error);
+      customerAcknowledgementWarning = 'Your message is saved, but the receipt confirmation email could not be sent.';
+    }
+  } else {
+    customerAcknowledgementWarning = 'Your message is saved, but email is not configured, so no receipt confirmation was sent.';
+  }
+
+  return NextResponse.json({
+    success: true,
+    ticketId: ticket.id,
+    emailSent,
+    emailWarning,
+    customerAcknowledgementSent,
+    customerAcknowledgementWarning
+  });
 }

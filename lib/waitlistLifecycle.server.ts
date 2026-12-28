@@ -129,6 +129,7 @@ export async function recordWaitlistAccountConversion(user: User, origin: string
       const renderedEmail = renderWaitlistWelcomeEmail({ template, firstName, shopUrl });
       await sendTransactionalEmail({
         to: email,
+        flowId: 'customer_welcome',
         ...renderedEmail,
         idempotencyKey: `waitlist-welcome-${event.id}`
       });

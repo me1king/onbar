@@ -10,8 +10,38 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText;
 
-function loadMailModule() {
+const themesSource = readFileSync(new URL('../lib/mailhouseThemes.ts', import.meta.url), 'utf8');
+const themesCompiled = ts.transpileModule(themesSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+}).outputText;
+const themesModule = { exports: {} };
+new Function('module', 'exports', themesCompiled)(themesModule, themesModule.exports);
+
+const flowSource = readFileSync(new URL('../lib/mailhouseEmailFlows.ts', import.meta.url), 'utf8');
+const flowCompiled = ts.transpileModule(flowSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+}).outputText;
+const flowModule = { exports: {} };
+const flowRequire = name => name === '@/lib/mailhouseThemes' ? themesModule.exports : require(name);
+new Function('require', 'module', 'exports', flowCompiled)(flowRequire, flowModule, flowModule.exports);
+
+function loadMailModule(settingsValue = null) {
   const calls = [];
+  const database = {
+    from: table => {
+      assert.equal(table, 'settings');
+      const query = {
+        select() { return this; },
+        eq(key, value) {
+          assert.equal(key, 'key');
+          assert.equal(value, flowModule.exports.MAILHOUSE_EMAIL_FLOW_SETTINGS_KEY);
+          return this;
+        },
+        maybeSingle: async () => ({ data: settingsValue, error: null })
+      };
+      return query;
+    }
+  };
   class MockResend {
     constructor(apiKey) {
       calls.push({ apiKey });
@@ -27,6 +57,10 @@ function loadMailModule() {
   const mockedRequire = name => {
     if (name === 'server-only') return {};
     if (name === 'resend') return { Resend: MockResend };
+    if (name === '@/lib/serverSupabase') {
+      return { createServerSupabaseClient: () => settingsValue ? database : null };
+    }
+    if (name === '@/lib/mailhouseEmailFlows') return flowModule.exports;
     return require(name);
   };
   new Function('require', 'module', 'exports', compiled)(mockedRequire, compiledModule, compiledModule.exports);
@@ -95,5 +129,35 @@ test('JMSURF credentials alone do not configure or send email', async () => {
       /Set RESEND_API_KEY and RESEND_FROM_EMAIL/
     );
     assert.deepEqual(calls, []);
+  });
+});
+
+test('enabled Mailhouse flows customize transactional Resend email without changing its provider', async () => {
+  await withEmailEnvironment({
+    RESEND_API_KEY: 'resend-test-key',
+    RESEND_FROM_EMAIL: 'mail@example.com'
+  }, async () => {
+    const template = {
+      ...flowModule.exports.createDefaultMailhouseEmailFlowTemplate(),
+      enabled: true,
+      subject: 'Customized welcome',
+      body: 'Before {{content}} after'
+    };
+    const settingsValue = {
+      value: { templates: { customer_welcome: template } }
+    };
+    const { sendTransactionalEmail, calls } = loadMailModule(settingsValue);
+    const result = await sendTransactionalEmail({
+      to: 'customer@example.com',
+      subject: 'Original welcome',
+      html: '<p>Welcome content</p>',
+      text: 'Welcome content',
+      flowId: 'customer_welcome'
+    });
+
+    assert.equal(result.provider, 'Resend');
+    assert.equal(calls[1].email.subject, 'Customized welcome');
+    assert.match(calls[1].email.html, /Before <p>Welcome content<\/p> after/);
+    assert.match(calls[1].email.text, /Before Welcome content after/);
   });
 });

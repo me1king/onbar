@@ -841,6 +841,7 @@ export async function sendTicketOrderEmail(database: Database, orderId: string):
     const sentEmail = await sendTransactionalEmail({
       from: emailConfig.from,
       to: order.buyer_email,
+      flowId: 'ticket_confirmation',
       subject: renderEmailCopy(emailSettings.subjectTemplate, {
         ...emailVariables,
         event_date: subjectDate

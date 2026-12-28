@@ -479,6 +479,7 @@ export async function PATCH(request: Request) {
     await sendTransactionalEmail({
       from: emailConfig.from,
       to: recipient,
+      flowId: 'merchant_welcome',
       subject: approvalEmail.subject,
       text: approvalEmail.text,
       html: approvalEmail.html,
@@ -586,6 +587,7 @@ export async function POST(request: Request) {
       await sendTransactionalEmail({
         from: emailConfig.from,
         to: application.email,
+        flowId: 'merchant_documents_request',
         subject: `Documents needed to complete ${application.business_name}'s OnBar application`,
         text: `Please securely upload the remaining documents for ${application.business_name} using this link within seven days: ${uploadUrl}`,
         html: `<p>Please securely upload the remaining documents for <strong>${escapeHtml(application.business_name)}</strong> using the link below within seven days.</p><p><a href="${escapeHtml(uploadUrl)}">Upload documents securely</a></p>`,

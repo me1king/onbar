@@ -210,6 +210,7 @@ export async function POST(request: Request) {
       await sendTransactionalEmail({
         from: emailConfig.from,
         to: recipient,
+        flowId: 'merchant_internal_alert',
         subject: emailContent.subject,
         text: emailContent.text,
         html: emailContent.html,

@@ -296,6 +296,7 @@ export async function POST(request: Request) {
         await sendTransactionalEmail({
           from: emailConfig.from,
           to: email,
+          flowId: 'customer_recommendations',
           subject: `${firstName}, your Find Your Pour picks`,
           text: `Hi ${firstName},\n\nHere are your current picks:\n${picksText}\n\nYou received this because you opted in to Online Bar marketing emails. Unsubscribe: ${unsubscribeUrl}`,
           html: `<!doctype html><html lang="en"><meta charset="utf-8"><body style="font-family:Arial,sans-serif;color:#1c140d"><h1>Your Find Your Pour picks</h1><p>Hi ${escapeHtml(firstName)}, here are your recommendations from today's in-stock catalogue:</p><ul>${picksHtml}</ul><p style="font-size:12px;color:#64748b">You received this promotional email because you opted in. <a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe</a></p></body></html>`,

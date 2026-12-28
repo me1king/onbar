@@ -42,6 +42,7 @@ export async function sendTransferredTicketAccess(database: NonNullable<Database
   await sendTransactionalEmail({
     from: transactionalEmail.from,
     to: normalizedEmail,
+    flowId: 'ticket_transfer',
     subject: 'Your transferred Midnight Society KE ticket',
     text: `The ticket transfer has been approved. Ticket reference: ${ticketReference}. Open this one-time link within 30 minutes to access your ticket: ${claimUrl}`,
     html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#211326"><h1>Your ticket transfer is approved</h1><p>Ticket reference: <strong>${ticketReference}</strong></p><p>Use this secure, one-time link within 30 minutes to open your transferred ticket.</p><p><a href="${claimUrl}">Open transferred ticket</a></p></div>`

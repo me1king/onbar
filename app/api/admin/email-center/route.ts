@@ -454,6 +454,7 @@ export async function POST(request: Request) {
     const result = await sendTransactionalEmail({
       from: withTransactionalEmailSenderName(config.from, 'Online Bar'),
       to: email,
+      flowId: type === 'driver_invite' ? 'rider_welcome' : 'direct_customer_message',
       subject,
       text: deliveryText,
       html: renderCommandCenterEmail({ subject, name, message, actionLink }),
