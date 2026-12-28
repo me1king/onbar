@@ -30,7 +30,8 @@ import {
     Zap,
     Plus,
     Bot,
-    Scan
+    Scan,
+    GripVertical
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -130,6 +131,8 @@ interface Product {
   featured_rank?: number;
   is_featured?: boolean;
   is_snack?: boolean;
+  is_bite?: boolean;
+  is_souvenir?: boolean;
   is_on_offer?: boolean;
   is_best_seller?: boolean;
   allow_backorders?: boolean;
@@ -208,19 +211,40 @@ function UploadContent() {
   const [hubs, setHubs] = useState<Hub[]>([]);
   const [hubStock, setHubStock] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState('all');
+  const [movingProductId, setMovingProductId] = useState<number | null>(null);
+  const [categoryDropTarget, setCategoryDropTarget] = useState<string | null>(null);
+  const [categorySaveMessage, setCategorySaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [formSession, setFormSession] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [imageAudits, setImageAudits] = useState<Record<string, ImageAuditResult>>({});
   const [zoomedImage, setZoomedImage] = useState<{ src: string; alt: string } | null>(null);
   const [imageZoom, setImageZoom] = useState(1);
-  const visibleProducts = useMemo(
+  const scopedProducts = useMemo(
       () => categoryScope
           ? products.filter(product => product.category.toLowerCase().includes(categoryScope))
           : products,
       [categoryScope, products]
   );
-  const categoryOptions = getAdminProductCategoryOptions(settings.catalog.categories);
+  const visibleProducts = useMemo(
+      () => inventoryCategoryFilter === 'all' || categoryScope
+          ? scopedProducts
+          : scopedProducts.filter(product => product.category.trim().toLowerCase() === inventoryCategoryFilter),
+      [categoryScope, inventoryCategoryFilter, scopedProducts]
+  );
+  const categoryOptions = useMemo(() => {
+      const options = getAdminProductCategoryOptions(settings.catalog.categories);
+      const knownCategories = new Set(options.map(option => option.id.toLowerCase()));
+      for (const product of products) {
+          const category = product.category.trim();
+          if (category && !knownCategories.has(category.toLowerCase())) {
+              knownCategories.add(category.toLowerCase());
+              options.push({ id: category, label: category });
+          }
+      }
+      return options;
+  }, [products, settings.catalog.categories]);
 
   // Section States
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -317,6 +341,88 @@ function UploadContent() {
   };
 
   const canManageInventory = role === 'admin' || role === 'owner' || permissions.can_manage_inventory;
+
+  const saveProductCategory = async (product: Product, categoryId: string) => {
+    if (!canManageInventory || isExtrasPage || movingProductId !== null) return;
+    const category = categoryOptions.find(option => option.id.toLowerCase() === categoryId.toLowerCase());
+    if (!category) {
+        setCategorySaveMessage({ type: 'error', text: 'Choose a category from the available list.' });
+        return;
+    }
+    if (product.category.trim().toLowerCase() === category.id.toLowerCase()) {
+        setInventoryCategoryFilter(category.id.toLowerCase());
+        return;
+    }
+
+    const previousCategory = product.category;
+    const previousIsSnack = Boolean(product.is_snack);
+    const previousIsBite = Boolean(product.is_bite);
+    const previousIsSouvenir = Boolean(product.is_souvenir);
+    const normalizedCategory = category.id.toLowerCase();
+    const nextIsSnack = normalizedCategory === 'snacks';
+    const nextIsBite = /\b(food|street|meal|snack|munch)\b/.test(normalizedCategory);
+    const nextIsSouvenir = /\b(souvenir|flask|shot glass|merchandise)\b/.test(normalizedCategory);
+    setMovingProductId(product.id);
+    setCategorySaveMessage({ type: 'success', text: `Saving ${product.name} in ${category.label}…` });
+    setProducts(current => current.map(item => item.id === product.id
+        ? { ...item, category: category.id, is_snack: nextIsSnack, is_bite: nextIsBite, is_souvenir: nextIsSouvenir }
+        : item));
+
+    try {
+        const response = await fetch('/api/admin/products', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: product.id,
+                product: {
+                    category: category.id,
+                    is_snack: nextIsSnack,
+                    is_bite: nextIsBite,
+                    is_souvenir: nextIsSouvenir
+                }
+            })
+        });
+        const result = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(result.error || 'Product category could not be saved.');
+
+        if (editingId === product.id) {
+            setForm(current => ({ ...current, category: category.id, is_snack: nextIsSnack }));
+        }
+        setInventoryCategoryFilter(category.id.toLowerCase());
+        let auditWarning = '';
+        try {
+            await logAuditAction(email || 'admin', 'UPDATE_PRODUCT', {
+                id: product.id,
+                name: product.name,
+                category: category.id
+            });
+        } catch (auditError) {
+            console.error('[ProductUpload] Category was saved, but its audit event could not be recorded:', auditError);
+            auditWarning = ' The category saved, but its audit event could not be recorded.';
+        }
+        setCategorySaveMessage({
+            type: auditWarning ? 'error' : 'success',
+            text: `${product.name} moved to ${category.label} and saved.${auditWarning}`
+        });
+    } catch (error) {
+        setProducts(current => current.map(item => item.id === product.id
+            ? {
+                ...item,
+                category: previousCategory,
+                is_snack: previousIsSnack,
+                is_bite: previousIsBite,
+                is_souvenir: previousIsSouvenir
+            }
+            : item));
+        console.error('[ProductUpload] Could not move product to category:', error);
+        setCategorySaveMessage({
+            type: 'error',
+            text: error instanceof Error ? error.message : 'Product category could not be saved.'
+        });
+    } finally {
+        setMovingProductId(null);
+    }
+  };
 
   useEffect(() => {
     if (!editingId) setForm(prev => ({ ...prev, category: categoryScope || initialForm.category }));
@@ -1420,13 +1526,94 @@ function UploadContent() {
                           <h2 className="text-xl font-black text-foreground uppercase tracking-tighter leading-none">{isExtrasPage ? 'Extras Inventory' : 'Cellar Inventory'}</h2>
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mt-2">{visibleProducts.length} Products</p>
                       </div>
-                      <button type="button" onClick={() => void fetchProducts()} disabled={isRefreshingProducts} aria-label="Refresh inventory" title="Refresh inventory" className="text-slate-300 hover:text-primary transition-colors disabled:cursor-wait">
+                      <button type="button" onClick={() => void fetchProducts()} disabled={isRefreshingProducts || movingProductId !== null} aria-label="Refresh inventory" title="Refresh inventory" className="text-slate-300 hover:text-primary transition-colors disabled:cursor-wait">
                           <RefreshCcw size={16} className={isRefreshingProducts ? 'animate-spin' : ''} />
                       </button>
                   </div>
+                  {!categoryScope && !isExtrasPage && (
+                      <div className="space-y-3 border-b border-slate-100 p-4">
+                          <p className="text-[10px] leading-5 text-slate-500">Drag a product onto a category, or use its category menu. Moves save automatically.</p>
+                          <div className="flex gap-2 overflow-x-auto pb-1">
+                              <button
+                                  type="button"
+                                  onClick={() => setInventoryCategoryFilter('all')}
+                                  className={cn(
+                                      'shrink-0 rounded-full border px-3 py-2 text-[10px] font-black transition-colors',
+                                      inventoryCategoryFilter === 'all'
+                                          ? 'border-slate-900 bg-slate-900 text-white'
+                                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+                                  )}
+                              >
+                                  Whole catalog · {scopedProducts.length}
+                              </button>
+                              {categoryOptions.map(category => {
+                                  const count = scopedProducts.filter(product =>
+                                      product.category.trim().toLowerCase() === category.id.toLowerCase()
+                                  ).length;
+                                  const selected = inventoryCategoryFilter === category.id.toLowerCase();
+                                  const dropTarget = categoryDropTarget === category.id.toLowerCase();
+                                  return (
+                                      <button
+                                          key={category.id}
+                                          type="button"
+                                          disabled={!canManageInventory || isExtrasPage || movingProductId !== null}
+                                          onClick={() => setInventoryCategoryFilter(category.id.toLowerCase())}
+                                          onDragOver={event => {
+                                              if (!canManageInventory || isExtrasPage || movingProductId !== null) return;
+                                              event.preventDefault();
+                                              event.dataTransfer.dropEffect = 'move';
+                                              setCategoryDropTarget(category.id.toLowerCase());
+                                          }}
+                                          onDragLeave={() => setCategoryDropTarget(null)}
+                                          onDrop={event => {
+                                              event.preventDefault();
+                                              const productId = Number(event.dataTransfer.getData('text/plain'));
+                                              const product = products.find(item => item.id === productId);
+                                              setCategoryDropTarget(null);
+                                              if (product) void saveProductCategory(product, category.id);
+                                          }}
+                                          className={cn(
+                                              'shrink-0 rounded-full border px-3 py-2 text-[10px] font-black transition-colors disabled:cursor-not-allowed',
+                                              dropTarget
+                                                  ? 'border-amber-500 bg-amber-100 text-amber-950 ring-2 ring-amber-300'
+                                                  : selected
+                                                      ? 'border-primary bg-primary text-white'
+                                                      : 'border-slate-200 bg-white text-slate-600 hover:border-primary'
+                                          )}
+                                      >
+                                          {category.label} · {count}
+                                      </button>
+                                  );
+                              })}
+                          </div>
+                          {categorySaveMessage && (
+                              <p
+                                  className={cn(
+                                      'rounded-lg px-3 py-2 text-xs font-semibold',
+                                      categorySaveMessage.type === 'success'
+                                          ? 'bg-emerald-50 text-emerald-800'
+                                          : 'bg-rose-50 text-rose-800'
+                                  )}
+                                  role={categorySaveMessage.type === 'error' ? 'alert' : 'status'}
+                              >
+                                  {categorySaveMessage.text}
+                              </p>
+                          )}
+                      </div>
+                  )}
                   <div className="flex-1 overflow-y-auto divide-y divide-slate-50 no-scrollbar">
                       {visibleProducts.map(p => (
-                          <div key={p.id} onClick={() => startEditing(p)} className={cn("p-6 flex items-center justify-between hover:bg-slate-50 cursor-pointer transition-all group", editingId === p.id && "bg-primary/5 border-l-4 border-primary shadow-inner")}>
+                          <div
+                              key={p.id}
+                              draggable={canManageInventory && !isExtrasPage}
+                              onDragStart={event => {
+                                  event.dataTransfer.effectAllowed = 'move';
+                                  event.dataTransfer.setData('text/plain', String(p.id));
+                              }}
+                              onDragEnd={() => setCategoryDropTarget(null)}
+                              onClick={() => startEditing(p)}
+                              className={cn("p-4 flex items-center justify-between gap-3 hover:bg-slate-50 cursor-pointer transition-all group", editingId === p.id && "bg-primary/5 border-l-4 border-primary shadow-inner")}
+                          >
                               <div className="flex items-center gap-4 min-w-0">
                                   <div className="h-12 w-12 rounded-xl bg-slate-50 border border-slate-100 p-1 flex items-center justify-center shrink-0">
                                       <Image src={normalizeImage(getProductImageUrls(p)[0])} width={100} height={100} className="max-h-full w-auto object-contain" alt="" unoptimized />
@@ -1437,9 +1624,30 @@ function UploadContent() {
                                           <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap overflow-hidden text-ellipsis">{p.stock} Units • {p.sub_category || p.category}</p>
                                           {p.is_snack && <span className="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-500 text-[7px] font-black uppercase">Munchie</span>}
                                       </div>
+                                      {!isExtrasPage && (
+                                          <select
+                                              aria-label={`Move ${p.name} to a category`}
+                                              className="mt-2 max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700"
+                                              disabled={!canManageInventory || movingProductId !== null}
+                                              onClick={event => event.stopPropagation()}
+                                              onChange={event => void saveProductCategory(p, event.target.value)}
+                                              value={categoryOptions.find(option => option.id.toLowerCase() === p.category.trim().toLowerCase())?.id || p.category}
+                                          >
+                                              {categoryOptions.map(category => (
+                                                  <option key={category.id} value={category.id}>{category.label}</option>
+                                              ))}
+                                          </select>
+                                      )}
                                   </div>
                               </div>
-                              <ChevronRight className="h-4 w-4 text-slate-200 group-hover:text-primary group-hover:translate-x-1 transition-all" />
+                              <div className="flex shrink-0 items-center gap-2">
+                                  {movingProductId === p.id
+                                      ? <Loader2 aria-label="Saving category" className="h-4 w-4 animate-spin text-primary" />
+                                      : canManageInventory && !isExtrasPage
+                                          ? <GripVertical aria-hidden="true" className="h-4 w-4 text-slate-300" />
+                                          : null}
+                                  <ChevronRight className="h-4 w-4 text-slate-200 group-hover:text-primary group-hover:translate-x-1 transition-all" />
+                              </div>
                           </div>
                       ))}
                   </div>
