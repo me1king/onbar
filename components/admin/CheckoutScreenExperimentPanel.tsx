@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, LoaderCircle, Pause, Play, RefreshCw, Store } from 'lucide-react';
+import { Activity, ExternalLink, LoaderCircle, Pause, Play, RefreshCw, Store } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import Link from 'next/link';
 import {
   CHECKOUT_SCREEN_ROLLOUT_OPTIONS,
   type CheckoutScreenExperimentConfig,
@@ -99,9 +100,16 @@ export default function CheckoutScreenExperimentPanel() {
           <h2 className="mt-2 text-2xl font-black">Compare both checkout screens</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">A is the existing checkout. B is the cleaner layout based on your supplied design, using the real cart, delivery zones, and payment flow. Test traffic is split evenly inside your rollout cap.</p>
         </div>
-        <Button type="button" variant="outline" className="rounded-xl" onClick={() => void load()} disabled={loading || busy}>
-          <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} /> Refresh results
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" className="rounded-xl" onClick={() => void load()} disabled={loading || busy}>
+            <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} /> Refresh results
+          </Button>
+          <Button asChild variant="outline" className="rounded-xl">
+            <Link href="/checkout" target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={15} className="mr-2" /> Open live checkout
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</div>}
@@ -175,6 +183,7 @@ export default function CheckoutScreenExperimentPanel() {
       </div>
 
       <p className="text-xs leading-5 text-slate-500">Conversion counts paid/confirmed orders, not just tapping the order button. Friction counts validation, delivery-location, and payment/submission errors. These are directional results—not a claim of statistical significance; compare after each screen has enough visitors.</p>
+      <p className="text-xs leading-5 text-slate-500">Open the live checkout in this browser after adding an item to your cart. It uses the saved traffic mode and real checkout/payment flow.</p>
       {loading && <p className="flex items-center gap-2 text-xs text-slate-500" role="status"><LoaderCircle size={14} className="animate-spin" /> Loading current results…</p>}
     </Card>
   );

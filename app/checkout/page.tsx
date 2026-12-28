@@ -124,13 +124,19 @@ function CheckoutContent() {
         if (!response.ok || !result.experiment) {
           throw new Error(result.error || 'Checkout screen configuration could not be loaded.');
         }
-        const analyticsConsent = getLocalConsent().analytics;
-        let visitorId = localStorage.getItem('ob_checkout_experiment_visitor_id');
-        if (result.experiment.mode === 'test' && analyticsConsent && !visitorId) {
-          visitorId = localStorage.getItem('ob_anonymous_id') || uuidv4();
-          localStorage.setItem('ob_checkout_experiment_visitor_id', visitorId);
+        let analyticsConsent = false;
+        let visitorId = '';
+        if (result.experiment.mode === 'test') {
+          analyticsConsent = getLocalConsent().analytics;
+          if (analyticsConsent) {
+            visitorId = localStorage.getItem('ob_checkout_experiment_visitor_id') || '';
+            if (!visitorId) {
+              visitorId = localStorage.getItem('ob_anonymous_id') || uuidv4();
+              localStorage.setItem('ob_checkout_experiment_visitor_id', visitorId);
+            }
+          }
         }
-        assignment = assignCheckoutScreen(result.experiment, visitorId || '', analyticsConsent);
+        assignment = assignCheckoutScreen(result.experiment, visitorId, analyticsConsent);
       } catch (error) {
         console.error('[CheckoutExperiment] Could not resolve checkout screen:', error);
       }

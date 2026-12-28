@@ -40,6 +40,13 @@ test('checkout assignment is stable and only admits analytics-consented visitors
   assert.ok(onePercentCohort.length >= 70 && onePercentCohort.length <= 130);
 });
 
+test('the selected new checkout is served regardless of analytics consent', () => {
+  assert.deepEqual(
+    assignCheckoutScreen({ ...experiment, mode: 'new' }, '', false),
+    { experimentId: experiment.experimentId, variant: 'B', inExperiment: false }
+  );
+});
+
 test('experiment configuration rejects invalid modes, rollout levels, and incomplete tests', () => {
   assert.equal(parseCheckoutScreenExperimentConfig(experiment)?.mode, 'test');
   assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, rolloutPercent: 3 }), null);

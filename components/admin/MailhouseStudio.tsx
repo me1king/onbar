@@ -281,8 +281,8 @@ export default function MailhouseStudio() {
       await load();
     } catch (cause) {
       console.error('[Mailhouse] Campaign action failed:', cause);
-      setError(cause instanceof Error ? cause.message : 'Mailhouse could not complete that action.');
       await load();
+      setError(cause instanceof Error ? cause.message : 'Mailhouse could not complete that action.');
     } finally {
       setBusy(false);
     }
