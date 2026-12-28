@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   }
   const config = getTransactionalEmailConfig();
   if (!config.configured || !config.from) {
-    return NextResponse.json({ error: 'Configure JMSURF_MAIL_KEY and a verified JMSURF_FROM_EMAIL on this deployment.' }, { status: 503 });
+    return NextResponse.json({ error: 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL on this deployment.' }, { status: 503 });
   }
 
   try {
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       error: error instanceof Error
         ? error.message
-        : 'Sample email could not be sent. Check JMSURF sender/domain configuration and deployment logs.'
+        : 'Sample email could not be sent. Check Resend sender/domain configuration and deployment logs.'
     }, { status: 503 });
   }
 }

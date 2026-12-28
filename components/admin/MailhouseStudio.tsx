@@ -208,6 +208,9 @@ export default function MailhouseStudio() {
         error?: string;
         saved?: boolean;
         sent?: boolean;
+        provider?: string;
+        messageId?: string;
+        destination?: string;
         delivered?: number;
         failed?: number;
       };
@@ -215,7 +218,7 @@ export default function MailhouseStudio() {
       setNotice(action === 'save_draft'
         ? 'Draft saved in Supabase campaign history.'
         : action === 'send_test'
-          ? 'Test email was sent through the configured provider.'
+          ? `${result.provider || 'Email provider'} accepted the test email for ${result.destination || testEmail}.${result.messageId ? ` Message ID: ${result.messageId}.` : ''} Check Email Command Center for the send record.`
           : `Campaign sent to ${result.delivered || 0} consented recipients.`);
       await load();
     } catch (cause) {
@@ -282,7 +285,7 @@ export default function MailhouseStudio() {
 
       {!data?.provider.configured && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          Mail can only be sent after setting <code>JMSURF_MAIL_KEY</code> plus <code>JMSURF_FROM_EMAIL</code>, or <code>RESEND_API_KEY</code> plus <code>RESEND_FROM_EMAIL</code>, on the server and verifying the sender with that provider.
+          Mail can only be sent after setting <code>RESEND_API_KEY</code> and <code>RESEND_FROM_EMAIL</code> on the server and verifying the sender domain in Resend.
         </div>
       )}
 

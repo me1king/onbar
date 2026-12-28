@@ -123,11 +123,6 @@ export async function GET() {
       checkHttp('https://api.resend.com/domains', {
         headers: { Authorization: `Bearer ${resendKey}` }
       }, signal)),
-    probe(
-      'jmsurf',
-      'JMSURF email configuration',
-      Boolean(process.env.JMSURF_MAIL_KEY?.trim() && process.env.JMSURF_FROM_EMAIL?.trim())
-    ),
     probe('paystack', 'Paystack API', Boolean(paystackKey), signal =>
       checkHttp('https://api.paystack.co/bank', {
         headers: { Authorization: `Bearer ${paystackKey}` }

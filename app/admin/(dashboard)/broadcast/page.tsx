@@ -302,7 +302,7 @@ export default function AdminBroadcastPage() {
                         {channel === 'email' && resendActive === false && (
                             <div className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex items-center gap-3 text-rose-700 animate-in slide-in-from-top-2">
                                 <AlertCircle className="h-5 w-5 shrink-0" />
-                                <p className="text-[10px] font-black uppercase tracking-widest">Email service unavailable: configure JMSURF_MAIL_KEY and a verified JMSURF_FROM_EMAIL, or RESEND_API_KEY and RESEND_FROM_EMAIL.</p>
+                                <p className="text-[10px] font-black uppercase tracking-widest">Email service unavailable: configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL.</p>
                             </div>
                         )}
 

@@ -50,7 +50,7 @@ async function withEmailEnvironment(values, run) {
   }
 }
 
-test('Resend is selected and used when both transactional email providers are configured', async () => {
+test('Resend is the only sender even when legacy JMSURF credentials exist', async () => {
   await withEmailEnvironment({
     RESEND_API_KEY: 'resend-test-key',
     RESEND_FROM_EMAIL: 'Online Bar <mail@example.com>',
@@ -78,17 +78,22 @@ test('Resend is selected and used when both transactional email providers are co
   });
 });
 
-test('JMSURF Mail remains available when the Resend provider pair is incomplete', () => {
-  return withEmailEnvironment({
+test('JMSURF credentials alone do not configure or send email', async () => {
+  await withEmailEnvironment({
     RESEND_API_KEY: 'resend-test-key',
     JMSURF_MAIL_KEY: 'jmsurf-test-key',
     JMSURF_FROM_EMAIL: 'legacy@example.com'
-  }, () => {
-    const { getTransactionalEmailConfig } = loadMailModule();
+  }, async () => {
+    const { getTransactionalEmailConfig, sendTransactionalEmail, calls } = loadMailModule();
     assert.deepEqual(getTransactionalEmailConfig(), {
-      provider: 'JMSURF Mail',
-      from: 'legacy@example.com',
-      configured: true
+      provider: null,
+      from: '',
+      configured: false
     });
+    await assert.rejects(
+      sendTransactionalEmail({ to: 'operator@example.com', subject: 'Test', html: '<p>Test</p>' }),
+      /Set RESEND_API_KEY and RESEND_FROM_EMAIL/
+    );
+    assert.deepEqual(calls, []);
   });
 });

@@ -17,6 +17,7 @@ type MessageLog = {
   subject: string;
   category: string;
   status: string;
+  provider_message_id?: string | null;
   error_message: string | null;
   sent_by: string | null;
   created_at: string;
@@ -101,9 +102,15 @@ export default function EmailCommandCenter() {
           message
         })
       });
-      const result = await response.json() as { error?: string; sent?: boolean };
+      const result = await response.json() as {
+        error?: string;
+        sent?: boolean;
+        provider?: string;
+        messageId?: string;
+        destination?: string;
+      };
       if (!response.ok) throw new Error(result.error || 'Email could not be sent.');
-      setNotice(mode === 'driver_invite' ? 'Secure onboarding email sent.' : 'Email sent and recorded.');
+      setNotice(`${result.provider || 'Resend'} accepted the email for ${result.destination || recipient}.${result.messageId ? ` Message ID: ${result.messageId}.` : ''} The send is recorded below.`);
       setRecipient('');
       setRecipientName('');
       setSubject('');
@@ -150,7 +157,7 @@ export default function EmailCommandCenter() {
           <p className="mt-2 text-lg font-black">{data?.provider.configured ? data.provider.provider : 'Not configured'}</p>
           <p className="mt-1 break-all text-xs text-slate-500">{data?.provider.configured
             ? data.provider.from
-            : 'Configure JMSURF Mail or Resend credentials and a verified sender on the server.'}</p>
+            : 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL on the server.'}</p>
         </Card>
         <Card className="rounded-2xl p-5">
           <p className="text-xs font-bold uppercase text-slate-500">Known email contacts</p>
@@ -181,7 +188,7 @@ export default function EmailCommandCenter() {
             <DnsStatus label={`DKIM${data.domainHealth.dkimSelector ? ` · ${data.domainHealth.dkimSelector}` : ''}`} status={data.domainHealth.dkim} />
           </div>
           {data.domainHealth.error && <p role="status" className="mt-3 text-xs text-amber-800">{data.domainHealth.error}</p>}
-          {data.domainHealth.dkim === 'selector_required' && <p className="mt-3 text-xs text-slate-500">Set the provider’s selector as server-only <code>JMSURF_DKIM_SELECTOR</code> in Vercel to check the DKIM record.</p>}
+          {data.domainHealth.dkim === 'selector_required' && <p className="mt-3 text-xs text-slate-500">Set the DKIM selector provided by Resend as server-only <code>RESEND_DKIM_SELECTOR</code> in Vercel to check the record.</p>}
         </Card>
       )}
 
@@ -238,7 +245,7 @@ export default function EmailCommandCenter() {
             {!data?.provider.configured && (
               <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
                 <p className="font-bold">Email delivery needs server setup</p>
-                <p className="mt-1">Add either <code>JMSURF_MAIL_KEY</code> and <code>JMSURF_FROM_EMAIL</code>, or <code>RESEND_API_KEY</code> and <code>RESEND_FROM_EMAIL</code>, to the deployment environment. Verify the sender address with that provider, then redeploy. Sending will unlock automatically when the app detects a complete provider setup.</p>
+                <p className="mt-1">Add <code>RESEND_API_KEY</code> and <code>RESEND_FROM_EMAIL</code> to the deployment environment. Verify the sender domain in Resend, then redeploy. Sending will unlock automatically when the app detects both values.</p>
               </div>
             )}
           </form>
@@ -269,7 +276,7 @@ export default function EmailCommandCenter() {
 
         <Card className="rounded-2xl p-5 sm:p-6">
           <h2 className="text-lg font-black">Recent outbound email</h2>
-          <p className="mt-1 text-xs text-slate-500">Provider delivery and engagement status is updated by the signed JMSURF webhook.</p>
+          <p className="mt-1 text-xs text-slate-500">“Sent” means Resend accepted the message; it does not guarantee inbox delivery.</p>
           <div className="mt-4 max-h-[440px] space-y-2 overflow-auto">
             {data?.messages.map(item => (
               <div key={item.id} className="rounded-xl border border-slate-100 p-3">
@@ -279,6 +286,7 @@ export default function EmailCommandCenter() {
                 </div>
                 <p className="mt-1 text-xs text-slate-600">{item.subject}</p>
                 <p className="mt-1 text-[10px] text-slate-400">{item.category.replace('_', ' ')} · {formatDate(item.created_at)}{item.sent_by ? ` · ${item.sent_by}` : ''}</p>
+                {item.provider_message_id && <p className="mt-1 break-all text-[10px] text-slate-500">Resend message ID: {item.provider_message_id}</p>}
                 {item.error_message && <p className="mt-1 text-xs text-rose-700">{item.error_message}</p>}
               </div>
             ))}
@@ -310,7 +318,7 @@ export default function EmailCommandCenter() {
       </Card>
 
       <p className="text-xs leading-5 text-slate-500">
-        SPF and DMARC can be checked in your DNS host. DKIM selectors and inbound email parsing depend on your mail provider configuration and are not represented as verified here. Set up provider webhooks at <code>/api/webhooks/jmsurf-mail</code>; keep the webhook secret only in Vercel.
+        SPF and DMARC can be checked in your DNS host. DKIM selectors and inbound email parsing depend on your Resend configuration and are not represented as verified here.
       </p>
     </main>
   );

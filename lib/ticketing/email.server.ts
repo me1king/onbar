@@ -641,7 +641,7 @@ export async function sendTicketOrderEmail(database: Database, orderId: string):
   const emailConfig = getTransactionalEmailConfig();
   if (!emailConfig.configured || !emailConfig.from
     || !/^(?:[^<>]+<[^<>@\s]+@[^<>@\s]+>|[^<>\s@]+@[^<>\s@]+)$/.test(emailConfig.from)) {
-    throw new Error('Ticket email delivery is not configured. Set RESEND_API_KEY and a verified RESEND_FROM_EMAIL, or JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL.');
+    throw new Error('Ticket email delivery is not configured. Set RESEND_API_KEY and a verified RESEND_FROM_EMAIL.');
   }
   const { data: claim, error: claimError } = await database.rpc('ticketing_claim_email_delivery', {
     p_order_id: orderId

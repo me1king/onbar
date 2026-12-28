@@ -69,7 +69,7 @@ export default async function TicketEmailPreviewPage({
           </div>
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Sender</p>
-            <p className="mt-1 break-all text-sm font-bold text-white">{sender || 'JMSURF_FROM_EMAIL is not configured'}</p>
+            <p className="mt-1 break-all text-sm font-bold text-white">{sender || 'RESEND_FROM_EMAIL is not configured'}</p>
           </div>
           <div className="sm:col-span-2">
             <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">{emailConfig.provider || 'Email provider'} API key</p>

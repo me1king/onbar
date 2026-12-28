@@ -108,7 +108,7 @@ export async function PATCH(request: Request) {
     const emailConfig = getTransactionalEmailConfig();
     if (!emailConfig.configured) {
       return NextResponse.json({
-        error: 'Support replies cannot be emailed yet. Configure JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL, or RESEND_API_KEY and RESEND_FROM_EMAIL.'
+        error: 'Support replies cannot be emailed yet. Configure RESEND_API_KEY and RESEND_FROM_EMAIL.'
       }, { status: 503 });
     }
 

@@ -993,12 +993,12 @@ was already installed. Database retention or teardown requires a separate,
 explicitly reviewed operation.
 
 New merchant submissions send an admin email alert. Configure `ADMIN_EMAIL` or publish
-the admin contact email in site settings, and configure a transactional sender
-with `JMSURF_MAIL_KEY`/`JMSURF_FROM_EMAIL` or `RESEND_API_KEY`/
-`RESEND_FROM_EMAIL`. If email delivery is unavailable, the application remains
-saved, the applicant is told not to resubmit, and the admin sidebar continues
-to show pending counts; it refreshes every minute and when a review page regains
-focus. The queues order newest submissions first.
+the admin contact email in site settings, and configure Resend with `RESEND_API_KEY`
+and a verified `RESEND_FROM_EMAIL`. Resend is the only email sender; legacy JMSURF
+credentials are not used for outbound mail. If email delivery is unavailable, the
+application remains saved, the applicant is told not to resubmit, and the admin
+sidebar continues to show pending counts; it refreshes every minute and when a
+review page regains focus. The queues order newest submissions first.
 
 If the marketing dashboard reports that `marketing_campaigns.name` is missing,
 run `ADMIN_DASHBOARD_LOG_FIX_MIGRATION.sql` in the Supabase SQL Editor. It adds

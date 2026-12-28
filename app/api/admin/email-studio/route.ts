@@ -499,7 +499,7 @@ export async function POST(request: Request) {
     }
     const config = getTransactionalEmailConfig();
     if (!config.configured || !config.from) {
-      return NextResponse.json({ error: 'Configure and verify JMSURF Mail or Resend in the server environment before sending tests.' }, { status: 503 });
+      return NextResponse.json({ error: 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL in the server environment before sending tests.' }, { status: 503 });
     }
     const { data: log, error: logError } = await database.from('email_command_center_messages').insert({
       recipient_email: testEmail,
@@ -529,7 +529,12 @@ export async function POST(request: Request) {
         console.error('[Mailhouse] Test email sent but audit update failed:', updateError);
         return NextResponse.json({ error: 'Test email was sent, but its delivery record could not be updated. Check Email Command Center before retrying.', sent: true }, { status: 502 });
       }
-      return NextResponse.json({ sent: true, provider: result.provider });
+      return NextResponse.json({
+        sent: true,
+        provider: result.provider,
+        messageId: result.messageId,
+        destination: testEmail
+      });
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Email provider could not send the test.';
       const { error: updateError } = await database.from('email_command_center_messages')
@@ -542,7 +547,7 @@ export async function POST(request: Request) {
 
   const config = getTransactionalEmailConfig();
   if (!config.configured || !config.from) {
-    return NextResponse.json({ error: 'Configure and verify JMSURF Mail or Resend in the server environment before sending campaigns.' }, { status: 503 });
+    return NextResponse.json({ error: 'Configure RESEND_API_KEY and a verified RESEND_FROM_EMAIL in the server environment before sending campaigns.' }, { status: 503 });
   }
   const subscriberResult = design.audience === 'waitlist'
     ? await loadWaitlistRows(database)

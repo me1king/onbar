@@ -531,7 +531,7 @@ export async function POST(request: Request) {
         if (channel === 'email') {
             const emailConfig = getTransactionalEmailConfig();
             if (!emailConfig.configured || !emailConfig.from) {
-                return NextResponse.json({ error: "Email delivery requires JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL, or RESEND_API_KEY and RESEND_FROM_EMAIL, on the server." }, { status: 503 });
+                return NextResponse.json({ error: "Email delivery requires RESEND_API_KEY and RESEND_FROM_EMAIL on the server." }, { status: 503 });
             }
 
             const campaignSubject = campaignTemplate === 'waitlist_launch' ? WAITLIST_LAUNCH_SUBJECT : subject;

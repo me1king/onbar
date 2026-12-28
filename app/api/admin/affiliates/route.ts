@@ -197,7 +197,7 @@ export async function POST(request: Request) {
       emailError = 'Invitation was created, but the email could not be sent. Copy the invite link and send it manually.';
     }
   } else {
-    emailError = 'Invitation created. Configure JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL to email invitations automatically; copy the invite link to share it manually.';
+    emailError = 'Invitation created. Configure RESEND_API_KEY and RESEND_FROM_EMAIL to email invitations automatically; copy the invite link to share it manually.';
   }
 
   return NextResponse.json({

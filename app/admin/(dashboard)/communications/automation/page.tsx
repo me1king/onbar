@@ -202,9 +202,19 @@ export default function CustomerMessagingAutomationPage() {
           phone: testPhone
         })
       });
-      const result = await response.json() as { error?: string; destination?: string };
+      const result = await response.json() as {
+        error?: string;
+        destination?: string;
+        provider?: string;
+        messageId?: string;
+      };
       if (!response.ok) throw new Error(result.error || 'Test message could not be sent.');
-      setTestNotice({ error: false, text: `Test sent through ${channelLabels[channel]}${result.destination ? ` to ${result.destination}` : ''}.` });
+      setTestNotice({
+        error: false,
+        text: channel === 'email'
+          ? `${result.provider || 'Resend'} accepted the test email${result.destination ? ` for ${result.destination}` : ''}.${result.messageId ? ` Message ID: ${result.messageId}.` : ''}`
+          : `Test sent through ${channelLabels[channel]}${result.destination ? ` to ${result.destination}` : ''}.`
+      });
       const testDelivery: MessageDelivery = {
         id: -Date.now(),
         order_id: 0,

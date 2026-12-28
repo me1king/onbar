@@ -67,7 +67,7 @@ function renderCommandCenterEmail(input: {
 
 async function getDomainHealth() {
   const domain = 'onlinebar.co.ke';
-  const selector = process.env.JMSURF_DKIM_SELECTOR?.trim() || '';
+  const selector = process.env.RESEND_DKIM_SELECTOR?.trim() || '';
   const readTxt = async (hostname: string) => {
     try {
       return (await resolveTxt(hostname)).map(parts => parts.join(''));
@@ -393,7 +393,7 @@ export async function POST(request: Request) {
   const config = getTransactionalEmailConfig();
   if (!config.configured || !config.from) {
     return NextResponse.json({
-      error: 'Email is not configured. Set JMSURF_MAIL_KEY and JMSURF_FROM_EMAIL, or RESEND_API_KEY and RESEND_FROM_EMAIL, in the deployment environment.'
+      error: 'Email is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL in the deployment environment.'
     }, { status: 503 });
   }
 
@@ -470,7 +470,13 @@ export async function POST(request: Request) {
       console.error('[EmailCommandCenter] Email sent, but its audit record could not be updated:', updateError);
       return NextResponse.json({ error: 'Email was sent, but the delivery record could not be updated. Check Email Command Center before retrying.', sent: true }, { status: 502 });
     }
-    return NextResponse.json({ sent: true, id: log.id, provider: result.provider });
+    return NextResponse.json({
+      sent: true,
+      id: log.id,
+      provider: result.provider,
+      messageId: result.messageId,
+      destination: email
+    });
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'Email provider could not send the message.';
     const { error: updateError } = await access.database.from('email_command_center_messages')

@@ -226,9 +226,7 @@ export default function TicketingSalesPage() {
 
         {report && !report.providerDeliveryTrackingAvailable && (
           <section className="rounded-2xl border border-amber-200/20 bg-amber-200/5 p-4 text-xs leading-5 text-amber-100">
-            Provider-confirmed delivery tracking is not enabled. Apply
-            {' '}<code>supabase/JMSURF_EMAIL_WEBHOOK_MIGRATION.sql</code> and configure the signed JMSURF webhook;
-            until then, “Sent” means the email provider accepted the message, not that the recipient mail server delivered it.
+            Provider-confirmed delivery tracking is not connected here. “Sent” means Resend accepted the email, not that the recipient mail server delivered it.
           </section>
         )}
         {report && !report.buyerEmailThemeAvailable && (
