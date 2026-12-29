@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import { type User } from "@supabase/supabase-js";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,10 +14,10 @@ import { assignCheckoutScreen, DEFAULT_CHECKOUT_SCREEN_EXPERIMENT, type Checkout
 import { trackCheckoutScreenEvent } from "@/lib/checkoutScreenTracking";
 import { getLocalConsent } from "@/lib/consentService";
 import { supabase } from "@/lib/supabaseClient";
-import { formatPrice, cn } from "@/lib/utils";
+import { formatPrice, cn, normalizeImage } from "@/lib/utils";
 import { validateCoupon } from "@/lib/couponService";
 import { runPostCheckoutAudit } from "@/lib/achievementService";
-import { ArrowLeft, CreditCard, Shield, Truck, Smartphone, Loader2, MapPin, Tag, CheckCircle2, Zap, UserPlus, PartyPopper, Link2, MessageSquare, Heart } from "lucide-react";
+import { ArrowLeft, CreditCard, Shield, Truck, Smartphone, Loader2, MapPin, Tag, CheckCircle2, Zap, UserPlus, PartyPopper, Link2, MessageSquare, Heart, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import Script from "next/script";
@@ -92,7 +93,7 @@ declare global {
 
 
 function CheckoutContent() {
-  const { cart, clearCart, removeFromCart } = useCart();
+  const { cart, clearCart, removeFromCart, updateQuantity } = useCart();
   const [checkoutScreenAssignment, setCheckoutScreenAssignment] = useState<CheckoutScreenAssignment>({
     experimentId: null,
     variant: 'A',
@@ -1216,6 +1217,120 @@ function CheckoutContent() {
     }
   };
 
+  const renderPaymentOptions = () => {
+    const compact = checkoutScreenAssignment.variant === 'B';
+    return (
+    <section className={compact ? "space-y-4" : "space-y-6"} aria-labelledby="checkout-payment-heading">
+      <div className="flex items-center gap-3">
+        <div className={cn(
+          "flex items-center justify-center rounded-xl bg-primary/10 text-primary",
+          compact ? "h-9 w-9" : "h-10 w-10"
+        )}>
+          <CreditCard className={compact ? "h-4 w-4" : "h-5 w-5"} />
+        </div>
+        <h2 id="checkout-payment-heading" className={cn(
+          "font-black uppercase tracking-tighter",
+          compact ? "text-lg tracking-tight" : "text-xl"
+        )}>{compact ? "Pay with" : "Payment Mode"}</h2>
+      </div>
+      <p className={cn("leading-6 text-slate-500", compact ? "text-xs" : "text-sm")}>
+        {compact
+          ? "Online payment is verified by the payment provider. Cash on Delivery can be collected by the rider at handover."
+          : "Choose online payment now, or choose Cash on Delivery. For pay-on-delivery orders, the verified rider can collect cash, send an M-Pesa prompt, or open a secure scan-to-pay checkout after your ID and handover code are confirmed."}
+      </p>
+      <div className={cn("grid sm:grid-cols-2", compact ? "gap-3" : "grid-cols-1 gap-4")}>
+        <button
+          type="button"
+          data-behavior-id="checkout.payment_method"
+          aria-pressed={paymentMethod === 'M-Pesa'}
+          onClick={() => {
+            setPaymentMethod('M-Pesa');
+            OB_OS.track('UI_INTERACTION', { userId: user?.id, details: { id: 'checkout.payment_method', method: 'M-Pesa' } });
+          }}
+          className={cn(
+            compact
+              ? 'min-h-20 rounded-2xl border-2 p-4 text-left transition-colors'
+              : 'rounded-3xl border-2 p-6 text-left transition-all',
+            paymentMethod === 'M-Pesa'
+              ? compact ? 'border-primary bg-primary/5' : 'border-primary bg-white shadow-xl'
+              : compact ? 'border-slate-200 bg-white hover:border-slate-300' : 'border-slate-50 bg-slate-50/50 opacity-60 hover:opacity-100'
+          )}
+        >
+          <span className={cn("block font-black text-foreground", compact ? "text-sm" : "text-lg uppercase tracking-tight")}>
+            {onlinePaymentProvider === 'payhero'
+              ? 'PayHero M-Pesa'
+              : onlinePaymentProvider === 'daraja'
+                ? 'Safaricom M-Pesa'
+                : compact ? 'Pay online' : 'Paystack'}
+          </span>
+          <span className={cn("mt-1 block", compact ? "text-xs leading-5 text-slate-500" : "text-[10px] font-bold uppercase text-slate-400")}>
+            {onlinePaymentProvider === 'payhero'
+              ? compact ? 'Receive a secure M-Pesa prompt on your phone.' : 'Receive an M-Pesa prompt on your phone'
+              : onlinePaymentProvider === 'daraja'
+                ? compact ? 'Receive a secure STK prompt from Safaricom.' : 'Receive a secure STK prompt directly from Safaricom'
+                : compact ? 'Continue to the secure Paystack payment options.' : 'Pay now by card or a Paystack payment method'}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-behavior-id="checkout.payment_method"
+          aria-pressed={paymentMethod === 'COD'}
+          onClick={() => {
+            setPaymentMethod('COD');
+            OB_OS.track('UI_INTERACTION', { userId: user?.id, details: { id: 'checkout.payment_method', method: 'COD' } });
+          }}
+          className={cn(
+            compact
+              ? 'min-h-20 rounded-2xl border-2 p-4 text-left transition-colors'
+              : 'rounded-3xl border-2 p-6 text-left transition-all',
+            paymentMethod === 'COD'
+              ? compact ? 'border-primary bg-primary/5' : 'border-primary bg-white shadow-xl'
+              : compact ? 'border-slate-200 bg-white hover:border-slate-300' : 'border-slate-50 bg-slate-50/50 opacity-60 hover:opacity-100'
+          )}
+        >
+          <span className={cn("block font-black text-foreground", compact ? "text-sm" : "text-lg uppercase tracking-tight")}>
+            {compact ? "Pay at the door" : "Cash on Delivery"}
+          </span>
+          <span className={cn("mt-1 block", compact ? "text-xs leading-5 text-slate-500" : "text-[10px] font-bold uppercase text-slate-400")}>
+            Cash, M-Pesa prompt, or secure scan at handover{compact ? "." : ""}
+          </span>
+        </button>
+      </div>
+      {paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider) && (
+        <label className={cn(
+          "flex cursor-pointer items-start gap-3 border border-emerald-200 bg-emerald-50",
+          compact ? "rounded-xl p-3" : "rounded-2xl p-4"
+        )}>
+          <input
+            type="checkbox"
+            checked={splitPayment}
+            onChange={event => setSplitPayment(event.target.checked)}
+            className="mt-1 h-4 w-4 accent-emerald-700"
+          />
+          <span>
+            <span className="block text-sm font-black text-emerald-950">Let friends split this bill</span>
+            <span className="mt-1 block text-xs leading-5 text-emerald-900">
+              {compact
+                ? `Each person gets a separate ${onlinePaymentProvider === 'payhero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt. The order stays pending until every contribution is verified.`
+                : `Create one order with a shareable link. Each person gets a separate ${onlinePaymentProvider === 'payhero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt, and the order stays pending until every contribution is verified.`}
+            </span>
+          </span>
+        </label>
+      )}
+      {paymentMethod === 'M-Pesa' && !['daraja', 'payhero'].includes(onlinePaymentProvider) && (
+        <p className={cn(
+          "border border-slate-200 bg-slate-50 text-xs leading-5 text-slate-600",
+          compact ? "rounded-xl p-3" : "rounded-2xl p-4"
+        )}>
+          {compact
+            ? "Group payments are available with Safaricom Daraja or PayHero M-Pesa, not Paystack."
+            : "Group payments are currently available with Safaricom Daraja or PayHero M-Pesa. They are not supported through Paystack."}
+        </p>
+      )}
+    </section>
+    );
+  };
+
   if (!checkoutScreenReady) {
     return (
       <div className="flex min-h-[60dvh] items-center justify-center" role="status" aria-label="Loading checkout">
@@ -1243,7 +1358,10 @@ function CheckoutContent() {
   }
 
   return (
-    <div className={cn("container mx-auto px-4 py-12 max-w-7xl text-left min-h-screen", checkoutScreenAssignment.variant === 'B' && "checkout-screen-b")}>
+    <div className={cn(
+      "container mx-auto px-4 py-12 max-w-7xl text-left min-h-screen",
+      checkoutScreenAssignment.variant === 'B' && "checkout-screen-b max-w-6xl py-8"
+    )}>
       <Script src="https://js.paystack.co/v1/inline.js" strategy="lazyOnload" />
       <DeliveryPushPreferences />
       {showQuickDetails && (
@@ -1365,13 +1483,16 @@ function CheckoutContent() {
             onClose={() => setIsPickingLocation(false)}
           />
       )}
-      <div className="mb-16 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between border-b border-slate-100 pb-10">
+      <div className={cn(
+        "mb-16 flex flex-col gap-6 border-b border-slate-100 pb-10 lg:flex-row lg:items-end lg:justify-between",
+        checkoutScreenAssignment.variant === 'B' && "mb-8 pb-6"
+      )}>
         <div>
             <Link href="/cart" className="text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-primary transition-colors flex items-center gap-2 mb-4">
                 <ArrowLeft className="h-4 w-4" /> Edit Cart
             </Link>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-5xl font-black uppercase tracking-tighter text-foreground">Checkout</h1>
+              <h1 className={cn("text-5xl font-black uppercase tracking-tighter text-foreground", checkoutScreenAssignment.variant === 'B' && "text-3xl sm:text-4xl")}>Checkout</h1>
               {checkoutScreenAssignment.variant === 'B' && <span className="rounded-full bg-primary/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-primary">Quick checkout</span>}
             </div>
             <p className="mt-2 text-slate-500 font-medium italic">{checkoutScreenAssignment.variant === 'B' ? 'Review your order, add delivery details, then choose how to pay.' : 'Complete your order to begin dispatch.'}</p>
@@ -1379,8 +1500,14 @@ function CheckoutContent() {
         </div>
       </div>
 
-      <div className={cn("grid min-w-0 gap-8 xl:grid-cols-3 xl:gap-12", checkoutScreenAssignment.variant === 'B' && "xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] xl:gap-8")}>
-        <div className={cn("min-w-0 space-y-10 col-span-1 xl:col-span-2", checkoutScreenAssignment.variant === 'B' && "order-1 xl:order-2 xl:col-span-1")}>
+      <div className={cn(
+        "grid min-w-0 gap-8 xl:grid-cols-3 xl:gap-12",
+        checkoutScreenAssignment.variant === 'B' && "xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.85fr)] xl:gap-8"
+      )}>
+        <div className={cn(
+          "col-span-1 min-w-0 space-y-10 xl:col-span-2",
+          checkoutScreenAssignment.variant === 'B' && "order-1 space-y-6 xl:col-span-1"
+        )}>
 
           {/* Customer Info */}
           <section className="space-y-6">
@@ -1669,64 +1796,7 @@ function CheckoutContent() {
             </Card>
           </section>
 
-          {/* Payment Method */}
-          <section className="space-y-6">
-            <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary"><CreditCard className="h-5 w-5" /></div>
-                <h2 className="text-xl font-black uppercase tracking-tighter">Payment Mode</h2>
-            </div>
-            <p className="text-sm leading-6 text-slate-500">
-                Choose online payment now, or choose Cash on Delivery. For pay-on-delivery
-                orders, the verified rider can collect cash, send an M-Pesa prompt, or open
-                a secure scan-to-pay checkout after your ID and handover code are confirmed.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <button data-behavior-id="checkout.payment_method" onClick={() => {
-                    setPaymentMethod("M-Pesa");
-                    OB_OS.track('UI_INTERACTION', { userId: user?.id, details: { id: 'checkout.payment_method', method: 'M-Pesa' } });
-                  }} className={`p-6 rounded-3xl border-2 text-left transition-all ${paymentMethod === 'M-Pesa' ? 'border-primary bg-white shadow-xl' : 'border-slate-50 bg-slate-50/50 opacity-60 hover:opacity-100'}`}>
-                    <p className="font-black uppercase tracking-tight text-foreground text-lg">
-                      {onlinePaymentProvider === 'payhero' ? 'PayHero M-Pesa' : onlinePaymentProvider === 'daraja' ? 'Safaricom M-Pesa' : 'Paystack'}
-                    </p>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">
-                      {onlinePaymentProvider === 'payhero'
-                        ? 'Receive an M-Pesa prompt on your phone'
-                        : onlinePaymentProvider === 'daraja'
-                          ? 'Receive a secure STK prompt directly from Safaricom'
-                          : 'Pay now by card or a Paystack payment method'}
-                    </p>
-                  </button>
-
-                  <button data-behavior-id="checkout.payment_method" onClick={() => {
-                    setPaymentMethod("COD");
-                    OB_OS.track('UI_INTERACTION', { userId: user?.id, details: { id: 'checkout.payment_method', method: 'COD' } });
-                  }} className={`p-6 rounded-3xl border-2 text-left transition-all ${paymentMethod === 'COD' ? 'border-primary bg-white shadow-xl' : 'border-slate-50 bg-slate-50/50 opacity-60 hover:opacity-100'}`}>
-                    <p className="font-black uppercase tracking-tight text-foreground text-lg">Cash on Delivery</p>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">Cash, M-Pesa prompt, or secure scan at handover</p>
-                  </button>
-            </div>
-            {paymentMethod === 'M-Pesa' && ['daraja', 'payhero'].includes(onlinePaymentProvider) && (
-              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                <input
-                  type="checkbox"
-                  checked={splitPayment}
-                  onChange={event => setSplitPayment(event.target.checked)}
-                  className="mt-1 h-4 w-4 accent-emerald-700"
-                />
-                <span>
-                  <span className="block text-sm font-black text-emerald-950">Let friends split this bill</span>
-                  <span className="mt-1 block text-xs leading-5 text-emerald-900">
-                    Create one order with a shareable link. Each person gets a separate {onlinePaymentProvider === 'payhero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt, and the order stays pending until every contribution is verified.
-                  </span>
-                </span>
-              </label>
-            )}
-            {paymentMethod === 'M-Pesa' && !['daraja', 'payhero'].includes(onlinePaymentProvider) && (
-              <p className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600">
-                Group payments are currently available with Safaricom Daraja or PayHero M-Pesa. They are not supported through Paystack.
-              </p>
-            )}
-          </section>
+          {checkoutScreenAssignment.variant === 'A' && renderPaymentOptions()}
 
           {checkoutStatus.type === 'success' && (
               <div className="bg-white border-4 border-primary rounded-[3rem] p-12 text-center animate-in zoom-in-95 duration-700 shadow-2xl shadow-primary/20 relative overflow-hidden">
@@ -1777,16 +1847,74 @@ function CheckoutContent() {
           )}
         </div>
 
-        <div className={cn("min-w-0 space-y-8 xl:sticky xl:top-8 xl:self-start", checkoutScreenAssignment.variant === 'B' && "order-2 xl:order-1")}>
+        <div className={cn(
+          "min-w-0 space-y-8 xl:sticky xl:top-8 xl:self-start",
+          checkoutScreenAssignment.variant === 'B' && "order-2"
+        )}>
 
           {/* Order Summary Card */}
           <Card className={cn("rounded-[3rem] border-none shadow-2xl bg-slate-50 text-foreground p-2", checkoutScreenAssignment.variant === 'B' && "rounded-3xl border border-slate-200 bg-white shadow-lg")}>
-            <CardHeader className="p-8 border-b border-slate-100">
-              <CardTitle className="text-xl font-black uppercase tracking-widest text-primary flex items-center gap-3">
-                  <Tag className="h-5 w-5" /> Summary
+            <CardHeader className={cn("border-b border-slate-100 p-8", checkoutScreenAssignment.variant === 'B' && "p-5 sm:p-6")}>
+              <CardTitle className="flex items-center gap-3 text-xl font-black uppercase tracking-widest text-primary">
+                  {checkoutScreenAssignment.variant === 'B' ? <ShoppingBag className="h-5 w-5" /> : <Tag className="h-5 w-5" />}
+                  {checkoutScreenAssignment.variant === 'B' ? 'Your cart' : 'Summary'}
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-8 space-y-8">
+            <CardContent className={cn("space-y-8 p-8", checkoutScreenAssignment.variant === 'B' && "space-y-6 p-5 sm:p-6")}>
+              {checkoutScreenAssignment.variant === 'B' && (
+                <div className="space-y-3" aria-label="Items in your cart">
+                  {cart.map((item, index) => (
+                    <div
+                      key={item.cart_key || `${item.id}-${index}`}
+                      className="flex min-w-0 items-center gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0"
+                    >
+                      <Image
+                        src={normalizeImage(item.image)}
+                        alt=""
+                        width={52}
+                        height={72}
+                        unoptimized
+                        className="h-[72px] w-[52px] shrink-0 rounded-lg bg-slate-50 object-contain"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-foreground">{item.name}</p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {[item.size, ...(item.addons || []).map(addon => addon.name)].filter(Boolean).join(' · ') || 'Standard'}
+                        </p>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-2" aria-label={`Quantity for ${item.name}`}>
+                            <button
+                              type="button"
+                              aria-label={item.quantity <= 1 ? `Remove ${item.name} from cart` : `Remove one ${item.name}`}
+                              onClick={() => item.quantity <= 1
+                                ? removeFromCart(item.id, item.cart_key)
+                                : updateQuantity(item.id, item.quantity - 1, item.cart_key)}
+                              disabled={isPlacingOrder || placedOrderId !== null}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-base font-bold hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {item.quantity <= 1 ? '×' : '−'}
+                            </button>
+                            <span className="min-w-5 text-center text-xs font-bold tabular-nums">{item.quantity}</span>
+                            <button
+                              type="button"
+                              aria-label={`Add one ${item.name}`}
+                              onClick={() => updateQuantity(item.id, item.quantity + 1, item.cart_key)}
+                              disabled={isPlacingOrder || placedOrderId !== null}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-base font-bold hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="shrink-0 text-sm font-bold tabular-nums text-foreground">
+                            {formatPrice(item.price * item.quantity)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {checkoutScreenAssignment.variant === 'B' && renderPaymentOptions()}
               <div className="space-y-4">
                 <div className="flex justify-between text-xs font-black uppercase tracking-widest text-slate-400">
                   <span>Subtotal</span>
