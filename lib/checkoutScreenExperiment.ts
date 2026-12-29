@@ -30,6 +30,13 @@ export interface CheckoutScreenMetricEvent {
   payload: Record<string, unknown> | null;
 }
 
+export interface CheckoutScreenOrderMetric {
+  id: number | string;
+  total_price: number | string | null;
+  delivery_cost?: number | string | null;
+  status: string | null;
+}
+
 export const DEFAULT_CHECKOUT_SCREEN_EXPERIMENT: CheckoutScreenExperimentConfig = {
   experimentId: null,
   mode: 'current',
@@ -82,16 +89,34 @@ export function assignCheckoutScreen(
   };
 }
 
-export function summarizeCheckoutScreenEvents(events: CheckoutScreenMetricEvent[], experimentId: string) {
+export function isCheckoutBuyTwoGetOneEligible(
+  config: CheckoutScreenExperimentConfig,
+  experimentId: string | null,
+  variant: CheckoutScreenVariant,
+  visitorId: string
+) {
+  if (variant !== 'B') return false;
+  if (config.mode === 'new') return true;
+  if (config.mode !== 'test' || !config.experimentId || experimentId !== config.experimentId) return false;
+  const assignment = assignCheckoutScreen(config, visitorId, true);
+  return assignment.inExperiment && assignment.variant === 'B';
+}
+
+export function summarizeCheckoutScreenEvents(
+  events: CheckoutScreenMetricEvent[],
+  experimentId: string,
+  orders: CheckoutScreenOrderMetric[] = []
+) {
   const variants: Record<CheckoutScreenVariant, {
     visitors: Set<string>;
     orders: Set<string>;
     conversions: Set<string>;
+    convertedVisitors: Set<string>;
     friction: Set<string>;
     frictionEvents: number;
   }> = {
-    A: { visitors: new Set(), orders: new Set(), conversions: new Set(), friction: new Set(), frictionEvents: 0 },
-    B: { visitors: new Set(), orders: new Set(), conversions: new Set(), friction: new Set(), frictionEvents: 0 }
+    A: { visitors: new Set(), orders: new Set(), conversions: new Set(), convertedVisitors: new Set(), friction: new Set(), frictionEvents: 0 },
+    B: { visitors: new Set(), orders: new Set(), conversions: new Set(), convertedVisitors: new Set(), friction: new Set(), frictionEvents: 0 }
   };
 
   for (const event of events) {
@@ -100,12 +125,13 @@ export function summarizeCheckoutScreenEvents(events: CheckoutScreenMetricEvent[
     const variant = variants[payload.variant];
     const visitor = event.anonymous_id || event.session_id;
     if (!visitor) continue;
-    if (event.event_name === 'CHECKOUT_SCREEN_EXPOSURE') variant.visitors.add(visitor);
+    variant.visitors.add(visitor);
     if (event.event_name === 'CHECKOUT_SCREEN_ORDER_CREATED') {
       variant.orders.add(typeof payload.orderId === 'number' ? String(payload.orderId) : visitor);
     }
     if (event.event_name === 'CHECKOUT_SCREEN_CONVERSION') {
       variant.conversions.add(typeof payload.orderId === 'number' ? String(payload.orderId) : visitor);
+      variant.convertedVisitors.add(visitor);
     }
     if (event.event_name === 'CHECKOUT_SCREEN_FRICTION') {
       variant.friction.add(visitor);
@@ -113,9 +139,23 @@ export function summarizeCheckoutScreenEvents(events: CheckoutScreenMetricEvent[
     }
   }
 
+  const paidOrderTotals = new Map<string, { revenue: number; totalCollected: number; deliveryFees: number }>();
+  for (const order of orders) {
+    if (!['paid', 'delivered', 'completed'].includes(String(order.status || '').toLowerCase())) continue;
+    const total = Number(order.total_price);
+    const deliveryFee = Number(order.delivery_cost || 0);
+    if (Number.isFinite(total) && total >= 0 && Number.isFinite(deliveryFee) && deliveryFee >= 0) {
+      paidOrderTotals.set(String(order.id), {
+        revenue: Math.max(0, total - deliveryFee),
+        totalCollected: total,
+        deliveryFees: deliveryFee
+      });
+    }
+  }
+
   return {
-    A: summarizeVariant(variants.A),
-    B: summarizeVariant(variants.B)
+    A: summarizeVariant(variants.A, paidOrderTotals),
+    B: summarizeVariant(variants.B, paidOrderTotals)
   };
 }
 
@@ -123,14 +163,24 @@ function summarizeVariant(input: {
   visitors: Set<string>;
   orders: Set<string>;
   conversions: Set<string>;
+  convertedVisitors: Set<string>;
   friction: Set<string>;
   frictionEvents: number;
-}) {
+}, paidOrderTotals: Map<string, { revenue: number; totalCollected: number; deliveryFees: number }>) {
+  const convertedOrderIds = [...input.conversions].filter(orderId => paidOrderTotals.has(orderId));
+  const revenue = convertedOrderIds.reduce((sum, orderId) => sum + (paidOrderTotals.get(orderId)?.revenue || 0), 0);
+  const totalCollected = convertedOrderIds.reduce((sum, orderId) => sum + (paidOrderTotals.get(orderId)?.totalCollected || 0), 0);
+  const deliveryFees = convertedOrderIds.reduce((sum, orderId) => sum + (paidOrderTotals.get(orderId)?.deliveryFees || 0), 0);
   return {
     visitors: input.visitors.size,
     orders: input.orders.size,
-    conversions: input.conversions.size,
-    conversionRate: input.visitors.size ? input.conversions.size / input.visitors.size : 0,
+    conversions: input.convertedVisitors.size,
+    conversionRate: input.visitors.size ? input.convertedVisitors.size / input.visitors.size : 0,
+    revenue,
+    totalCollected,
+    deliveryFees,
+    averageOrderValue: convertedOrderIds.length ? revenue / convertedOrderIds.length : 0,
+    revenuePerVisitor: input.visitors.size ? revenue / input.visitors.size : 0,
     frictionVisitors: input.friction.size,
     frictionRate: input.visitors.size ? input.friction.size / input.visitors.size : 0,
     frictionEvents: input.frictionEvents

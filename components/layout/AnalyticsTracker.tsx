@@ -6,7 +6,8 @@ import { OB_OS, OSEventType } from '@/lib/onlineBarOS';
 import { supabase } from '@/lib/supabaseClient';
 import { v4 as uuidv4 } from 'uuid';
 import { isAllowed } from '@/lib/consentService';
-import { resolveCampaignAttribution } from '@/lib/campaignAttribution.mjs';
+import { isInstalledApp, trackEvent } from '@/lib/analyticsSdk';
+import { resolveCampaignAttribution, resolveLastTouchAttribution } from '@/lib/campaignAttribution.mjs';
 
 const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout'];
 const ATTRIBUTION_STORAGE_KEYS = [
@@ -16,6 +17,11 @@ const ATTRIBUTION_STORAGE_KEYS = [
     'ob_attribution_campaign',
     'ob_attribution_id',
     'ob_content_variant',
+    'ob_last_touch_source',
+    'ob_last_touch_medium',
+    'ob_last_touch_campaign',
+    'ob_last_touch_id',
+    'ob_last_touch_content',
     'ob_entry_page',
     'ob_widget_engagement'
 ];
@@ -140,6 +146,7 @@ export default function AnalyticsTracker() {
 
                 const docReferrer = typeof document !== 'undefined' ? document.referrer : '';
                 let savedAttribution = {};
+                let savedLastTouch = {};
                 let entryPage = pathname || '/';
                 if (typeof sessionStorage !== 'undefined') {
                     try {
@@ -154,16 +161,34 @@ export default function AnalyticsTracker() {
                             id: sessionStorage.getItem('ob_attribution_id'),
                             content: sessionStorage.getItem('ob_content_variant')
                         };
+                        savedLastTouch = {
+                            source: sessionStorage.getItem('ob_last_touch_source'),
+                            medium: sessionStorage.getItem('ob_last_touch_medium'),
+                            campaign: sessionStorage.getItem('ob_last_touch_campaign'),
+                            id: sessionStorage.getItem('ob_last_touch_id'),
+                            content: sessionStorage.getItem('ob_last_touch_content')
+                        };
                         entryPage = safeEntryPage(sessionStorage.getItem('ob_entry_page')) || entryPage;
                     } catch {
                         // Storage can be unavailable in restricted browser contexts.
                     }
                 }
-                const attribution = resolveCampaignAttribution(
-                    new URLSearchParams(searchParams?.toString() || ''),
-                    savedAttribution,
-                    docReferrer
-                );
+                const search = new URLSearchParams(searchParams?.toString() || '');
+                const attribution = resolveCampaignAttribution(search, savedAttribution, docReferrer);
+                const hasIncomingCampaign = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content']
+                    .some(key => search.has(key));
+                const lastTouch = isInstalledApp() && !hasIncomingCampaign
+                    ? {
+                        source: 'pwa_app',
+                        medium: 'owned',
+                        campaign: 'installed-app',
+                        id: 'installed-app',
+                        content: null
+                    }
+                    : resolveLastTouchAttribution(search, savedLastTouch, attribution, docReferrer);
+                const landingAttribution = hasIncomingCampaign
+                    ? resolveCampaignAttribution(search, {}, docReferrer)
+                    : null;
                 const source = attribution.campaign === 'direct'
                     ? attribution.source === 'direct' ? 'Direct' : attribution.source
                     : `Campaign: ${attribution.source}`;
@@ -181,6 +206,13 @@ export default function AnalyticsTracker() {
                     else sessionStorage.removeItem('ob_attribution_id');
                     if (utmContent) sessionStorage.setItem('ob_content_variant', utmContent);
                     else sessionStorage.removeItem('ob_content_variant');
+                    sessionStorage.setItem('ob_last_touch_source', lastTouch.source);
+                    sessionStorage.setItem('ob_last_touch_medium', lastTouch.medium);
+                    sessionStorage.setItem('ob_last_touch_campaign', lastTouch.campaign);
+                    if (lastTouch.id) sessionStorage.setItem('ob_last_touch_id', lastTouch.id);
+                    else sessionStorage.removeItem('ob_last_touch_id');
+                    if (lastTouch.content) sessionStorage.setItem('ob_last_touch_content', lastTouch.content);
+                    else sessionStorage.removeItem('ob_last_touch_content');
                     if (!safeEntryPage(sessionStorage.getItem('ob_entry_page'))) {
                         sessionStorage.setItem('ob_entry_page', pathname || '/');
                         entryPage = pathname || '/';
@@ -195,6 +227,16 @@ export default function AnalyticsTracker() {
                     anonymousId: anonId || undefined,
                     sessionId: activeSessId || undefined
                 };
+
+                if (landingAttribution && !['direct', 'unattributed'].includes(landingAttribution.campaign)) {
+                    await trackEvent('campaign_landing', {
+                        source: landingAttribution.source,
+                        medium: landingAttribution.medium,
+                        campaign: landingAttribution.campaign,
+                        id: landingAttribution.id,
+                        content: landingAttribution.content
+                    });
+                }
 
                 // 0. Ensure Session Record Exists (Internal Sync)
                 if (activeSessId) {
@@ -215,6 +257,11 @@ export default function AnalyticsTracker() {
                         attribution_medium: utmMedium,
                         attribution_id: utmId,
                         content_variant: utmContent,
+                        last_touch_source: lastTouch.source,
+                        last_touch_medium: lastTouch.medium,
+                        last_touch_campaign: lastTouch.campaign,
+                        last_touch_id: lastTouch.id,
+                        last_touch_content: lastTouch.content,
                         device_info: {
                             ua: ua,
                             res: screenRes,

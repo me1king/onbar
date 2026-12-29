@@ -16,10 +16,21 @@ type VariantMetrics = {
   orders: number;
   conversions: number;
   conversionRate: number;
+  revenue: number;
+  totalCollected: number;
+  deliveryFees: number;
+  averageOrderValue: number;
+  revenuePerVisitor: number;
   frictionVisitors: number;
   frictionRate: number;
   frictionEvents: number;
 };
+
+const formatKes = (amount: number) => new Intl.NumberFormat('en-KE', {
+  style: 'currency',
+  currency: 'KES',
+  maximumFractionDigits: 0
+}).format(amount);
 
 type ExperimentData = {
   experiment: CheckoutScreenExperimentConfig;
@@ -98,7 +109,7 @@ export default function CheckoutScreenExperimentPanel() {
         <div>
           <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-primary"><Activity size={15} /> Live checkout screen test</p>
           <h2 className="mt-2 text-2xl font-black">Compare both checkout screens</h2>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">A is the existing checkout. B is the cleaner layout based on your supplied design, using the real cart, delivery zones, and payment flow. Test traffic is split evenly inside your rollout cap.</p>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">A is the existing checkout. B adds a free-delivery progress bar and a same-product Buy 2, Get 1 offer alongside the new layout. Compare confirmed revenue as well as conversion; test traffic is split evenly inside your rollout cap.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="rounded-xl" onClick={() => void load()} disabled={loading || busy}>
@@ -167,11 +178,16 @@ export default function CheckoutScreenExperimentPanel() {
               const metrics = data?.metrics[variant];
               return (
                 <div className="rounded-xl border border-slate-200 p-4" key={variant}>
-                  <p className="text-xs font-black uppercase tracking-widest text-slate-500">{variant} · {variant === 'A' ? 'Current' : 'New'}</p>
+                  <p className="text-xs font-black uppercase tracking-widest text-slate-500">{variant} · {variant === 'A' ? 'Current' : 'New + offers'}</p>
                   <p className="mt-3 text-2xl font-black">{((metrics?.conversionRate || 0) * 100).toFixed(1)}%</p>
-                  <p className="text-xs text-slate-500">Paid/confirmed orders · {metrics?.conversions || 0} / {metrics?.visitors || 0} visitors</p>
+                  <p className="text-xs text-slate-500">Paid orders · {metrics?.conversions || 0} / {metrics?.visitors || 0} visitors</p>
                   <div className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600">
                     <p>{metrics?.orders || 0} orders submitted</p>
+                    <p className="font-bold text-slate-800">{formatKes(metrics?.revenue || 0)} merchandise revenue · delivery excluded</p>
+                    <p>{formatKes(metrics?.totalCollected || 0)} total collected</p>
+                    <p>{formatKes(metrics?.deliveryFees || 0)} delivery fees collected</p>
+                    <p>{formatKes(metrics?.averageOrderValue || 0)} average merchandise order</p>
+                    <p>{formatKes(metrics?.revenuePerVisitor || 0)} merchandise revenue per visitor</p>
                     <p>{((metrics?.frictionRate || 0) * 100).toFixed(1)}% hit a tracked checkout error</p>
                     <p>{metrics?.frictionEvents || 0} validation/payment friction events</p>
                   </div>

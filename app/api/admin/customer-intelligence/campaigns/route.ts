@@ -29,7 +29,7 @@ async function loadSessions(database: NonNullable<ReturnType<typeof createServer
   const rows: CampaignSession[] = [];
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
     const { data, error } = await database.from('customer_sessions')
-      .select('id,source_channel,attribution_medium,campaign_id,analytics_consent')
+      .select('id,source_channel,attribution_medium,campaign_id,last_touch_source,last_touch_medium,last_touch_campaign,analytics_consent')
       .eq('analytics_consent', true)
       .gte('created_at', since)
       .order('created_at', { ascending: false })
@@ -49,8 +49,8 @@ async function loadOrders(
   const rows: CampaignOrder[] = [];
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
     const { data, error } = await database.from('orders')
-      .select('id,session_id,total_price,status,created_at')
-      .in('status', ['paid', 'delivered', 'completed'])
+      .select('id,session_id,analytics_session_id,total_price,status,created_at,last_touch_source,last_touch_medium,last_touch_campaign')
+      .in('status', ['paid', 'delivered', 'completed', 'Paid', 'Delivered', 'Completed'])
       .gte('created_at', since)
       .lte('created_at', until)
       .order('created_at', { ascending: false })
@@ -108,7 +108,7 @@ export async function GET() {
     console.error('[CustomerCampaigns] Could not load campaign performance:', error);
     return NextResponse.json({
       error: migrationError(error)
-        ? 'Apply supabase/CUSTOMER_CAMPAIGN_ATTRIBUTION_MIGRATION.sql to enable campaign performance reporting.'
+        ? 'Apply supabase/CUSTOMER_CAMPAIGN_ATTRIBUTION_MIGRATION.sql to enable first- and last-touch campaign reporting.'
         : 'Campaign performance could not be loaded.'
     }, { status: 503 });
   }

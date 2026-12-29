@@ -11,15 +11,22 @@ export interface CampaignSession {
   source_channel: string | null;
   attribution_medium: string | null;
   campaign_id: string | null;
+  last_touch_source?: string | null;
+  last_touch_medium?: string | null;
+  last_touch_campaign?: string | null;
   analytics_consent: boolean;
 }
 
 export interface CampaignOrder {
   id: number | string;
   session_id: string | null;
+  analytics_session_id?: string | null;
   total_price: number | string | null;
   status: string | null;
   created_at: string;
+  last_touch_source?: string | null;
+  last_touch_medium?: string | null;
+  last_touch_campaign?: string | null;
 }
 
 export interface CampaignSpendEntry {
@@ -56,6 +63,18 @@ export function resolveCampaignAttribution(
   } | null,
   referrer?: string
 ): CampaignAttribution;
+export function resolveLastTouchAttribution(
+  searchParams: URLSearchParams,
+  saved?: {
+    source?: string | null;
+    medium?: string | null;
+    campaign?: string | null;
+    id?: string | null;
+    content?: string | null;
+  } | null,
+  firstTouch?: CampaignAttribution | null,
+  referrer?: string
+): CampaignAttribution;
 export function summarizeCampaignPerformance(
   sessions: CampaignSession[],
   orders: CampaignOrder[],
@@ -73,4 +92,5 @@ export function buildCampaignTrackingLink(input: {
   medium: string;
   campaign: string;
   content?: string;
+  id?: string;
 }): string;

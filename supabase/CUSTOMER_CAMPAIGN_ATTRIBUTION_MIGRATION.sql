@@ -1,23 +1,48 @@
--- Consent-gated first-touch attribution and aggregate campaign spend reporting.
+-- Consent-gated first- and last-touch attribution and aggregate campaign spend reporting.
 -- Run after FINAL_ESTABLISHMENT_SQL.sql and LIVE_CUSTOMER_JOURNEY_MIGRATION.sql.
 
 BEGIN;
 
 DO $$
 BEGIN
-  IF to_regclass('public.customer_sessions') IS NULL THEN
-    RAISE EXCEPTION 'Campaign attribution requires public.customer_sessions.'
+  IF to_regclass('public.customer_sessions') IS NULL OR to_regclass('public.orders') IS NULL THEN
+    RAISE EXCEPTION 'Campaign attribution requires public.customer_sessions and public.orders.'
       USING HINT = 'Run FINAL_ESTABLISHMENT_SQL.sql and LIVE_CUSTOMER_JOURNEY_MIGRATION.sql first.';
   END IF;
 END;
 $$;
 
 ALTER TABLE public.customer_sessions
-  ADD COLUMN IF NOT EXISTS attribution_medium TEXT;
+  ADD COLUMN IF NOT EXISTS attribution_medium TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_source TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_medium TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_campaign TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_id TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_content TEXT;
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS analytics_session_id TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_source TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_medium TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_campaign TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_id TEXT,
+  ADD COLUMN IF NOT EXISTS last_touch_content TEXT;
 
 CREATE INDEX IF NOT EXISTS customer_sessions_campaign_attribution_idx
   ON public.customer_sessions (created_at DESC, source_channel, attribution_medium, campaign_id)
   WHERE analytics_consent = true;
+
+CREATE INDEX IF NOT EXISTS customer_sessions_last_touch_campaign_idx
+  ON public.customer_sessions (created_at DESC, last_touch_source, last_touch_medium, last_touch_campaign)
+  WHERE analytics_consent = true;
+
+CREATE INDEX IF NOT EXISTS orders_last_touch_campaign_idx
+  ON public.orders (created_at DESC, last_touch_source, last_touch_medium, last_touch_campaign)
+  WHERE last_touch_campaign IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS orders_analytics_session_id_idx
+  ON public.orders (analytics_session_id, created_at DESC)
+  WHERE analytics_session_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.customer_campaign_spend (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

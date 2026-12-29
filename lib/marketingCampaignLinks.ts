@@ -1,5 +1,5 @@
 export type MarketingCampaignDestination = 'product' | 'quiz';
-export type MarketingCampaignChannel = 'instagram' | 'whatsapp' | 'email';
+export type MarketingCampaignChannel = 'instagram' | 'facebook' | 'x' | 'whatsapp' | 'email';
 
 interface MarketingCampaignLinkOptions {
   origin: string;
@@ -24,9 +24,12 @@ export function buildMarketingCampaignLink({
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 80);
+  const medium = channel === 'email' ? 'email' : channel === 'whatsapp' ? 'messaging' : 'social';
 
   url.searchParams.set('utm_source', channel);
+  url.searchParams.set('utm_medium', medium);
   url.searchParams.set('utm_campaign', campaignSlug || 'onlinebar-campaign');
+  url.searchParams.set('utm_id', `${campaignSlug || 'onlinebar-campaign'}-${channel}`.slice(0, 80));
   url.searchParams.set('utm_content', `${destination}-product-${productId}`);
   return url.toString();
 }

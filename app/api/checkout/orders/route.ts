@@ -9,10 +9,17 @@ import { assertPayHeroOrderPaymentConfiguration, initializePayHeroOrderPayment }
 import { getDarajaCredentials, initializeDarajaStkPush } from '@/lib/darajaPayments.server';
 import { normalizeTicketPhoneNumber } from '@/lib/ticketing/phone';
 import { normalizeKenyanPhone } from '@/lib/spinCampaign';
+import { normalizeCampaignLabel } from '@/lib/campaignAttribution.mjs';
 import { isAlcoholProduct } from '@/lib/alcoholCompliance';
 import { createCheckoutRequestFingerprint } from '@/lib/checkoutRequestFingerprint';
 import { calculateCheckoutTotal } from '@/lib/checkoutTotals';
 import { aggregateRequestedQuantities } from '@/lib/checkoutStock';
+import {
+  DEFAULT_CHECKOUT_SCREEN_EXPERIMENT,
+  isCheckoutBuyTwoGetOneEligible,
+  parseCheckoutScreenExperimentConfig
+} from '@/lib/checkoutScreenExperiment';
+import { getBuyTwoGetOneFreeQuantity } from '@/lib/checkoutBuyTwoGetOne';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +46,10 @@ type CheckoutBody = {
   paymentMethod: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
   splitPayment?: boolean;
   sessionId: string;
+  analyticsSessionId: string | null;
+  checkoutScreenExperimentId: string | null;
+  checkoutScreenVariant: 'A' | 'B' | null;
+  checkoutScreenVisitorId: string | null;
   deliveryZoneId: string | null;
   coordinates: { lat: number; lng: number } | null;
   deliveryBuilding: string | null;
@@ -55,6 +66,11 @@ type CheckoutBody = {
   usePoints: boolean;
   referralCode: string | null;
   attributionId: string | null;
+  lastTouchSource: string | null;
+  lastTouchMedium: string | null;
+  lastTouchCampaign: string | null;
+  lastTouchId: string | null;
+  lastTouchContent: string | null;
   isGift: boolean;
   alcoholAgeConfirmed: boolean;
   giftMessage: string | null;
@@ -161,6 +177,10 @@ function readBody(value: unknown): CheckoutBody | null {
     customerEmail,
     paymentMethod,
     sessionId,
+    analyticsSessionId,
+    checkoutScreenExperimentId,
+    checkoutScreenVariant,
+    checkoutScreenVisitorId,
     deliveryZoneId,
     coordinates,
     deliveryBuilding,
@@ -172,6 +192,11 @@ function readBody(value: unknown): CheckoutBody | null {
     usePoints,
     referralCode,
     attributionId,
+    lastTouchSource,
+    lastTouchMedium,
+    lastTouchCampaign,
+    lastTouchId,
+    lastTouchContent,
     isGift,
     alcoholAgeConfirmed,
     giftMessage,
@@ -213,6 +238,14 @@ function readBody(value: unknown): CheckoutBody | null {
     || (paymentMethod !== 'Paystack' && paymentMethod !== 'PayHero' && paymentMethod !== 'Daraja' && paymentMethod !== 'COD')
     || (splitPayment !== undefined && typeof splitPayment !== 'boolean')
     || typeof sessionId !== 'string' || !sessionId.trim() || sessionId.length > 160
+    || (analyticsSessionId !== null && analyticsSessionId !== undefined
+      && (typeof analyticsSessionId !== 'string' || analyticsSessionId.length > 160))
+    || (checkoutScreenExperimentId !== null && checkoutScreenExperimentId !== undefined
+      && (typeof checkoutScreenExperimentId !== 'string' || checkoutScreenExperimentId.length > 80))
+    || (checkoutScreenVariant !== null && checkoutScreenVariant !== undefined
+      && checkoutScreenVariant !== 'A' && checkoutScreenVariant !== 'B')
+    || (checkoutScreenVisitorId !== null && checkoutScreenVisitorId !== undefined
+      && (typeof checkoutScreenVisitorId !== 'string' || checkoutScreenVisitorId.length > 160))
     || (deliveryZoneId !== null && typeof deliveryZoneId !== 'string')
     || typeof usePoints !== 'boolean'
     || typeof isGift !== 'boolean'
@@ -221,6 +254,8 @@ function readBody(value: unknown): CheckoutBody | null {
     || (merchantOfferCode !== undefined && merchantOfferCode !== null && typeof merchantOfferCode !== 'string')
     || (referralCode !== null && typeof referralCode !== 'string')
     || (attributionId !== null && typeof attributionId !== 'string')
+    || [lastTouchSource, lastTouchMedium, lastTouchCampaign, lastTouchId, lastTouchContent]
+      .some(value => value !== null && value !== undefined && typeof value !== 'string')
     || (notificationPreferences !== undefined && !isRecord(notificationPreferences))
     || (isRecord(notificationPreferences)
       && ['inApp', 'whatsapp', 'sms', 'email'].some((key) => typeof notificationPreferences[key] !== 'boolean'))
@@ -250,6 +285,20 @@ function readBody(value: unknown): CheckoutBody | null {
   const normalizedMerchantOfferCode = optionalText(merchantOfferCode, 40);
   const normalizedReferral = optionalText(referralCode, 80);
   const normalizedAttribution = optionalText(attributionId, 160);
+  const normalizedAnalyticsSessionId = optionalText(analyticsSessionId, 160) ?? null;
+  const normalizedCheckoutExperimentId = optionalText(checkoutScreenExperimentId, 80) ?? null;
+  const normalizedCheckoutVisitorId = optionalText(checkoutScreenVisitorId, 160) ?? null;
+  const normalizeOptionalLabel = (input: unknown, maxLength: number) => {
+    if (input === null || input === undefined || input === '') return null;
+    return typeof input === 'string' && input.length <= 200
+      ? normalizeCampaignLabel(input, maxLength)
+      : null;
+  };
+  const normalizedLastTouchSource = normalizeOptionalLabel(lastTouchSource, 80);
+  const normalizedLastTouchMedium = normalizeOptionalLabel(lastTouchMedium, 60);
+  const normalizedLastTouchCampaign = normalizeOptionalLabel(lastTouchCampaign, 120);
+  const normalizedLastTouchId = normalizeOptionalLabel(lastTouchId, 80);
+  const normalizedLastTouchContent = normalizeOptionalLabel(lastTouchContent, 120);
   const normalizedGiftMessage = optionalText(giftMessage, 500);
   const normalizedGiftRecipient = optionalText(giftRecipient, 160);
   const normalizedGiftOccasion = optionalText(giftOccasion, 120);
@@ -264,6 +313,12 @@ function readBody(value: unknown): CheckoutBody | null {
     paymentMethod,
     ...(splitPayment === true ? { splitPayment: true } : {}),
     sessionId: sessionId.trim(),
+    analyticsSessionId: normalizedAnalyticsSessionId,
+    checkoutScreenExperimentId: normalizedCheckoutExperimentId,
+    checkoutScreenVariant: checkoutScreenVariant === 'A' || checkoutScreenVariant === 'B'
+      ? checkoutScreenVariant
+      : null,
+    checkoutScreenVisitorId: normalizedCheckoutVisitorId,
     deliveryZoneId: typeof deliveryZoneId === 'string' && deliveryZoneId.trim() ? deliveryZoneId.trim() : null,
     coordinates: coordinate,
     deliveryBuilding: building as string | null,
@@ -277,6 +332,11 @@ function readBody(value: unknown): CheckoutBody | null {
     usePoints,
     referralCode: normalizedReferral as string | null,
     attributionId: normalizedAttribution as string | null,
+    lastTouchSource: normalizedLastTouchSource,
+    lastTouchMedium: normalizedLastTouchMedium,
+    lastTouchCampaign: normalizedLastTouchCampaign,
+    lastTouchId: normalizedLastTouchId,
+    lastTouchContent: normalizedLastTouchContent,
     isGift,
     alcoholAgeConfirmed: alcoholAgeConfirmed === true,
     giftMessage: isGift ? normalizedGiftMessage as string | null : null,
@@ -391,7 +451,10 @@ export async function POST(request: Request) {
       }
     }
 
-    const settingKeys = ['system_lockdown', 'free_delivery_areas', 'delivery_pricing', 'shipping', 'payment_config'];
+    const settingKeys = [
+      'system_lockdown', 'free_delivery_areas', 'delivery_pricing', 'shipping', 'payment_config',
+      'checkout_screen_experiment'
+    ];
     const [settingsResult, customizedProductsResult] = await Promise.all([
       database.from('settings').select('key, value').eq('is_published', true).in('key', settingKeys),
       database.from('products')
@@ -422,6 +485,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Checkout information could not be verified. Please try again.' }, { status: 503 });
     }
     const settingsByKey = new Map((settings || []).map((setting) => [setting.key, setting.value]));
+    const checkoutExperimentConfig = parseCheckoutScreenExperimentConfig(settingsByKey.get('checkout_screen_experiment'))
+      || (settingsByKey.has('checkout_screen_experiment') ? null : DEFAULT_CHECKOUT_SCREEN_EXPERIMENT);
+    const buyTwoGetOneEnabled = Boolean(checkoutExperimentConfig
+      && isCheckoutBuyTwoGetOneEligible(
+        checkoutExperimentConfig,
+        body.checkoutScreenExperimentId,
+        body.checkoutScreenVariant || 'A',
+        body.checkoutScreenVisitorId || ''
+      ));
+    if (body.checkoutScreenVariant === 'B' && !buyTwoGetOneEnabled) {
+      return NextResponse.json({
+        error: 'The checkout offer changed while you were checking out. Refresh the page to see the current total.',
+        code: 'CHECKOUT_OFFER_CHANGED'
+      }, { status: 409 });
+    }
     const paymentConfig = settingsByKey.get('payment_config');
     const configuredProvider = isRecord(paymentConfig) ? paymentConfig.online_provider : undefined;
     if (paymentConfig !== undefined && configuredProvider !== 'paystack'
@@ -616,7 +694,8 @@ export async function POST(request: Request) {
     }
 
     let subtotal = 0;
-    const orderItems = normalizedLines.map((item) => {
+    let buyTwoGetOneSavings = 0;
+    const orderItemGroups = normalizedLines.map((item) => {
       const product = item.product;
       const availableStock = Number(product.variant_stock?.[item.size] ?? product.stock ?? 0);
       if (!Number.isFinite(availableStock) || availableStock < item.quantity) {
@@ -645,11 +724,14 @@ export async function POST(request: Request) {
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         throw new Error(`${product.name} has invalid pricing. Please contact support.`);
       }
-      subtotal += unitPrice * item.quantity;
-      return {
+      const offerEligible = buyTwoGetOneEnabled && item.addonIds.length === 0 && !item.engraving;
+      const freeQuantity = offerEligible ? getBuyTwoGetOneFreeQuantity(item.quantity) : 0;
+      const paidQuantity = item.quantity - freeQuantity;
+      subtotal += unitPrice * paidQuantity;
+      buyTwoGetOneSavings += basePrice * freeQuantity;
+      const orderItem = {
         order_id: 0,
         product_id: product.id,
-        quantity: item.quantity,
         unit_price: unitPrice,
         unit_list_price: Math.max(Number(product.old_price) || 0, unitPrice),
         unit_cost: Number(product.landed_cost ?? product.cost_price) || 0,
@@ -657,7 +739,14 @@ export async function POST(request: Request) {
         addons: selectedAddons,
         status: 'Pending'
       };
+      return freeQuantity > 0
+        ? [
+          { ...orderItem, quantity: paidQuantity },
+          { ...orderItem, quantity: freeQuantity, unit_price: 0 }
+        ]
+        : [{ ...orderItem, quantity: item.quantity }];
     });
+    const orderItems = orderItemGroups.flat();
     const qualifiesForFreeDelivery = deliveryPricing.free_delivery_over > 0
       && subtotal >= deliveryPricing.free_delivery_over;
     let deliveryFee = qualifiesForFreeDelivery ? 0 : zoneFee;
@@ -841,6 +930,7 @@ export async function POST(request: Request) {
     const noteParts = [
       `Delivery zone: ${deliveryLabel}`,
       qualifiesForFreeDelivery ? `Free delivery over KSh ${deliveryPricing.free_delivery_over}` : null,
+      buyTwoGetOneSavings > 0 ? `Buy 2 get 1 free: KSh ${buyTwoGetOneSavings} saved` : null,
       couponCode ? `Coupon: ${couponCode}` : null,
       spinCampaignWin ? `Campaign prize: ${spinCampaignWin.prize_label}` : null,
       pointsRedeemed > 0 ? `Used ${pointsRedeemed} points` : null,
@@ -854,6 +944,7 @@ export async function POST(request: Request) {
     const orderPayload = {
       user_id: userId,
       session_id: body.sessionId,
+      analytics_session_id: body.analyticsSessionId,
       customer_name: body.customerName,
       customer_phone: body.customerPhone,
       customer_email: body.customerEmail,
@@ -869,6 +960,11 @@ export async function POST(request: Request) {
       referred_by_code: referralCode,
       loyalty_points_redeemed: pointsRedeemed,
       attribution_id: body.attributionId,
+      last_touch_source: body.lastTouchSource,
+      last_touch_medium: body.lastTouchMedium,
+      last_touch_campaign: body.lastTouchCampaign,
+      last_touch_id: body.lastTouchId,
+      last_touch_content: body.lastTouchContent,
       captured_by: 'system',
       latitude: body.coordinates?.lat ?? null,
       longitude: body.coordinates?.lng ?? null,
@@ -982,19 +1078,24 @@ export async function POST(request: Request) {
     };
 
     if (normalizedLines.some((item) => item.engraving)) {
-      const standardRows = rows.filter((_, index) => !normalizedLines[index].engraving);
+      const standardRows = orderItemGroups
+        .filter((_, index) => !normalizedLines[index].engraving)
+        .flat()
+        .map((item) => ({ ...item, order_id: order.id }));
       if (standardRows.length) itemsError = await insertRows(standardRows);
 
       for (let index = 0; index < normalizedLines.length && !itemsError; index += 1) {
         const item = normalizedLines[index];
         if (!item.engraving) continue;
+        const orderItem = orderItemGroups[index][0];
+        const customizedRow = { ...orderItem, order_id: order.id };
 
         let itemResult = await database.from('order_items')
-          .insert(rows[index])
+          .insert(customizedRow)
           .select('id')
           .single();
         if (rowsMissingListPrice(itemResult.error)) {
-          const legacyRow = { ...rows[index] };
+          const legacyRow = { ...customizedRow };
           Reflect.deleteProperty(legacyRow, 'unit_list_price');
           itemResult = await database.from('order_items')
             .insert(legacyRow)
@@ -1023,7 +1124,7 @@ export async function POST(request: Request) {
           giftMessage: item.engraving.giftMessage,
           engravingFee,
           packagingFee,
-          unitPrice: orderItems[index].unit_price,
+          unitPrice: orderItem.unit_price,
           approvedAt
         };
         const snapshotHash = createHash('sha256')
@@ -1242,6 +1343,7 @@ export async function POST(request: Request) {
       orderId: order.id,
       reference,
       total,
+      buyTwoGetOneSavings,
       currency: 'KES',
       provider: body.paymentMethod,
       ...(splitShareToken ? { splitPaymentUrl: `/split-pay/${splitShareToken}` } : {}),

@@ -41,7 +41,7 @@ export default function CreateCampaign() {
     const [loading, setLoading] = React.useState(false);
     const [isGenerating, setIsGenerating] = React.useState(false);
     const [isLocalized, setIsLocalized] = React.useState(false);
-    const [activePreview, setActivePreview] = React.useState<'instagram' | 'whatsapp' | 'email'>('instagram');
+    const [activePreview, setActivePreview] = React.useState<'instagram' | 'facebook' | 'x' | 'whatsapp' | 'email'>('instagram');
     const [message, setMessage] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // Campaign State
@@ -71,6 +71,8 @@ export default function CreateCampaign() {
     // Channel Content State
     const [channels, setChannels] = React.useState({
         instagram: { active: true, caption: '', generated: false },
+        facebook: { active: true, caption: '', generated: false },
+        x: { active: true, body: '', generated: false },
         whatsapp: { active: true, body: '', generated: false },
         email: { active: true, subject: '', body: '', generated: false }
     });
@@ -162,12 +164,17 @@ export default function CreateCampaign() {
             const data = await response.json() as { description?: string; error?: string };
             if (!response.ok || !data.description) throw new Error(data.error || 'AI content generation is unavailable.');
             const instagramLink = campaignLink('instagram');
+            const facebookLink = campaignLink('facebook');
+            const xLink = campaignLink('x');
             const whatsappLink = campaignLink('whatsapp');
             const emailLink = campaignLink('email');
             const generatedDescription = data.description.trim();
+            const postCopy = `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}`;
             setChannels(prev => ({
                 ...prev,
-                instagram: { ...prev.instagram, caption: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${instagramLink}`, generated: true },
+                instagram: { ...prev.instagram, caption: `${postCopy}\n${instagramLink}`, generated: true },
+                facebook: { ...prev.facebook, caption: `${postCopy}\n${facebookLink}`, generated: true },
+                x: { ...prev.x, body: `${selectedProduct.name} — ${formatPrice(selectedProduct.price)}. ${xLink}`, generated: true },
                 whatsapp: { ...prev.whatsapp, body: `${selectedProduct.name}\n\n${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${whatsappLink}`, generated: true },
                 email: { ...prev.email, subject: selectedProduct.name, body: `${generatedDescription}\n\nPrice: ${formatPrice(selectedProduct.price)}\n${emailLink}`, generated: true }
             }));
@@ -195,7 +202,8 @@ export default function CreateCampaign() {
             return;
         }
 
-        if (!channels.instagram.caption && !channels.whatsapp.body && !channels.email.body) {
+        if (!channels.instagram.caption && !channels.facebook.caption && !channels.x.body
+            && !channels.whatsapp.body && !channels.email.body) {
             setMessage({ type: 'error', text: "Payload Empty: At least one channel must have content." });
             setStep('content');
             return;
@@ -222,6 +230,8 @@ export default function CreateCampaign() {
             // Insert channels
             const channelData = [
                 { campaign_id: data.id, channel: 'Instagram', content: channels.instagram },
+                { campaign_id: data.id, channel: 'Facebook', content: channels.facebook },
+                { campaign_id: data.id, channel: 'X', content: channels.x },
                 { campaign_id: data.id, channel: 'WhatsApp', content: channels.whatsapp },
                 { campaign_id: data.id, channel: 'Email', content: { subject: channels.email.subject, body: channels.email.body } }
             ];
@@ -410,13 +420,37 @@ export default function CreateCampaign() {
                                 <div className="space-y-8">
                                     <div className="space-y-4">
                                         <div className="flex items-center gap-2 px-2 text-primary font-black uppercase text-[10px] tracking-widest">
-                                            <InstagramIcon size={14} /> Social Meta (IG/FB)
+                                            <InstagramIcon size={14} /> Instagram
                                         </div>
                                         <Textarea
                                             value={channels.instagram.caption}
                                             onChange={e => setChannels({...channels, instagram: {...channels.instagram, caption: e.target.value}})}
                                             rows={5}
                                             className="rounded-[1.5rem] bg-secondary border-border p-6 text-sm font-medium focus:ring-2 focus:ring-primary outline-none transition-all"
+                                        />
+                                    </div>
+
+                                    <div className="space-y-4">
+                                        <div className="flex items-center gap-2 px-2 text-blue-600 font-black uppercase text-[10px] tracking-widest">
+                                            Facebook
+                                        </div>
+                                        <Textarea
+                                            value={channels.facebook.caption}
+                                            onChange={e => setChannels({...channels, facebook: {...channels.facebook, caption: e.target.value}})}
+                                            rows={5}
+                                            className="rounded-[1.5rem] bg-secondary border-border p-6 text-sm font-medium focus:ring-2 focus:ring-blue-500 outline-none transition-all"
+                                        />
+                                    </div>
+
+                                    <div className="space-y-4">
+                                        <div className="flex items-center gap-2 px-2 text-slate-700 font-black uppercase text-[10px] tracking-widest">
+                                            X
+                                        </div>
+                                        <Textarea
+                                            value={channels.x.body}
+                                            onChange={e => setChannels({...channels, x: {...channels.x, body: e.target.value}})}
+                                            rows={3}
+                                            className="rounded-[1.5rem] bg-secondary border-border p-6 text-sm font-medium focus:ring-2 focus:ring-slate-500 outline-none transition-all"
                                         />
                                     </div>
 
@@ -475,7 +509,7 @@ export default function CreateCampaign() {
                                         <h2 className="text-xl font-black uppercase text-foreground">Tactical Preview</h2>
                                     </div>
                                     <div className="flex gap-2 p-1 bg-secondary rounded-xl border border-border">
-                                        {(['instagram', 'whatsapp', 'email'] as const).map(p => (
+                                        {(['instagram', 'facebook', 'x', 'whatsapp', 'email'] as const).map(p => (
                                             <button
                                                 key={p}
                                                 onClick={() => setActivePreview(p)}
@@ -498,6 +532,18 @@ export default function CreateCampaign() {
                                                     imageUrl={selectedProduct.image_url}
                                                     caption={channels.instagram.caption}
                                                 />
+                                            )}
+                                            {activePreview === 'facebook' && (
+                                                <div className="max-w-[450px] rounded-3xl border border-slate-200 bg-white p-8 shadow-xl">
+                                                    <p className="mb-4 text-xs font-black uppercase text-blue-600">Facebook draft preview</p>
+                                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{channels.facebook.caption}</p>
+                                                </div>
+                                            )}
+                                            {activePreview === 'x' && (
+                                                <div className="max-w-[450px] rounded-3xl border border-slate-200 bg-white p-8 shadow-xl">
+                                                    <p className="mb-4 text-xs font-black uppercase text-slate-700">X draft preview</p>
+                                                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">{channels.x.body}</p>
+                                                </div>
                                             )}
                                             {activePreview === 'whatsapp' && (
                                                 <WhatsAppPreview

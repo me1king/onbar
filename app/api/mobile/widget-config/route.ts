@@ -43,6 +43,7 @@ export async function GET(request: Request) {
             throw new Error('Widget deep links must remain on the storefront to preserve sales attribution.');
         }
         deepLink.searchParams.set('utm_source', 'mobile_widget');
+        deepLink.searchParams.set('utm_medium', 'mobile_app');
         deepLink.searchParams.set('utm_campaign', 'home_widget');
         deepLink.searchParams.set('utm_id', String(widget.id));
 

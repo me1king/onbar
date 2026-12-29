@@ -13,6 +13,7 @@ const compiledModule = { exports: {} };
 new Function('module', 'exports', compiled)(compiledModule, compiledModule.exports);
 const {
   assignCheckoutScreen,
+  isCheckoutBuyTwoGetOneEligible,
   parseCheckoutScreenExperimentConfig,
   summarizeCheckoutScreenEvents
 } = compiledModule.exports;
@@ -47,6 +48,19 @@ test('the selected new checkout is served regardless of analytics consent', () =
   );
 });
 
+test('the buy-two-get-one offer is restricted to the new screen or assigned B test visitors', () => {
+  const visitorId = Array.from({ length: 100 }, (_, index) => `visitor-${index}`)
+    .find(id => {
+      const assignment = assignCheckoutScreen(experiment, id, true);
+      return assignment.inExperiment && assignment.variant === 'B';
+    });
+  assert.ok(visitorId);
+  assert.equal(isCheckoutBuyTwoGetOneEligible(experiment, experiment.experimentId, 'B', visitorId), true);
+  assert.equal(isCheckoutBuyTwoGetOneEligible(experiment, experiment.experimentId, 'A', visitorId), false);
+  assert.equal(isCheckoutBuyTwoGetOneEligible(experiment, 'different-experiment', 'B', visitorId), false);
+  assert.equal(isCheckoutBuyTwoGetOneEligible({ ...experiment, mode: 'new' }, null, 'B', ''), true);
+});
+
 test('experiment configuration rejects invalid modes, rollout levels, and incomplete tests', () => {
   assert.equal(parseCheckoutScreenExperimentConfig(experiment)?.mode, 'test');
   assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, rolloutPercent: 3 }), null);
@@ -59,15 +73,25 @@ test('checkout metrics count unique exposures, orders, conversions, and friction
     { event_name: 'CHECKOUT_SCREEN_EXPOSURE', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A' } },
     { event_name: 'CHECKOUT_SCREEN_EXPOSURE', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A' } },
     { event_name: 'CHECKOUT_SCREEN_ORDER_CREATED', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A', orderId: 7 } },
+    { event_name: 'CHECKOUT_SCREEN_ORDER_CREATED', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A', orderId: 8 } },
     { event_name: 'CHECKOUT_SCREEN_CONVERSION', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A', orderId: 7 } },
+    { event_name: 'CHECKOUT_SCREEN_CONVERSION', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A', orderId: 8 } },
     { event_name: 'CHECKOUT_SCREEN_FRICTION', anonymous_id: 'a1', payload: { experimentId: experiment.experimentId, variant: 'A' } },
     { event_name: 'CHECKOUT_SCREEN_EXPOSURE', anonymous_id: 'b1', payload: { experimentId: 'another-test', variant: 'B' } }
   ];
-  const metrics = summarizeCheckoutScreenEvents(events, experiment.experimentId);
+  const metrics = summarizeCheckoutScreenEvents(events, experiment.experimentId, [
+    { id: 7, total_price: 2400, delivery_cost: 200, status: 'Paid' },
+    { id: 8, total_price: 1100, delivery_cost: 100, status: 'Delivered' }
+  ]);
   assert.equal(metrics.A.visitors, 1);
-  assert.equal(metrics.A.orders, 1);
+  assert.equal(metrics.A.orders, 2);
   assert.equal(metrics.A.conversions, 1);
   assert.equal(metrics.A.conversionRate, 1);
+  assert.equal(metrics.A.revenue, 3200);
+  assert.equal(metrics.A.totalCollected, 3500);
+  assert.equal(metrics.A.deliveryFees, 300);
+  assert.equal(metrics.A.averageOrderValue, 1600);
+  assert.equal(metrics.A.revenuePerVisitor, 3200);
   assert.equal(metrics.A.frictionVisitors, 1);
   assert.equal(metrics.A.frictionEvents, 1);
   assert.equal(metrics.B.visitors, 0);

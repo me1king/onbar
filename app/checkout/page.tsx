@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/context/CartContext";
 import { isAlcoholProduct } from "@/lib/alcoholCompliance";
+import { resolveCampaignAttribution, resolveLastTouchAttribution } from "@/lib/campaignAttribution.mjs";
 import { createCheckoutClientFingerprint } from "@/lib/checkoutClientFingerprint";
 import { assignCheckoutScreen, DEFAULT_CHECKOUT_SCREEN_EXPERIMENT, type CheckoutScreenAssignment } from "@/lib/checkoutScreenExperiment";
+import { getBuyTwoGetOneFreeQuantity, getBuyTwoGetOneOffer } from "@/lib/checkoutBuyTwoGetOne";
 import { trackCheckoutScreenEvent } from "@/lib/checkoutScreenTracking";
 import { getLocalConsent } from "@/lib/consentService";
 import { supabase } from "@/lib/supabaseClient";
@@ -210,11 +212,40 @@ function CheckoutContent() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const attributionId = params.get('utm_id');
-    const attributionSource = params.get('utm_source');
-    if (attributionId || attributionSource) {
-      sessionStorage.setItem('ob_attribution_id', attributionId || `utm_source:${attributionSource}`);
-      if (attributionSource) sessionStorage.setItem('ob_attribution_source', attributionSource);
+    const hasIncomingCampaign = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content']
+      .some(key => params.has(key));
+    if (hasIncomingCampaign) {
+      const firstTouch = resolveCampaignAttribution(params, {
+        source: sessionStorage.getItem('ob_attribution_source'),
+        medium: sessionStorage.getItem('ob_attribution_medium'),
+        campaign: sessionStorage.getItem('ob_attribution_campaign'),
+        id: sessionStorage.getItem('ob_attribution_id'),
+        content: sessionStorage.getItem('ob_content_variant')
+      }, document.referrer);
+      sessionStorage.setItem('ob_attribution_source', firstTouch.source);
+      sessionStorage.setItem('ob_attribution_medium', firstTouch.medium);
+      sessionStorage.setItem('ob_attribution_campaign', firstTouch.campaign);
+      if (firstTouch.id) sessionStorage.setItem('ob_attribution_id', firstTouch.id);
+      else sessionStorage.removeItem('ob_attribution_id');
+      if (firstTouch.content) sessionStorage.setItem('ob_content_variant', firstTouch.content);
+      else sessionStorage.removeItem('ob_content_variant');
+
+      if (getLocalConsent().analytics) {
+        const lastTouch = resolveLastTouchAttribution(params, {
+        source: sessionStorage.getItem('ob_last_touch_source'),
+        medium: sessionStorage.getItem('ob_last_touch_medium'),
+        campaign: sessionStorage.getItem('ob_last_touch_campaign'),
+        id: sessionStorage.getItem('ob_last_touch_id'),
+        content: sessionStorage.getItem('ob_last_touch_content')
+        }, firstTouch, document.referrer);
+        sessionStorage.setItem('ob_last_touch_source', lastTouch.source);
+        sessionStorage.setItem('ob_last_touch_medium', lastTouch.medium);
+        sessionStorage.setItem('ob_last_touch_campaign', lastTouch.campaign);
+        if (lastTouch.id) sessionStorage.setItem('ob_last_touch_id', lastTouch.id);
+        else sessionStorage.removeItem('ob_last_touch_id');
+        if (lastTouch.content) sessionStorage.setItem('ob_last_touch_content', lastTouch.content);
+        else sessionStorage.removeItem('ob_last_touch_content');
+      }
     }
 
     const campaignCoupon = params.get('coupon');
@@ -615,7 +646,15 @@ function CheckoutContent() {
     && coords.lat != null && coords.lng != null
       ? resolveLegacyDeliveryQuote(coords.lat, coords.lng, settings.shipping)
       : null;
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const grossSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const buyTwoGetOneEnabled = checkoutScreenAssignment.variant === 'B';
+  const buyTwoGetOneSavings = buyTwoGetOneEnabled
+    ? cart.reduce((sum, item) => {
+      if (item.addons?.length || item.engraving || item.engraving_fee || item.gift_packaging_fee) return sum;
+      return sum + item.price * getBuyTwoGetOneFreeQuantity(item.quantity);
+    }, 0)
+    : 0;
+  const subtotal = Math.max(0, grossSubtotal - buyTwoGetOneSavings);
   const manuallySelectedZone = freeDeliveryAreas.find(area => area.id === selectedDeliveryZoneId) || null;
   const hasGpsPin = coords.lat != null && coords.lng != null;
   const selectedZone = hasGpsPin
@@ -632,13 +671,18 @@ function CheckoutContent() {
   const payableDeliveryFee = promoFreeDelivery ? 0 : deliveryFee;
   const deliveryFeeReady = hasConfirmedLocation && zoneFee !== null;
   const deliveryLabel = selectedZone?.name || 'Not selected';
+  const freeDeliveryProgressValue = freeDeliveryOver > 0
+    ? zoneFee === 0 || promoFreeDelivery
+      ? freeDeliveryOver
+      : Math.min(subtotal, freeDeliveryOver)
+    : 0;
   const discount = activeCoupon
     ? Math.min(subtotal, Number(activeCoupon.discount_amount || 0) || (subtotal * activeCoupon.discount_percent) / 100)
     : 0;
   const pointsDiscount = usePoints ? Math.min(subtotal - discount, Math.floor(loyaltyPoints / pointsPerKsh)) : 0;
   const deliverySavings = promoFreeDelivery ? deliveryFee : 0;
-  const totalSavings = discount + pointsDiscount + deliverySavings;
-  const originalTotal = subtotal + deliveryFee;
+  const totalSavings = discount + pointsDiscount + deliverySavings + buyTwoGetOneSavings;
+  const originalTotal = grossSubtotal + deliveryFee;
   const total = subtotal + payableDeliveryFee - discount - pointsDiscount;
   const checkoutNeedsDeliveryLocation = /estate|delivery zone|delivery area|delivery fee|delivery pin|gps pin/i
     .test(checkoutStatus.message);
@@ -928,6 +972,15 @@ function CheckoutContent() {
             : onlinePaymentProvider === 'daraja' ? 'Daraja' : 'Paystack'
           : 'COD',
         sessionId,
+        analyticsSessionId: getLocalConsent().analytics
+          ? OB_OS.getSessionId()
+            || localStorage.getItem('ob_session_active_id')
+            || localStorage.getItem('ob_session_id')
+          : null,
+        checkoutScreenExperimentId: checkoutScreenAssignment.experimentId,
+        checkoutScreenVariant: checkoutScreenAssignment.variant,
+        checkoutScreenVisitorId: localStorage.getItem('ob_checkout_experiment_visitor_id')
+          || localStorage.getItem('ob_anonymous_id'),
         deliveryZoneId: selectedZone?.id || null,
         coordinates: coords.lat !== null && coords.lng !== null
           ? { lat: coords.lat, lng: coords.lng }
@@ -942,6 +995,11 @@ function CheckoutContent() {
         usePoints,
         referralCode,
         attributionId: sessionStorage.getItem('ob_attribution_id'),
+        lastTouchSource: getLocalConsent().analytics ? sessionStorage.getItem('ob_last_touch_source') : null,
+        lastTouchMedium: getLocalConsent().analytics ? sessionStorage.getItem('ob_last_touch_medium') : null,
+        lastTouchCampaign: getLocalConsent().analytics ? sessionStorage.getItem('ob_last_touch_campaign') : null,
+        lastTouchId: getLocalConsent().analytics ? sessionStorage.getItem('ob_last_touch_id') : null,
+        lastTouchContent: getLocalConsent().analytics ? sessionStorage.getItem('ob_last_touch_content') : null,
         isGift,
         alcoholAgeConfirmed,
         giftMessage: giftMessage.trim() || null,
@@ -987,6 +1045,7 @@ function CheckoutContent() {
           orderId?: number;
           reference?: string | null;
           total?: number;
+          buyTwoGetOneSavings?: number;
           currency?: string;
           provider?: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
           paymentStarted?: boolean;
@@ -1000,7 +1059,11 @@ function CheckoutContent() {
           throw new Error(orderResult.error || 'The order could not be created.');
       }
       const orderId = orderResult.orderId;
-      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_ORDER_CREATED', checkoutScreenAssignment, { orderId });
+      void trackCheckoutScreenEvent('CHECKOUT_SCREEN_ORDER_CREATED', checkoutScreenAssignment, {
+        orderId,
+        orderTotal: orderResult.total,
+        buyTwoGetOneSavings: orderResult.buyTwoGetOneSavings || 0
+      });
       submittedOrderId = orderId;
       const authoritativeTotal = orderResult.total;
       const newsletterStatus = emailMarketingConsent ? 'joined' : null;
@@ -1863,7 +1926,17 @@ function CheckoutContent() {
             <CardContent className={cn("space-y-8 p-8", checkoutScreenAssignment.variant === 'B' && "space-y-6 p-5 sm:p-6")}>
               {checkoutScreenAssignment.variant === 'B' && (
                 <div className="space-y-3" aria-label="Items in your cart">
-                  {cart.map((item, index) => (
+                  {cart.map((item, index) => {
+                    const bogoEligible = !item.addons?.length && !item.engraving
+                      && !item.engraving_fee && !item.gift_packaging_fee;
+                    const freeQuantity = bogoEligible
+                      ? getBuyTwoGetOneFreeQuantity(item.quantity)
+                      : 0;
+                    const offer = bogoEligible
+                      ? getBuyTwoGetOneOffer(item.quantity, item.price)
+                      : null;
+                    const lineTotal = item.price * item.quantity - item.price * freeQuantity;
+                    return (
                     <div
                       key={item.cart_key || `${item.id}-${index}`}
                       className="flex min-w-0 items-center gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0"
@@ -1905,14 +1978,76 @@ function CheckoutContent() {
                               +
                             </button>
                           </div>
-                          <span className="shrink-0 text-sm font-bold tabular-nums text-foreground">
-                            {formatPrice(item.price * item.quantity)}
-                          </span>
+                          <div className="shrink-0 text-right">
+                            {freeQuantity > 0 && (
+                              <p className="text-[10px] font-semibold text-slate-400 line-through">
+                                {formatPrice(item.price * item.quantity)}
+                              </p>
+                            )}
+                            <span className="text-sm font-bold tabular-nums text-foreground">
+                              {formatPrice(lineTotal)}
+                            </span>
+                          </div>
                         </div>
+                        {freeQuantity > 0 && (
+                          <p className="mt-1 text-[10px] font-bold text-emerald-700">
+                            Buy 2, get 1 free · {freeQuantity} free
+                          </p>
+                        )}
+                        {offer && (
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.id, item.quantity + offer.unitsToAdd, item.cart_key)}
+                            disabled={isPlacingOrder || placedOrderId !== null
+                              || (typeof item.stock === 'number' && item.quantity + offer.unitsToAdd > item.stock)}
+                            className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-left text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            Add {offer.unitsToAdd} for {offer.extraCost === 0 ? 'FREE' : formatPrice(offer.extraCost)} more · get {offer.freeUnitsToAdd} free
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
+              )}
+              {checkoutScreenAssignment.variant === 'B' && freeDeliveryOver > 0 && (
+                <section className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4" aria-label="Free delivery progress">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-bold text-emerald-950">
+                      {zoneFee === 0
+                        ? 'Free delivery is already available in your area'
+                        : promoFreeDelivery
+                          ? 'Free delivery unlocked with your campaign'
+                        : qualifiesForFreeDelivery
+                          ? 'Free delivery unlocked'
+                          : `Add ${formatPrice(freeDeliveryOver - subtotal)} to unlock free delivery`}
+                    </p>
+                    <span className="shrink-0 text-xs font-black tabular-nums text-emerald-900">
+                      {formatPrice(freeDeliveryProgressValue)} / {formatPrice(freeDeliveryOver)}
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-emerald-200"
+                    role="progressbar"
+                    aria-label="Progress toward free delivery"
+                    aria-valuemin={0}
+                    aria-valuemax={freeDeliveryOver}
+                    aria-valuenow={freeDeliveryProgressValue}
+                  >
+                    <div
+                      className="h-full rounded-full bg-emerald-600 transition-all"
+                      style={{ width: `${Math.min(100, freeDeliveryProgressValue / freeDeliveryOver * 100)}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] leading-5 text-emerald-900">
+                    {zoneFee === 0
+                      ? 'Your selected delivery area already includes free delivery.'
+                      : promoFreeDelivery
+                        ? 'Your active campaign covers the delivery fee.'
+                        : `Free delivery applies to eligible delivery areas once your item subtotal reaches ${formatPrice(freeDeliveryOver)}.`}
+                  </p>
+                </section>
               )}
               {checkoutScreenAssignment.variant === 'B' && renderPaymentOptions()}
               <div className="space-y-4">
@@ -1920,6 +2055,11 @@ function CheckoutContent() {
                   <span>Subtotal</span>
                   <span className="text-foreground">{formatPrice(subtotal)}</span>
                 </div>
+                {buyTwoGetOneSavings > 0 && (
+                  <div className="flex justify-between rounded-lg bg-emerald-50 p-2 text-xs font-black uppercase tracking-widest text-emerald-700">
+                    <span>Buy 2, get 1 free</span><span>-{formatPrice(buyTwoGetOneSavings)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-xs font-black uppercase tracking-widest text-slate-500">
                   <span>Delivery ({deliveryLabel})</span>
                   <span className="text-primary">{!hasConfirmedLocation ? 'Choose area' : !deliveryFeeReady ? 'Fee unavailable' : payableDeliveryFee === 0 ? 'FREE' : formatPrice(payableDeliveryFee)}</span>

@@ -3,6 +3,7 @@ import { getAdminSession, hasAdminPermission, isSameOriginRequest } from '@/lib/
 import { createServerSupabaseClient } from '@/lib/serverSupabase';
 import { getPublicBaseUrl } from "@/lib/utils";
 import { getTransactionalEmailConfig, sendTransactionalEmail } from '@/lib/jmsurfMail.server';
+import { buildCampaignTrackingLink } from '@/lib/campaignAttribution.mjs';
 
 function escapeHtml(value: string) {
     const entities: Record<string, string> = {
@@ -105,7 +106,15 @@ export async function POST(request: Request) {
                 : ownerName;
             const safeName = escapeHtml(greetingName);
             const safeItems = escapeHtml(itemsList);
-            const cartUrl = `${getPublicBaseUrl()}/cart`;
+            const cartUrl = buildCampaignTrackingLink({
+                origin: getPublicBaseUrl(),
+                destination: '/cart',
+                source: 'email',
+                medium: 'email',
+                campaign: 'cart-recovery',
+                content: 'return-to-bag',
+                id: 'cart-recovery'
+            });
             try {
                 await sendTransactionalEmail({
                     to: email,

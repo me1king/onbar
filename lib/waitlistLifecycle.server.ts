@@ -7,6 +7,7 @@ import {
   parseWaitlistWelcomeTemplate,
   renderWaitlistWelcomeEmail
 } from '@/lib/waitlistWelcomeTemplate';
+import { buildCampaignTrackingLink } from '@/lib/campaignAttribution.mjs';
 
 function getServiceDatabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -115,7 +116,15 @@ export async function recordWaitlistAccountConversion(user: User, origin: string
       .toString()
       .trim()
       .split(/\s+/)[0] || 'there';
-    const shopUrl = new URL('/shop', origin).toString();
+    const shopUrl = buildCampaignTrackingLink({
+      origin,
+      destination: '/shop',
+      source: 'email',
+      medium: 'email',
+      campaign: 'customer-welcome',
+      content: 'welcome-cta',
+      id: 'customer-welcome'
+    });
     try {
       const { data: templateSetting, error: templateError } = await database.from('settings')
         .select('value')

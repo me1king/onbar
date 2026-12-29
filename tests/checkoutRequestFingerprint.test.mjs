@@ -82,6 +82,14 @@ test('checkout fingerprints include merchant campaign attribution codes', () => 
   );
 });
 
+test('checkout fingerprints distinguish the experiment promotion assignment', () => {
+  const baseline = { ...checkout, checkoutScreenExperimentId: 'experiment-1', checkoutScreenVariant: 'A' };
+  assert.notEqual(
+    createCheckoutRequestFingerprint(baseline, 'test-secret'),
+    createCheckoutRequestFingerprint({ ...baseline, checkoutScreenVariant: 'B' }, 'test-secret')
+  );
+});
+
 test('checkout fingerprints are keyed by a secret', () => {
   assert.notEqual(
     createCheckoutRequestFingerprint(checkout, 'first-secret'),

@@ -21,6 +21,10 @@ export type CheckoutFingerprintInput = {
   customerEmail: string | null;
   paymentMethod: 'Paystack' | 'PayHero' | 'Daraja' | 'COD';
   sessionId: string;
+  analyticsSessionId?: string | null;
+  checkoutScreenExperimentId?: string | null;
+  checkoutScreenVariant?: 'A' | 'B' | null;
+  checkoutScreenVisitorId?: string | null;
   deliveryZoneId: string | null;
   coordinates: { lat: number; lng: number } | null;
   deliveryBuilding: string | null;
@@ -37,6 +41,11 @@ export type CheckoutFingerprintInput = {
   usePoints: boolean;
   referralCode: string | null;
   attributionId: string | null;
+  lastTouchSource?: string | null;
+  lastTouchMedium?: string | null;
+  lastTouchCampaign?: string | null;
+  lastTouchId?: string | null;
+  lastTouchContent?: string | null;
   isGift: boolean;
   alcoholAgeConfirmed: boolean;
   giftMessage: string | null;

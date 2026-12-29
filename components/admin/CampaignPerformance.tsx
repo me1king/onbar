@@ -140,11 +140,11 @@ export default function CampaignPerformance() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-primary">
-            <Megaphone size={14} /> Ads and creator performance
+            <Megaphone size={14} /> Email, social, and ads
           </p>
           <h2 className="mt-2 text-lg font-black text-slate-900">Campaigns that lead to orders</h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600">
-            Compare paid ads and creator links using consented first-touch sessions and paid, delivered, or completed orders. This is directional attribution—not proof of causal lift or profit.
+            Compare email, social, paid ads, and creator links using consented last-touch sessions and paid, delivered, or completed orders. This is directional attribution—not proof of causal lift or profit.
           </p>
         </div>
         <Button onClick={() => void load()} disabled={loading} variant="outline" className="h-10 shrink-0 rounded-xl">
@@ -249,7 +249,7 @@ export default function CampaignPerformance() {
             <span className="text-xs text-slate-500">{data.windowStart} – {data.windowEnd} · {data.windowDays} days</span>
           </div>
           <p className="mb-3 text-xs leading-relaxed text-slate-500">
-            Only campaigns with at least {data.minimumAudience} analytics-consented sessions are shown. Order and revenue totals include only paid, delivered, or completed orders matched to those consented sessions.
+            Only campaigns with at least {data.minimumAudience} analytics-consented sessions are shown. Paid, delivered, or completed orders are credited to the most recent tagged campaign before checkout, when analytics consent was granted.
           </p>
           <div className="overflow-x-auto rounded-2xl border border-slate-100">
             <table className="w-full min-w-[760px] text-left text-sm">

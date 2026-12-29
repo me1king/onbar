@@ -25,6 +25,7 @@ import {
   type MailhouseCampaignDesign as StudioDesign
 } from '@/lib/mailhouseCampaignDesign';
 import { normalizeMailhouseScheduledAt } from '@/lib/mailhouseSchedule.mjs';
+import { buildCampaignTrackingLink, normalizeCampaignLabel } from '@/lib/campaignAttribution.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -173,11 +174,29 @@ function renderCampaign(input: {
   recipientName?: string;
   unsubscribeUrl: string;
   isTest?: boolean;
+  trackingCampaignId?: string;
 }) {
   const palette = MAILHOUSE_CAMPAIGN_PALETTES[input.design.theme];
   const name = input.recipientName || 'there';
+  const campaignSlug = normalizeCampaignLabel(input.design.subject, 120) || 'mailhouse-campaign';
+  const trackedUrl = (destination: string, content: string) => {
+    if (!input.trackingCampaignId) return new URL(destination, input.origin).toString();
+    const url = new URL(destination, input.origin);
+    if (url.origin !== new URL(input.origin).origin) {
+      throw new Error('Email campaign links must remain on this site.');
+    }
+    return buildCampaignTrackingLink({
+      origin: input.origin,
+      destination: `${url.pathname}${url.search}${url.hash}`,
+      source: 'email',
+      medium: 'email',
+      campaign: campaignSlug,
+      content,
+      id: input.trackingCampaignId
+    });
+  };
   const productsHtml = input.products.map(({ product, price, size }) => {
-    const productUrl = `${input.origin}/shop/${encodeURIComponent(String(product.id))}`;
+    const productUrl = trackedUrl(`/shop/${encodeURIComponent(String(product.id))}`, `product-${product.id}`);
     const image = product.image_url
       ? `<img src="${escapeHtml(product.image_url)}" width="160" alt="" style="display:block;width:160px;max-width:100%;height:auto;border-radius:12px">`
       : '';
@@ -190,7 +209,8 @@ function renderCampaign(input: {
   const testBanner = input.isTest
     ? '<tr><td style="padding:10px;text-align:center;background:#fef3c7;color:#78350f;font-weight:700">TEST EMAIL — not sent to subscribers</td></tr>'
     : '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.design.subject)}</title></head><body style="margin:0;background:${palette.background};font-family:Arial,Helvetica,sans-serif;color:${palette.foreground}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.design.previewText)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:20px 8px;background:${palette.background}"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.panel};border-radius:18px;overflow:hidden">${testBanner}<tr><td style="padding:14px 22px;background:${palette.accent};color:${palette.buttonText};font-size:12px;font-weight:700;letter-spacing:2px">ONLINE BAR · ${escapeHtml(input.design.offer || 'A NOTE FOR YOU')}</td></tr>${heroHtml ? `<tr><td>${heroHtml}</td></tr>` : ''}<tr><td style="padding:28px 24px 12px"><p style="margin:0 0 14px;color:${palette.muted};font-size:14px">Hello ${escapeHtml(name)},</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${escapeHtml(input.design.headline)}</h1><p style="margin:0;color:${palette.muted};font-size:16px;line-height:1.7">${storyHtml}</p></td></tr>${input.design.offer ? `<tr><td style="padding:12px 24px"><div style="padding:14px;border:2px dashed ${palette.accent};text-align:center;font-weight:700;color:${palette.foreground}">${escapeHtml(input.design.offer)}</div></td></tr>` : ''}${productsHtml}${input.design.ctaUrl && input.design.ctaLabel ? `<tr><td align="center" style="padding:24px"><a href="${escapeHtml(input.design.ctaUrl)}" style="display:inline-block;padding:15px 24px;border-radius:10px;background:${palette.accent};color:${palette.buttonText};font-weight:700;text-decoration:none">${escapeHtml(input.design.ctaLabel)}</a></td></tr>` : ''}<tr><td style="padding:16px 24px;border-top:1px solid #ffffff22;color:${palette.muted};font-size:11px;line-height:1.6;text-align:center">${input.design.alcoholNotice ? '18+ only. Please drink responsibly.<br>' : ''}You received this message because you opted in to Online Bar marketing emails. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:${palette.accent}">Unsubscribe</a><br>${escapeHtml(input.design.businessAddress)}<br>Online Bar Kenya · onlinebar.co.ke</td></tr></table></td></tr></table></body></html>`;
+  const ctaUrl = input.design.ctaUrl ? trackedUrl(input.design.ctaUrl, 'campaign-cta') : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.design.subject)}</title></head><body style="margin:0;background:${palette.background};font-family:Arial,Helvetica,sans-serif;color:${palette.foreground}"><div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(input.design.previewText)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:20px 8px;background:${palette.background}"><tr><td align="center"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:${palette.panel};border-radius:18px;overflow:hidden">${testBanner}<tr><td style="padding:14px 22px;background:${palette.accent};color:${palette.buttonText};font-size:12px;font-weight:700;letter-spacing:2px">ONLINE BAR · ${escapeHtml(input.design.offer || 'A NOTE FOR YOU')}</td></tr>${heroHtml ? `<tr><td>${heroHtml}</td></tr>` : ''}<tr><td style="padding:28px 24px 12px"><p style="margin:0 0 14px;color:${palette.muted};font-size:14px">Hello ${escapeHtml(name)},</p><h1 style="margin:0 0 14px;font-size:30px;line-height:1.15">${escapeHtml(input.design.headline)}</h1><p style="margin:0;color:${palette.muted};font-size:16px;line-height:1.7">${storyHtml}</p></td></tr>${input.design.offer ? `<tr><td style="padding:12px 24px"><div style="padding:14px;border:2px dashed ${palette.accent};text-align:center;font-weight:700;color:${palette.foreground}">${escapeHtml(input.design.offer)}</div></td></tr>` : ''}${productsHtml}${input.design.ctaUrl && input.design.ctaLabel ? `<tr><td align="center" style="padding:24px"><a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:15px 24px;border-radius:10px;background:${palette.accent};color:${palette.buttonText};font-weight:700;text-decoration:none">${escapeHtml(input.design.ctaLabel)}</a></td></tr>` : ''}<tr><td style="padding:16px 24px;border-top:1px solid #ffffff22;color:${palette.muted};font-size:11px;line-height:1.6;text-align:center">${input.design.alcoholNotice ? '18+ only. Please drink responsibly.<br>' : ''}You received this message because you opted in to Online Bar marketing emails. <a href="${escapeHtml(input.unsubscribeUrl)}" style="color:${palette.accent}">Unsubscribe</a><br>${escapeHtml(input.design.businessAddress)}<br>Online Bar Kenya · onlinebar.co.ke</td></tr></table></td></tr></table></body></html>`;
 }
 
 function missingStudioMigration(error: { code?: string; message?: string } | null) {
@@ -572,22 +592,39 @@ export async function POST(request: Request) {
     story: design.story || 'This test email previews your current campaign design.',
     businessAddress: design.businessAddress || 'Add your business postal address before sending to your audience.'
   });
-  const htmlFor = (email: string, name: string, isTest = false) => renderCampaign({
+  const htmlFor = (email: string, name: string, isTest = false, trackingCampaignId?: string) => renderCampaign({
     design: isTest ? testPreviewDesign() : design,
     products: selectedProducts.map(({ product, variant }) => ({ product, price: variant.price, size: variant.size })),
     origin,
     recipientName: name,
     unsubscribeUrl: `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`,
-    isTest
+    isTest,
+    trackingCampaignId
   });
-  const textFor = (email: string, isTest = false) => [
+  const trackedTextUrl = (destination: string, content: string, trackingCampaignId?: string) => {
+    const url = new URL(destination, origin);
+    if (url.origin !== new URL(origin).origin) {
+      throw new Error('Email campaign links must remain on this site.');
+    }
+    if (!trackingCampaignId) return url.toString();
+    return buildCampaignTrackingLink({
+      origin,
+      destination: `${url.pathname}${url.search}${url.hash}`,
+      source: 'email',
+      medium: 'email',
+      campaign: normalizeCampaignLabel(design.subject, 120) || 'mailhouse-campaign',
+      content,
+      id: trackingCampaignId
+    });
+  };
+  const textFor = (email: string, isTest = false, trackingCampaignId?: string) => [
     isTest ? '[TEST EMAIL — not sent to subscribers]' : '',
     design.headline || (isTest ? 'Campaign headline preview' : ''),
     design.story || (isTest ? 'This test email previews your current campaign design.' : ''),
     design.offer,
     design.businessAddress || (isTest ? 'Add your business postal address before sending to your audience.' : ''),
-    ...selectedProducts.map(({ product, variant }) => `${product.name}${variant.size ? ` (${variant.size})` : ''} — KSh ${Math.round(variant.price).toLocaleString('en-KE')} ${origin}/shop/${product.id}`),
-    `${design.ctaLabel}: ${design.ctaUrl}`,
+    ...selectedProducts.map(({ product, variant }) => `${product.name}${variant.size ? ` (${variant.size})` : ''} — KSh ${Math.round(variant.price).toLocaleString('en-KE')} ${trackedTextUrl(`/shop/${product.id}`, `product-${product.id}`, trackingCampaignId)}`),
+    `${design.ctaLabel}: ${design.ctaUrl ? trackedTextUrl(design.ctaUrl, 'campaign-cta', trackingCampaignId) : ''}`,
     `${origin}/newsletter/unsubscribe?token=${encodeURIComponent(createMarketingUnsubscribeToken(email))}`
   ].filter(Boolean).join('\n\n');
 
@@ -880,8 +917,8 @@ export async function POST(request: Request) {
           from: config.from,
           to: email,
           subject: design.subject,
-          text: textFor(email),
-          html: htmlFor(email, 'there'),
+          text: textFor(email, false, campaignId),
+          html: htmlFor(email, 'there', false, campaignId),
           idempotencyKey: `mailhouse-${campaignId}-${createHash('sha256').update(email).digest('hex').slice(0, 40)}`
         });
         return { error: null, messageId: result.messageId };

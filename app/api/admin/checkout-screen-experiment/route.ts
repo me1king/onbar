@@ -10,17 +10,21 @@ import {
   parseCheckoutScreenExperimentConfig,
   summarizeCheckoutScreenEvents,
   type CheckoutScreenExperimentConfig,
-  type CheckoutScreenMetricEvent
+  type CheckoutScreenMetricEvent,
+  type CheckoutScreenOrderMetric
 } from '@/lib/checkoutScreenExperiment';
 
 export const dynamic = 'force-dynamic';
 
-async function authorize() {
+async function authorize(requireRevenue = false) {
   const session = await getAdminSession();
   if (!session) return { response: NextResponse.json({ error: 'Admin access is required.' }, { status: 401 }) };
   if (!hasAdminPermission(session, 'can_manage_marketing')
     && !hasAdminPermission(session, 'can_manage_communications')) {
     return { response: NextResponse.json({ error: 'Marketing or communications permission is required.' }, { status: 403 }) };
+  }
+  if (requireRevenue && !hasAdminPermission(session, 'can_view_revenue')) {
+    return { response: NextResponse.json({ error: 'Revenue permission is required to view checkout experiment results.' }, { status: 403 }) };
   }
   const database = createServerSupabaseClient();
   if (!database) return { response: NextResponse.json({ error: 'Experiment database access is not configured.' }, { status: 503 }) };
@@ -40,7 +44,7 @@ async function loadExperiment(database: NonNullable<ReturnType<typeof createServ
 }
 
 export async function GET() {
-  const access = await authorize();
+  const access = await authorize(true);
   if ('response' in access) return access.response;
 
   const loaded = await loadExperiment(access.database);
@@ -68,7 +72,23 @@ export async function GET() {
       events.push(...(data || []) as CheckoutScreenMetricEvent[]);
       if (!data || data.length < 1000) break;
     }
-    metrics = summarizeCheckoutScreenEvents(events, experimentId);
+    const orderIds = [...new Set(events
+      .filter(event => event.event_name === 'CHECKOUT_SCREEN_CONVERSION')
+      .map(event => event.payload?.orderId)
+      .filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))];
+    const orders: CheckoutScreenOrderMetric[] = [];
+    for (let offset = 0; offset < orderIds.length; offset += 200) {
+      const { data, error } = await access.database.from('orders')
+        .select('id,total_price,delivery_cost,status')
+        .in('id', orderIds.slice(offset, offset + 200))
+        .in('status', ['paid', 'delivered', 'completed', 'Paid', 'Delivered', 'Completed']);
+      if (error) {
+        console.error('[CheckoutExperiment] Could not load confirmed order values:', error);
+        return NextResponse.json({ error: 'Checkout experiment revenue could not be loaded.' }, { status: 503 });
+      }
+      orders.push(...(data || []) as CheckoutScreenOrderMetric[]);
+    }
+    metrics = summarizeCheckoutScreenEvents(events, experimentId, orders);
   }
 
   return NextResponse.json({
@@ -144,6 +164,11 @@ function emptyMetrics() {
     orders: 0,
     conversions: 0,
     conversionRate: 0,
+    revenue: 0,
+    totalCollected: 0,
+    deliveryFees: 0,
+    averageOrderValue: 0,
+    revenuePerVisitor: 0,
     frictionVisitors: 0,
     frictionRate: 0,
     frictionEvents: 0

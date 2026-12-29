@@ -4,6 +4,7 @@ import {
   buildCampaignTrackingLink,
   normalizeCampaignLabel,
   resolveCampaignAttribution,
+  resolveLastTouchAttribution,
   summarizeCampaignPerformance
 } from '../lib/campaignAttribution.mjs';
 
@@ -35,6 +36,26 @@ test('first campaign attribution persists across navigation and later tagged lin
   assert.equal(untaggedSession.source, 'meta_ads');
 });
 
+test('last-touch attribution follows a new tagged email while preserving the original first touch', () => {
+  const firstTouch = {
+    source: 'facebook',
+    medium: 'social',
+    campaign: 'spring-launch',
+    id: 'spring-launch-facebook',
+    content: 'product-42'
+  };
+  const savedLastTouch = { ...firstTouch };
+  const emailTouch = resolveLastTouchAttribution(new URLSearchParams(
+    'utm_source=email&utm_medium=email&utm_campaign=cart-recovery&utm_id=cart-recovery'
+  ), savedLastTouch, firstTouch);
+
+  assert.equal(emailTouch.source, 'email');
+  assert.equal(emailTouch.medium, 'email');
+  assert.equal(emailTouch.campaign, 'cart-recovery');
+  assert.equal(emailTouch.id, 'cart-recovery');
+  assert.deepEqual(resolveLastTouchAttribution(new URLSearchParams(), emailTouch, firstTouch), emailTouch);
+});
+
 test('campaign attribution drops personal values from all UTM labels', () => {
   const result = resolveCampaignAttribution(new URLSearchParams(
     'utm_source=customer%40example.com&utm_medium=creator&utm_campaign=summer-launch&utm_id=0712345678'
@@ -58,6 +79,14 @@ test('campaign tracking links remain same-site and use normalized keys', () => {
   assert.equal(url.searchParams.get('utm_source'), 'creator-jane');
   assert.equal(url.searchParams.get('utm_medium'), 'creator');
   assert.equal(url.searchParams.get('utm_campaign'), 'summer-launch');
+  assert.equal(new URL(buildCampaignTrackingLink({
+    origin: 'https://onbar.example',
+    destination: '/shop',
+    source: 'email',
+    medium: 'email',
+    campaign: 'welcome',
+    id: 'welcome-flow'
+  })).searchParams.get('utm_id'), 'welcome-flow');
   assert.throws(() => buildCampaignTrackingLink({
     origin: 'https://onbar.example',
     destination: '//attacker.example',
@@ -72,6 +101,36 @@ test('campaign tracking links remain same-site and use normalized keys', () => {
     medium: 'creator',
     campaign: 'launch'
   }));
+});
+
+test('campaign performance credits order conversions to the order-time last touch', () => {
+  const sessions = Array.from({ length: 5 }, (_, index) => ({
+    id: `session-${index}`,
+    source_channel: 'Campaign: facebook',
+    attribution_medium: 'social',
+    campaign_id: 'spring-launch',
+    last_touch_source: 'email',
+    last_touch_medium: 'email',
+    last_touch_campaign: 'cart-recovery',
+    analytics_consent: true
+  }));
+  const report = summarizeCampaignPerformance(sessions, [{
+    id: 'order-1',
+    session_id: 'operational-session-id',
+    analytics_session_id: 'session-0',
+    total_price: 2400,
+    status: 'paid',
+    created_at: '2026-06-20T12:00:00.000Z',
+    last_touch_source: 'email',
+    last_touch_medium: 'email',
+    last_touch_campaign: 'cart-recovery'
+  }], [], '2026-06-01', '2026-06-30');
+
+  assert.equal(report.campaigns.length, 1);
+  assert.equal(report.campaigns[0].source, 'email');
+  assert.equal(report.campaigns[0].campaign, 'cart-recovery');
+  assert.equal(report.campaigns[0].orders, 1);
+  assert.equal(report.campaigns[0].revenue, 2400);
 });
 
 test('campaign results include only consented sessions and completed orders, and prorate spend', () => {
