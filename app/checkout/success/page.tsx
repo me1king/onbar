@@ -10,6 +10,7 @@ import { formatPrice } from "@/lib/utils";
 import { supabase } from "@/lib/supabaseClient";
 import { useSettings } from "@/lib/useSettings";
 import ReceiptPrintButton from "@/components/receipt/ReceiptPrintButton";
+import TagTreatOrderInvite from "@/components/marketing/TagTreatOrderInvite";
 import { generateReceiptPDF } from "@/lib/receiptService";
 import DeliveryCountdown from "@/components/tracking/DeliveryCountdown";
 import {
@@ -610,6 +611,10 @@ function SuccessContent() {
                     </div>
                 </CardContent>
             </Card>
+
+            {order && !isPaymentFailed && (
+                <TagTreatOrderInvite orderId={order.id} orderStatus={order.status} />
+            )}
 
             {loyaltyNotice && (
                 <p aria-live="polite" className="mb-8 rounded-2xl border border-amber-100 bg-amber-50 p-4 text-sm font-semibold text-amber-900">

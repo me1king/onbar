@@ -48,6 +48,7 @@ interface Coupon {
   code: string;
   discount_percent: number;
   discount_amount?: number;
+  max_discount?: number;
   spin_prize_type?: 'discount' | 'free_delivery' | 'free_bottle' | 'free_mixers';
   prize_label?: string;
   minimum_order?: number;
@@ -677,7 +678,16 @@ function CheckoutContent() {
       : Math.min(subtotal, freeDeliveryOver)
     : 0;
   const discount = activeCoupon
-    ? Math.min(subtotal, Number(activeCoupon.discount_amount || 0) || (subtotal * activeCoupon.discount_percent) / 100)
+    ? Math.min(
+      subtotal,
+      Number(activeCoupon.discount_amount || 0)
+        || Math.min(
+          activeCoupon.code.startsWith('TT-')
+            ? Math.floor((subtotal * activeCoupon.discount_percent) / 100)
+            : (subtotal * activeCoupon.discount_percent) / 100,
+          Number(activeCoupon.max_discount || Number.POSITIVE_INFINITY)
+        )
+    )
     : 0;
   const pointsDiscount = usePoints ? Math.min(subtotal - discount, Math.floor(loyaltyPoints / pointsPerKsh)) : 0;
   const deliverySavings = promoFreeDelivery ? deliveryFee : 0;

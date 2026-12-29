@@ -20,6 +20,11 @@ import {
   parseCheckoutScreenExperimentConfig
 } from '@/lib/checkoutScreenExperiment';
 import { getBuyTwoGetOneFreeQuantity } from '@/lib/checkoutBuyTwoGetOne';
+import {
+  createTagTreatCustomerKey,
+  isTagTreatRewardCode,
+  validateTagTreatReward
+} from '@/lib/tagTreat.server';
 
 export const dynamic = 'force-dynamic';
 
@@ -774,6 +779,7 @@ export async function POST(request: Request) {
     let couponDiscount = 0;
     let couponPercent = 0;
     let couponCode: string | null = null;
+    let tagTreatReward: { claimId: string; customerKey: string; code: string } | null = null;
     let spinCampaignWin: {
       code: string;
       phone: string;
@@ -786,7 +792,17 @@ export async function POST(request: Request) {
     } | null = null;
     if (body.couponCode) {
       couponCode = body.couponCode.trim().toUpperCase();
-      if (couponCode.startsWith('BN-')) {
+      if (couponCode.startsWith('TT-')) {
+        const customerKey = createTagTreatCustomerKey(body.customerPhone);
+        if (!customerKey || !isTagTreatRewardCode(couponCode)) {
+          return NextResponse.json({ error: 'Enter the phone number used for your Tag & Treat reward.' }, { status: 400 });
+        }
+        const reward = await validateTagTreatReward(database, couponCode, customerKey, subtotal);
+        if (!reward.ok) return NextResponse.json({ error: reward.error }, { status: reward.status });
+        tagTreatReward = { claimId: reward.claimId, customerKey, code: couponCode };
+        couponPercent = Number(reward.campaign.reward_percent);
+        couponDiscount = reward.discount;
+      } else if (couponCode.startsWith('BN-')) {
         const { data: win, error: winError } = await database.from('spin_campaign_wins')
           .select('code,phone,prize_label,prize_type,value,minimum_order,expires_at,redeemed_at')
           .eq('code', couponCode)
@@ -869,6 +885,11 @@ export async function POST(request: Request) {
       merchantOffer = { id: offer.id, applicationId: offer.application_id };
     }
 
+    if (tagTreatReward && (body.usePoints || buyTwoGetOneSavings > 0)) {
+      return NextResponse.json({
+        error: 'Tag & Treat rewards cannot be combined with loyalty points or another item discount. Remove the other offer and try again.'
+      }, { status: 400 });
+    }
     if (spinCampaignWin && body.usePoints) {
       return NextResponse.json({ error: 'Spin campaign codes cannot be combined with loyalty points. Turn off point redemption and try again.' }, { status: 400 });
     }
@@ -941,6 +962,7 @@ export async function POST(request: Request) {
         ? `Customer self-confirmed age 18+ at checkout (${new Date().toISOString()}); rider ID check required`
         : null
     ].filter(Boolean);
+    const tagTreatCustomerKey = createTagTreatCustomerKey(body.customerPhone);
     const orderPayload = {
       user_id: userId,
       session_id: body.sessionId,
@@ -978,13 +1000,26 @@ export async function POST(request: Request) {
       gift_occasion: body.giftOccasion,
       idempotency_key: idempotencyKey,
       idempotency_fingerprint: requestFingerprint,
-      note: noteParts.join(' | ')
+      note: noteParts.join(' | '),
+      ...(tagTreatCustomerKey
+        ? { tag_treat_customer_key: tagTreatCustomerKey }
+        : {})
     };
-    const { data: order, error: orderError } = await database
+    let orderResult = await database
       .from('orders')
       .insert(orderPayload)
       .select('id')
       .single();
+    if (orderResult.error && /tag_treat_customer_key/i.test(orderResult.error.message)) {
+      console.warn('[CheckoutOrder] Tag & Treat migration is not installed; continuing without pilot assignment.');
+      const { tag_treat_customer_key: ignoredTagTreatKey, ...legacyOrderPayload } = orderPayload;
+      void ignoredTagTreatKey;
+      orderResult = await database.from('orders')
+        .insert(legacyOrderPayload)
+        .select('id')
+        .single();
+    }
+    const { data: order, error: orderError } = orderResult;
     if (orderError || !order) {
       if (orderError?.code === '23505') {
         const concurrentReplay = await getIdempotentOrderResponse();
@@ -1154,6 +1189,27 @@ export async function POST(request: Request) {
         }, { status: 503 });
       }
       return NextResponse.json({ error: 'The order items could not be saved. Please try again.' }, { status: 503 });
+    }
+
+    if (tagTreatReward) {
+      const { data: reservedDiscount, error: reserveError } = await database.rpc('reserve_tag_treat_reward', {
+        claim_id_input: tagTreatReward.claimId,
+        reward_code_input: tagTreatReward.code,
+        customer_key_input: tagTreatReward.customerKey,
+        order_id_input: Number(order.id),
+        item_subtotal_input: subtotal
+      });
+      if (reserveError || Number(reservedDiscount) !== couponDiscount) {
+        if (reserveError) console.error('[CheckoutOrder] Could not reserve the Tag & Treat reward:', reserveError);
+        const { error: cleanupError } = await database.from('orders').delete().eq('id', order.id);
+        if (cleanupError) console.error('[CheckoutOrder] Could not remove order after Tag & Treat reservation failed:', cleanupError);
+        const conflict = reserveError && /already been used|reserved for another order|invalid or expired|requires a KSh/i.test(reserveError.message);
+        return NextResponse.json({
+          error: conflict
+            ? reserveError?.message || 'This Tag & Treat reward is no longer available. Refresh checkout and try again.'
+            : 'The Tag & Treat reward could not be reserved. Please try again.'
+        }, { status: conflict ? 409 : 503 });
+      }
     }
 
     if (spinCampaignWin && couponCode) {

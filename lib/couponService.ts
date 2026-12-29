@@ -6,6 +6,7 @@ export interface Coupon {
   discount_percent: number;
   is_active: boolean;
   discount_amount?: number;
+  max_discount?: number;
   spin_prize_type?: 'discount' | 'free_delivery' | 'free_bottle' | 'free_mixers';
   prize_label?: string;
   minimum_order?: number;
@@ -19,6 +20,17 @@ export async function validateCoupon(code: string, phone = '', subtotal = 0): Pr
   if (!code.trim()) return null;
 
   try {
+    if (/^TT-/i.test(code.trim())) {
+      const response = await fetch('/api/tag-treat/rewards/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, phone, subtotal }),
+        cache: 'no-store'
+      });
+      if (!response.ok) return null;
+      const result = await response.json() as { coupon?: Coupon };
+      return result.coupon || null;
+    }
     if (/^BN-/i.test(code.trim())) {
       const response = await fetch('/api/spin-campaign', {
         method: 'POST',
