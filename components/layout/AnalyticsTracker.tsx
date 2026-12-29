@@ -8,8 +8,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { isAllowed } from '@/lib/consentService';
 import { isInstalledApp, trackEvent } from '@/lib/analyticsSdk';
 import { resolveCampaignAttribution, resolveLastTouchAttribution } from '@/lib/campaignAttribution.mjs';
+import { trackSplitPaymentJourneyEvent } from '@/lib/splitPaymentAnalytics.client';
 
-const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout'];
+const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout', '/split-pay'];
 const ATTRIBUTION_STORAGE_KEYS = [
     'ob_attribution_session_id',
     'ob_attribution_source',
@@ -294,10 +295,14 @@ export default function AnalyticsTracker() {
                 if (pathname?.startsWith('/shop/category/')) {
                     const category = pathname.split('/').pop();
                     await OB_OS.track('CATEGORY_VIEW', { ...commonProps, details: { category } });
+                    if (category) {
+                        void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_CATEGORY_BROWSED', { category });
+                    }
                 } else if (pathname?.startsWith('/shop/') && pathname.split('/').length === 3) {
                     const productId = pathname.split('/').pop();
                     if (productId && !isNaN(Number(productId))) {
                         await OB_OS.track('PRODUCT_VIEW', { ...commonProps, productId: Number(productId) });
+                        void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_PRODUCT_BROWSED', { productId: Number(productId) });
                     }
                 }
 

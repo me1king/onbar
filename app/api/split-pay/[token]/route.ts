@@ -86,6 +86,7 @@ async function loadSummary(token: string) {
     payments,
     shareTokenHash,
     summary: {
+      analyticsSessionId: session.id,
       orderId: orderResult.data.id,
       orderStatus: orderResult.data.status,
       totalKsh,

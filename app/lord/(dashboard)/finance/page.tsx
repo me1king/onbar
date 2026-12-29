@@ -61,6 +61,11 @@ export default function AdminFinancePage() {
         fetchLedger();
     }, [fetchLedger]);
 
+    React.useEffect(() => {
+        if (loading || window.location.hash !== '#financial-ledger') return;
+        document.getElementById('financial-ledger')?.scrollIntoView({ block: 'start' });
+    }, [loading]);
+
     const stats = React.useMemo(() => {
         const revenue = ledger.filter(l => l.entry_type === 'REVENUE').reduce((s, l) => s + Number(l.amount), 0);
         const cost = Math.abs(ledger.filter(l => l.entry_type === 'SUPPLIER_PAYABLE' || l.entry_type === 'COST').reduce((s, l) => s + Number(l.amount), 0));
@@ -187,7 +192,7 @@ export default function AdminFinancePage() {
                 />
             </div>
 
-            <div className="grid lg:grid-cols-12 gap-10">
+            <div id="financial-ledger" className="grid scroll-mt-8 lg:grid-cols-12 gap-10">
                 <div className="lg:col-span-8 space-y-6">
                     <h2 className="text-2xl font-black uppercase tracking-tighter text-foreground px-4 italic underline decoration-primary decoration-4">The Bar Ledger</h2>
                     <div className="bg-white rounded-[3rem] border border-slate-100 shadow-sm overflow-hidden">

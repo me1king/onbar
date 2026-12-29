@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import MerchantPaidInvoices from '@/components/admin/MerchantPaidInvoices';
 
-export default function MerchantPaymentsRedirect() {
-  redirect('/admin/merchant-payments');
+export default function MerchantPaymentsPage() {
+  return <MerchantPaidInvoices />;
 }

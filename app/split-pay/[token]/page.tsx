@@ -4,6 +4,12 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import { useParams } from 'next/navigation';
 import { Share2 } from 'lucide-react';
 import { getLocalConsent } from '@/lib/consentService';
+import { isBuiltInAnalyticsEnabled, PROVIDER_UPDATED_EVENT } from '@/lib/analyticsProvider';
+import {
+  beginSplitPaymentJourney,
+  clearSplitPaymentJourney,
+  trackSplitPaymentJourneyEvent
+} from '@/lib/splitPaymentAnalytics.client';
 import { trackCheckoutScreenEvent } from '@/lib/checkoutScreenTracking';
 import type { CheckoutScreenAssignment } from '@/lib/checkoutScreenExperiment';
 
@@ -15,6 +21,7 @@ type Contributor = {
   receipt: string | null;
 };
 type SplitSummary = {
+  analyticsSessionId: string;
   orderId: number;
   provider: 'PayHero' | 'Daraja' | string;
   orderStatus: string;
@@ -49,6 +56,7 @@ export default function SplitPaymentPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   const [screenAssignment, setScreenAssignment] = useState<CheckoutScreenAssignment | null>(null);
   const conversionRequests = useRef(new Set<string>());
 
@@ -59,6 +67,19 @@ export default function SplitPaymentPage() {
     if (experimentId && /^[0-9a-f-]{36}$/i.test(experimentId) && (variant === 'A' || variant === 'B')) {
       setScreenAssignment({ experimentId, variant, inExperiment: true });
     }
+  }, []);
+
+  useEffect(() => {
+    const syncConsent = () => setAnalyticsEnabled(
+      getLocalConsent().analytics && isBuiltInAnalyticsEnabled()
+    );
+    syncConsent();
+    window.addEventListener('ob-consent-updated', syncConsent);
+    window.addEventListener(PROVIDER_UPDATED_EVENT, syncConsent);
+    return () => {
+      window.removeEventListener('ob-consent-updated', syncConsent);
+      window.removeEventListener(PROVIDER_UPDATED_EVENT, syncConsent);
+    };
   }, []);
 
   const load = useCallback(async () => {
@@ -84,6 +105,16 @@ export default function SplitPaymentPage() {
     });
     return () => { active = false; };
   }, [load]);
+
+  useEffect(() => {
+    if (!analyticsEnabled) {
+      clearSplitPaymentJourney();
+      return;
+    }
+    if (summary?.analyticsSessionId) {
+      void beginSplitPaymentJourney(summary.analyticsSessionId);
+    }
+  }, [analyticsEnabled, summary?.analyticsSessionId]);
 
   useEffect(() => {
     if (!token || !summary || !['active', 'refund_required'].includes(summary.sessionStatus)) return;
@@ -135,6 +166,9 @@ export default function SplitPaymentPage() {
     setSaving(true);
     setError('');
     setNotice('');
+    void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_ATTEMPTED', {
+      amountKsh: Number(amount)
+    });
     try {
       const response = await fetch(`/api/split-pay/${encodeURIComponent(token)}`, {
         method: 'POST',
@@ -149,7 +183,12 @@ export default function SplitPaymentPage() {
         })
       });
       const result = await response.json() as { message?: string; error?: string };
-      if (!response.ok && response.status !== 202) throw new Error(result.error || 'Could not start this payment.');
+      if (!response.ok && response.status !== 202) {
+        void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_ATTEMPT_FAILED', {
+          httpStatus: response.status
+        });
+        throw new Error(result.error || 'Could not start this payment.');
+      }
       setNotice(result.message || `Check your phone for the ${summary.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt.`);
       if (response.ok || response.status === 202) {
         setPayerName('');
@@ -182,6 +221,7 @@ export default function SplitPaymentPage() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setNotice('Payment link copied. Share it directly with the other people paying.');
+      void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_LINK_SHARED');
     } catch {
       setError('The browser blocked copying. Select and copy the payment link from the address bar.');
     }

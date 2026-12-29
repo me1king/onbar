@@ -6,7 +6,19 @@ import { isAllowed } from './consentService';
 import { isBuiltInAnalyticsEnabled, PROVIDER_UPDATED_EVENT } from './analyticsProvider';
 import { resolveCampaignAttribution } from './campaignAttribution.mjs';
 
-const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout'];
+const PRIVATE_ANALYTICS_PATHS = ['/admin', '/lord', '/merchant', '/profile', '/track', '/payment', '/rider', '/supplier', '/api', '/checkout', '/split-pay'];
+
+function safeAnalyticsReferrer(value: string) {
+    try {
+        const referrer = new URL(value);
+        if (referrer.pathname === '/split-pay' || referrer.pathname.startsWith('/split-pay/')) {
+            return `${referrer.origin}/split-pay/[shared-link]`;
+        }
+    } catch {
+        return value;
+    }
+    return value;
+}
 
 function isAnalyticsPathAllowed() {
     if (typeof window === 'undefined') return false;
@@ -649,9 +661,9 @@ class OnlineBarOS {
         const context = typeof window !== 'undefined' ? {
             url: window.location.pathname,
             title: document.title,
-            referrer: window.location.pathname === '/card-games'
+            referrer: safeAnalyticsReferrer(window.location.pathname === '/card-games'
                 ? document.referrer.split(/[?#]/, 1)[0]
-                : document.referrer
+                : document.referrer)
         } : {};
 
         try {

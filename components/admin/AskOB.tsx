@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
     MessageCircle,
     Send,
@@ -19,7 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { cn, formatPrice } from '@/lib/utils';
 
-type AskObIntent = 'top_customers' | 'revenue' | 'low_stock' | 'orders';
+type AskObIntent = 'top_customers' | 'revenue' | 'low_stock' | 'orders' | 'split_payments';
 type AskObResponse = {
     intent: AskObIntent;
     count?: number;
@@ -32,8 +34,32 @@ type AskObResponse = {
     error?: string;
 };
 
+type SplitPaymentAnalyticsResponse = {
+    metrics?: {
+        confirmedKsh: number;
+        linkOpens: number;
+        linkShares: number;
+        paymentAttemptVisitors: number;
+        openersWithoutAttempt: number;
+        openToAttemptRate: number | null;
+        productBrowsingVisitors: number;
+        productBrowseRate: number | null;
+        failedContributions: number;
+        failedStartEvents: number;
+        pendingContributions: number;
+        analyticsError: string | null;
+    };
+    error?: string;
+};
+
 function getAskObIntent(query: string): AskObIntent | null {
     const normalized = query.toLowerCase();
+    if (
+        normalized.includes('split payment')
+        || normalized.includes('split-pay')
+        || normalized.includes('split link')
+        || normalized.includes('group payment')
+    ) return 'split_payments';
     if (normalized.includes('best customer') || normalized.includes('top customer')) return 'top_customers';
     if (normalized.includes('profit') || normalized.includes('revenue')) return 'revenue';
     if (normalized.includes('stock') || normalized.includes('inventory')) return 'low_stock';
@@ -41,7 +67,37 @@ function getAskObIntent(query: string): AskObIntent | null {
     return null;
 }
 
+function getAskObDestination(query: string, root: '/lord' | '/admin') {
+    const normalized = query.toLowerCase();
+    const wantsNavigation = /\bwhere\b|\b(take me|go to|open (the )?(page|screen|report|dashboard)|link to|navigate to|find (the )?(page|screen|report))\b/.test(normalized);
+    if (!wantsNavigation) return null;
+    if (normalized.includes('split') || normalized.includes('group payment')) {
+        return { href: '/admin/reports#split-payment-usage', label: 'Open split payment analytics' };
+    }
+    if (normalized.includes('vault') || normalized.includes('document')) {
+        return { href: `${root}/vault`, label: 'Open Document Vault' };
+    }
+    if (normalized.includes('audit')) {
+        return { href: `${root}/audit`, label: 'Open Audit Logs' };
+    }
+    if (normalized.includes('ledger') || normalized.includes('finance') || normalized.includes('revenue')) {
+        return { href: `${root}/finance#financial-ledger`, label: 'Open the financial ledger' };
+    }
+    if (normalized.includes('order')) {
+        return { href: `${root}/orders`, label: 'Open the order queue' };
+    }
+    if (normalized.includes('stock') || normalized.includes('catalog') || normalized.includes('inventory')) {
+        return { href: `${root}/upload`, label: 'Open inventory and catalog' };
+    }
+    if (normalized.includes('customer')) {
+        return { href: `${root}/customers`, label: 'Open customer records' };
+    }
+    return null;
+}
+
 export default function AskOB() {
+    const pathname = usePathname();
+    const adminRoot = pathname?.startsWith('/admin') ? '/admin' : '/lord';
     const [isOpen, setIsOpen] = React.useState(false);
     const [query, setQuery] = React.useState('');
     const [isLoading, setIsLoading] = React.useState(false);
@@ -117,9 +173,48 @@ export default function AskOB() {
     };
 
     const processQuery = async (q: string, signal: AbortSignal): Promise<string | React.ReactNode> => {
+        const destination = getAskObDestination(q, adminRoot);
+        if (destination) {
+            return (
+                <div className="space-y-3">
+                    <p>I found the page for that request.</p>
+                    <Link href={destination.href} className="inline-flex rounded-xl bg-primary px-4 py-3 text-xs font-black uppercase tracking-wide text-white no-underline">
+                        {destination.label}
+                    </Link>
+                </div>
+            );
+        }
+
         const intent = getAskObIntent(q);
         if (!intent) {
-            return "I can report low stock, order counts, delivered revenue, or top customers. Choose one of those topics.";
+            return (
+                <div className="space-y-3">
+                    <p>I can report revenue, order counts, low stock, top customers, or split-payment performance. I can also take you directly to the relevant dashboard.</p>
+                    <div className="flex flex-wrap gap-2">
+                        <Link href="/admin/reports#split-payment-usage" className="rounded-xl bg-primary px-3 py-2 text-[10px] font-black uppercase text-white no-underline">Split payments</Link>
+                        <Link href={`${adminRoot}/finance#financial-ledger`} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px] font-black uppercase text-primary no-underline">Financial ledger</Link>
+                    </div>
+                </div>
+            );
+        }
+
+        if (intent === 'split_payments') {
+            const response = await fetch('/api/admin/split-payments', { cache: 'no-store', signal });
+            const result = await response.json() as SplitPaymentAnalyticsResponse;
+            if (!response.ok) throw new Error(result.error || 'Split-payment performance could not be loaded.');
+            const metrics = result.metrics;
+            if (!metrics) throw new Error('Split-payment reporting returned no metrics.');
+            return (
+                <div className="space-y-3">
+                    <p><strong>Last 30 days:</strong> {formatPrice(metrics.confirmedKsh)} in provider-confirmed split contributions.</p>
+                    <p>{metrics.linkOpens} consented anonymous browsers opened links; {metrics.linkShares} share-button copy actions were recorded (not confirmed deliveries); {metrics.paymentAttemptVisitors} attempted payment; {metrics.openersWithoutAttempt} opened without an attempt. {metrics.failedContributions} contributions failed, {metrics.failedStartEvents} payment starts failed, and {metrics.pendingContributions} remain pending.</p>
+                    <p>{metrics.productBrowsingVisitors} link visitors browsed products or categories ({metrics.productBrowseRate === null ? 'rate unavailable' : `${metrics.productBrowseRate}%`}). Open-to-attempt rate: {metrics.openToAttemptRate === null ? 'not available yet' : `${metrics.openToAttemptRate}%`}.</p>
+                    {metrics.analyticsError && <p className="text-amber-800">{metrics.analyticsError}</p>}
+                    <Link href="/admin/reports#split-payment-usage" className="inline-flex rounded-xl bg-primary px-4 py-3 text-xs font-black uppercase tracking-wide text-white no-underline">
+                        Open split payment analytics
+                    </Link>
+                </div>
+            );
         }
 
         const response = await fetch('/api/admin/ask-ob', {
@@ -147,6 +242,7 @@ export default function AskOB() {
                         </div>
                     ))}
                     {products.length === 0 && <p className="text-xs">No products currently meet this threshold.</p>}
+                    <Link href={`${adminRoot}/upload`} className="inline-flex text-xs font-black text-primary underline">Open inventory</Link>
                 </div>
             );
         }
@@ -163,18 +259,19 @@ export default function AskOB() {
                         </div>
                     ))}
                     {customers.length === 0 && <p className="text-xs">No delivered customer orders were found in this sample.</p>}
+                    <Link href={`${adminRoot}/customers`} className="inline-flex text-xs font-black text-primary underline">Open customer records</Link>
                 </div>
             );
         }
 
         if (result.intent === 'revenue') {
             if (result.complete === false) {
-                return `Recognized delivered gross revenue is at least ${formatPrice(result.total || 0)}; this report reached its 10,000-entry limit.`;
+                return <div className="space-y-2"><p>Recognized delivered gross revenue is at least {formatPrice(result.total || 0)}; this report reached its 10,000-entry limit.</p><Link href={`${adminRoot}/finance#financial-ledger`} className="text-xs font-black text-primary underline">Open the financial ledger</Link></div>;
             }
-            return `Recognized delivered gross revenue in the financial ledger is ${formatPrice(result.total || 0)}. This is not net profit and excludes unrecorded fees and taxes.`;
+            return <div className="space-y-2"><p>Recognized delivered gross revenue in the financial ledger is {formatPrice(result.total || 0)}. This is not net profit and excludes unrecorded fees and taxes.</p><Link href={`${adminRoot}/finance#financial-ledger`} className="text-xs font-black text-primary underline">Open the financial ledger</Link></div>;
         }
 
-        return `There are ${result.count || 0} orders recorded in the system.`;
+        return <div className="space-y-2"><p>There are {result.count || 0} orders recorded in the system.</p><Link href={`${adminRoot}/orders`} className="text-xs font-black text-primary underline">Open the order queue</Link></div>;
     };
 
     return (
@@ -227,6 +324,7 @@ export default function AskOB() {
                                         { label: 'Total Revenue', icon: DollarSign },
                                         { label: 'Low Stock', icon: Package },
                                         { label: 'Profit Analysis', icon: TrendingUp },
+                                        { label: 'Split Payment Analytics', icon: Users },
                                     ].map(suggest => (
                                         <button
                                             key={suggest.label}

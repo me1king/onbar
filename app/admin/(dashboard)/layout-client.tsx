@@ -232,11 +232,11 @@ export default function AdminLayoutClient({
       { name: 'Drink Deals', href: '/lord/coupons', icon: Tag, permission: 'can_manage_marketing' },
     ]},
     { group: 'FINANCE', items: [
-      { name: 'Finance Vault', href: '/lord/finance', icon: DollarSign, permission: 'can_view_revenue' },
+      { name: 'Finance Dashboard', href: '/admin/finance', icon: DollarSign, permission: 'can_view_revenue' },
       { name: 'Payout Requests', href: '/lord/payouts', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Split Payment Usage', href: '/admin/reports', icon: CreditCard, permission: 'can_view_revenue' },
       { name: 'Merchant Payments', href: '/admin/merchant-payments', icon: CreditCard, permission: 'can_view_revenue' },
-      { name: 'Ledger Audit', href: '/lord/vault', icon: Lock, permission: 'can_view_revenue' },
+      { name: 'Ledger Audit', href: '/admin/finance#financial-ledger', icon: DollarSign, permission: 'can_view_revenue' },
     ]},
     { group: 'INTELLIGENCE', items: [
       { name: 'Bar Analytics', href: '/lord/analytics', icon: Activity, permission: 'can_view_revenue' },
@@ -248,6 +248,7 @@ export default function AdminLayoutClient({
     { group: 'ENTERPRISE', items: [
       { name: 'Launch Readiness', href: '/lord/launch', icon: ShieldCheck, minRole: 'admin' },
       { name: 'Staff Control', href: '/lord/staff', icon: ShieldCheck, minRole: 'admin' },
+      { name: 'Document Vault', href: '/admin/vault', icon: Lock, minRole: 'admin' },
       { name: 'Audit Logs', href: '/lord/audit', icon: HistoryIcon, permission: 'can_view_audit_logs' },
       { name: 'Security Hub', href: '/lord/security', icon: SecurityIcon, permission: 'can_manage_settings' },
       { name: 'Bar Settings', href: '/lord/settings', icon: Settings, permission: 'can_manage_settings' },

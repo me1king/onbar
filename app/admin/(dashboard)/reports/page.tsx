@@ -23,6 +23,24 @@ import 'jspdf-autotable';
 
 interface SplitPaymentReport {
     canIssueRefund: boolean;
+    metrics: {
+        sharedOrders: number;
+        linkOpens: number;
+        linkShares: number;
+        paymentAttemptVisitors: number;
+        paymentAttemptEvents: number;
+        openersWithoutAttempt: number;
+        openToAttemptRate: number | null;
+        productBrowsingVisitors: number;
+        productBrowseRate: number | null;
+        contributionCount: number;
+        paidContributions: number;
+        confirmedKsh: number;
+        failedContributions: number;
+        pendingContributions: number;
+        failedStartEvents: number;
+        analyticsError: string | null;
+    };
     sessions: {
         orderId: number;
         customerName: string;
@@ -31,6 +49,13 @@ interface SplitPaymentReport {
         orderTotalKsh: number;
         sessionStatus: string;
         createdAt: string;
+        journey: {
+            linkOpens: number;
+            shareActions: number;
+            attemptedVisitors: number;
+            productBrowsers: number;
+            failedStarts: number;
+        };
         contributors: {
             id: number;
             name: string;
@@ -52,6 +77,7 @@ interface SplitPaymentReport {
         }[];
     }[];
     truncated: boolean;
+    journeyAnalyticsTruncated: boolean;
 }
 
 export default function AdminReportsPage() {
@@ -224,7 +250,7 @@ export default function AdminReportsPage() {
                 </Button>
             </header>
 
-            <Card className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+            <Card id="split-payment-usage" className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                     <div>
                         <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Payment adoption · last 30 days</p>
@@ -239,12 +265,21 @@ export default function AdminReportsPage() {
                 {splitPaymentsLoading && <p className="mt-5 text-sm text-slate-500">Loading split payment activity…</p>}
                 {!splitPaymentsLoading && splitPayments && (
                     <>
-                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Shared orders</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.length}</p></div>
-                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.reduce((sum, item) => sum + item.contributors.length, 0)}</p></div>
-                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Paid contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.sessions.reduce((sum, item) => sum + item.contributors.filter(payer => payer.status === 'paid').length, 0)}</p></div>
+                        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-800">Confirmed money · last 30 days</p><p className="mt-1 text-2xl font-black text-emerald-950">{formatPrice(splitPayments.metrics.confirmedKsh)}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Paid contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.paidContributions} / {splitPayments.metrics.contributionCount}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Unique link opens</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.linkOpens}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Share actions</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.linkShares}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Browsers attempting payment</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.paymentAttemptVisitors}</p></div>
+                            <div className="rounded-2xl bg-rose-50 p-4"><p className="text-xs font-bold uppercase text-rose-800">Failed contributions</p><p className="mt-1 text-2xl font-black text-rose-950">{splitPayments.metrics.failedContributions}</p></div>
+                            <div className="rounded-2xl bg-amber-50 p-4"><p className="text-xs font-bold uppercase text-amber-800">Opened, no attempt</p><p className="mt-1 text-2xl font-black text-amber-950">{splitPayments.metrics.openersWithoutAttempt}</p></div>
+                            <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Browsed products/categories</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.productBrowsingVisitors}</p></div>
                         </div>
-                        {splitPayments.truncated && <p className="mt-4 text-xs font-semibold text-amber-700">Showing a limited recent sample (up to 200 shared orders and 2,000 contributions).</p>}
+                        <p className="mt-4 text-xs leading-5 text-slate-500">
+                            Link opens and browsing count unique anonymous browsers that consented to analytics, not confirmed recipients. Share actions record copies from the payment page; they do not prove delivery. Open-to-attempt: {splitPayments.metrics.openToAttemptRate === null ? '—' : `${splitPayments.metrics.openToAttemptRate}%`}; product browse rate: {splitPayments.metrics.productBrowseRate === null ? '—' : `${splitPayments.metrics.productBrowseRate}%`}; pending prompts: {splitPayments.metrics.pendingContributions}; failed starts: {splitPayments.metrics.failedStartEvents}.
+                        </p>
+                        {splitPayments.metrics.analyticsError && <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{splitPayments.metrics.analyticsError}</p>}
+                        {(splitPayments.truncated || splitPayments.journeyAnalyticsTruncated) && <p className="mt-4 text-xs font-semibold text-amber-700">Some detailed or journey rows reached the reporting limit. Recent rows are shown; the counts above identify capped payment and event samples.</p>}
                         {splitPayments.sessions.length === 0
                             ? <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No split payment activity in the last 30 days.</p>
                             : <div className="mt-5 space-y-3">
@@ -252,9 +287,10 @@ export default function AdminReportsPage() {
                                     <details key={order.orderId} className="rounded-2xl border border-slate-200">
                                         <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4">
                                             <span><strong>Order #{order.orderId}</strong><span className="ml-2 text-sm text-slate-600">· {order.customerName}</span></span>
-                                            <span className="flex flex-wrap items-center gap-3 text-sm"><span className="text-xs font-semibold text-slate-500">{order.provider === 'PayHero' ? 'PayHero M-Pesa' : order.provider === 'Daraja' ? 'Safaricom M-Pesa' : order.provider}</span><strong>{formatPrice(order.orderTotalKsh)}</strong><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{order.sessionStatus.replaceAll('_', ' ')}</span></span>
+                                            <span className="flex flex-wrap items-center gap-3 text-sm"><span className="text-xs font-semibold text-slate-500">{order.provider === 'PayHero' ? 'PayHero M-Pesa' : order.provider === 'Daraja' ? 'Safaricom M-Pesa' : order.provider}</span><span className="text-xs text-slate-600">{order.journey.linkOpens} opens · {order.journey.shareActions} shares</span><strong>{formatPrice(order.orderTotalKsh)}</strong><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize">{order.sessionStatus.replaceAll('_', ' ')}</span></span>
                                         </summary>
                                         <div className="border-t border-slate-100 px-4 py-3">
+                                            <p className="mb-3 text-xs text-slate-500">Link journey: {order.journey.attemptedVisitors} browsers tried to pay · {order.journey.productBrowsers} browsed products/categories · {order.journey.failedStarts} failed payment starts.</p>
                                             {order.contributors.length === 0
                                                 ? <p className="text-sm text-slate-500">No contributions started.</p>
                                                 : <div className="divide-y divide-slate-100">
