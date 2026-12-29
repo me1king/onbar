@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Activity, Database, Globe, Truck, CheckCircle2, ShieldAlert, Power, RadioTower } from 'lucide-react';
+import { Activity, Database, Globe, Truck, CheckCircle2, ShieldAlert, Power, RadioTower, ArrowUpRight, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { readJsonResponse } from '@/lib/readJsonResponse';
@@ -151,16 +151,39 @@ export default function SystemPulseWidget() {
     const allHealthy = Boolean(pulse && [pulse.database, pulse.menu, pulse.runners, pulse.dispatch]
         .every(check => check.status === 'online'));
     const metrics = [
-        { label: 'Cellar DB', check: pulse?.database || checking, icon: Database },
-        { label: 'Menu API', check: pulse?.menu || checking, icon: Globe },
-        { label: 'Runners', check: pulse?.runners || checking, icon: Truck },
-        { label: 'Dispatch', check: pulse?.dispatch || checking, icon: RadioTower },
+        { label: 'Cellar DB', check: pulse?.database || checking, icon: Database, href: '/lord/launch' },
+        { label: 'Menu API', check: pulse?.menu || checking, icon: Globe, href: '/lord/upload' },
+        { label: 'Runners', check: pulse?.runners || checking, icon: Truck, href: '/lord/riders' },
+        { label: 'Dispatch', check: pulse?.dispatch || checking, icon: RadioTower, href: '/lord/operations' },
     ];
     const operationsMetrics = [
         { label: 'Orders / hour', metric: pulse?.operations.ordersLastHour || checkingMetric, format: (value: number) => String(value) },
         { label: 'Payments paid / 24h', metric: pulse?.operations.paymentSuccess24h || checkingMetric, format: (value: number) => `${value}%` },
         { label: 'Pending payments >5m', metric: pulse?.operations.pendingPaymentsOver5m || checkingMetric, format: (value: number) => String(value) },
         { label: 'Notifications delivered / 24h', metric: pulse?.operations.notificationDelivery24h || checkingMetric, format: (value: number) => `${value}%` },
+    ];
+    const operationalAlerts = [
+        ...(pulse && pulse.operations.pendingPaymentsOver5m.value !== null && pulse.operations.pendingPaymentsOver5m.value > 0
+            ? [{
+                label: 'Payments need review',
+                detail: pulse.operations.pendingPaymentsOver5m.detail,
+                href: '/lord/orders'
+            }]
+            : []),
+        ...(pulse && pulse.operations.paymentSuccess24h.value !== null && pulse.operations.paymentSuccess24h.value < 80
+            ? [{
+                label: 'Payment success is low',
+                detail: pulse.operations.paymentSuccess24h.detail,
+                href: '/lord/orders'
+            }]
+            : []),
+        ...(pulse && pulse.operations.notificationDelivery24h.value !== null && pulse.operations.notificationDelivery24h.value < 90
+            ? [{
+                label: 'Notification delivery is degraded',
+                detail: pulse.operations.notificationDelivery24h.detail,
+                href: '/lord/communications/command'
+            }]
+            : [])
     ];
     const statusTone = (value: CheckStatus) => value === 'online'
         ? 'text-emerald-500'
@@ -256,13 +279,49 @@ export default function SystemPulseWidget() {
                 {serviceAlerts.length > 0 && (
                     <div role="alert" className="space-y-1 rounded-xl border border-rose-100 bg-rose-50 p-3 text-[8px] font-bold text-rose-700">
                         {serviceAlerts.map(metric => (
-                            <p key={metric.label}><span className="uppercase">{metric.label}:</span> {metric.check.detail}</p>
+                            <div key={metric.label} className="flex items-start justify-between gap-3">
+                                <p><span className="uppercase">{metric.label}:</span> {metric.check.detail}</p>
+                                <a
+                                    href={metric.href}
+                                    className="inline-flex shrink-0 items-center gap-1 font-black uppercase underline underline-offset-2"
+                                >
+                                    Review <ArrowUpRight aria-hidden="true" className="h-3 w-3" />
+                                </a>
+                            </div>
                         ))}
                     </div>
+                )}
+                {operationalAlerts.length > 0 && (
+                    <section aria-label="Operational issues needing attention" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <div className="flex items-center gap-2 text-amber-900">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            <p className="text-[8px] font-black uppercase tracking-wide">Needs attention</p>
+                        </div>
+                        {operationalAlerts.map(alert => (
+                            <div key={alert.label} className="flex items-center justify-between gap-3 text-[8px]">
+                                <div className="min-w-0">
+                                    <p className="font-black text-amber-950">{alert.label}</p>
+                                    <p className="text-amber-800">{alert.detail}</p>
+                                </div>
+                                <a
+                                    href={alert.href}
+                                    className="inline-flex shrink-0 items-center gap-1 font-black uppercase text-amber-950 underline underline-offset-2"
+                                >
+                                    Review <ArrowUpRight aria-hidden="true" className="h-3 w-3" />
+                                </a>
+                            </div>
+                        ))}
+                    </section>
                 )}
                 {pulse && <p className="text-right text-[7px] font-bold uppercase text-slate-400">
                     Last checked {new Date(pulse.checkedAt).toLocaleTimeString()}
                 </p>}
+                <a
+                    href="/lord/launch"
+                    className="inline-flex items-center gap-1 text-[8px] font-black uppercase tracking-wide text-primary underline underline-offset-2"
+                >
+                    Open launch-readiness board <ArrowUpRight aria-hidden="true" className="h-3 w-3" />
+                </a>
 
                 <div className="pt-6 border-t border-slate-100 space-y-4">
                     <div className="flex justify-between items-center px-1">
