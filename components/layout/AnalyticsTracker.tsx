@@ -305,6 +305,9 @@ export default function AnalyticsTracker() {
                         void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_PRODUCT_BROWSED', { productId: Number(productId) });
                     }
                 }
+                void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_PAGE_VIEWED', {
+                    page_path: (pathname || '/').slice(0, 200)
+                });
 
                 const query = safeSearchTerm(searchParams?.get('q') || null);
                 if (query) {

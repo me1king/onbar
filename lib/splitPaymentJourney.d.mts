@@ -10,6 +10,18 @@ export interface SplitPaymentSessionJourney {
   attemptedVisitors: number;
   productBrowsers: number;
   failedStarts: number;
+  invites: SplitPaymentInviteJourney[];
+}
+
+export interface SplitPaymentInviteJourney {
+  inviteId: string;
+  recipientLabel: string;
+  linkOpens: number;
+  shareActions: number;
+  attemptedVisitors: number;
+  productBrowsers: number;
+  failedStarts: number;
+  pagesViewed: string[];
 }
 
 export function summarizeSplitPaymentJourney(events: SplitPaymentJourneyEvent[]): {

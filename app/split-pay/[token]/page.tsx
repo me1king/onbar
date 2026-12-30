@@ -57,11 +57,17 @@ export default function SplitPaymentPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  const [recipientLabel, setRecipientLabel] = useState('');
+  const [inviteId, setInviteId] = useState<string | null>(null);
   const [screenAssignment, setScreenAssignment] = useState<CheckoutScreenAssignment | null>(null);
   const conversionRequests = useRef(new Set<string>());
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const invite = params.get('invite');
+    if (invite && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(invite)) {
+      setInviteId(invite);
+    }
     const experimentId = params.get('screenExperiment');
     const variant = params.get('screenVariant');
     if (experimentId && /^[0-9a-f-]{36}$/i.test(experimentId) && (variant === 'A' || variant === 'B')) {
@@ -112,9 +118,9 @@ export default function SplitPaymentPage() {
       return;
     }
     if (summary?.analyticsSessionId) {
-      void beginSplitPaymentJourney(summary.analyticsSessionId);
+      void beginSplitPaymentJourney(summary.analyticsSessionId, inviteId);
     }
-  }, [analyticsEnabled, summary?.analyticsSessionId]);
+  }, [analyticsEnabled, inviteId, summary?.analyticsSessionId]);
 
   useEffect(() => {
     if (!token || !summary || !['active', 'refund_required'].includes(summary.sessionStatus)) return;
@@ -218,10 +224,27 @@ export default function SplitPaymentPage() {
   }
 
   async function shareLink() {
+    const label = recipientLabel.trim();
+    if (label.length > 40 || /[^\s@]+@[^\s@]+\.[^\s@]{2,}/i.test(label) || /(?:\+?254|0)(?:[\s()-]*\d){9}/.test(label)) {
+      setError('Use a first name or nickname only. Do not enter an email address or phone number.');
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setNotice('Payment link copied. Share it directly with the other people paying.');
-      void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_LINK_SHARED');
+      const newInviteId = uuidV4();
+      const link = new URL(window.location.href);
+      link.searchParams.set('invite', newInviteId);
+      await navigator.clipboard.writeText(link.toString());
+      const inviteName = label || `Invite ${newInviteId.slice(0, 8)}`;
+      setNotice(`Unique tracked link for ${inviteName} copied. Analytics appear in Admin → Finance → Split Payment Usage when the recipient consents to analytics.`);
+      void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_LINK_SHARED', {
+        split_payment_invite_id: newInviteId
+      });
+      void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_INVITE_CREATED', {
+        split_payment_invite_id: newInviteId,
+        ...(label ? { recipient_label: label } : {})
+      });
+      setRecipientLabel('');
+      setError('');
     } catch {
       setError('The browser blocked copying. Select and copy the payment link from the address bar.');
     }
@@ -261,8 +284,19 @@ export default function SplitPaymentPage() {
               <section className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                 <div className="flex items-start justify-between gap-3">
                   <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Order #{summary.orderId}</p><p className="mt-1 text-sm text-slate-600">One bill shared by everyone</p></div>
-                  <button onClick={() => void shareLink()} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"><Share2 size={16} /> Share</button>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                    <input
+                      value={recipientLabel}
+                      onChange={event => setRecipientLabel(event.target.value)}
+                      maxLength={40}
+                      aria-label="Recipient nickname for tracking"
+                      placeholder="Recipient nickname (optional)"
+                      className="min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                    <button onClick={() => void shareLink()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"><Share2 size={16} /> Copy unique link</button>
+                  </div>
                 </div>
+                <p className="text-xs text-slate-500">Each copy gets its own invite link. Use a first name or nickname only—never a phone number or email. Visit tracking is recorded only when the recipient consents to analytics.</p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Order total</p><p className="mt-1 text-xl font-black">{money(summary.totalKsh)}</p></div>
                   <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-800">Verified paid</p><p className="mt-1 text-xl font-black text-emerald-950">{money(summary.paidKsh)}</p></div>

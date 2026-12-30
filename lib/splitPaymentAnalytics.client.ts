@@ -8,15 +8,20 @@ const journeyLifetimeMs = 24 * 60 * 60 * 1000;
 type SplitPaymentJourneyEvent =
   | 'SPLIT_PAYMENT_LINK_OPENED'
   | 'SPLIT_PAYMENT_LINK_SHARED'
+  | 'SPLIT_PAYMENT_INVITE_CREATED'
   | 'SPLIT_PAYMENT_ATTEMPTED'
   | 'SPLIT_PAYMENT_ATTEMPT_FAILED'
+  | 'SPLIT_PAYMENT_PAGE_VIEWED'
   | 'SPLIT_PAYMENT_PRODUCT_BROWSED'
   | 'SPLIT_PAYMENT_CATEGORY_BROWSED';
 
 type JourneyContext = {
   sessionId: string;
+  inviteId?: string;
   expiresAt: number;
 };
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function analyticsEnabled() {
   return getLocalConsent().analytics && isBuiltInAnalyticsEnabled();
@@ -39,14 +44,19 @@ function readJourney(): JourneyContext | null {
     const context = parsed as Partial<JourneyContext>;
     if (
       typeof context.sessionId !== 'string'
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(context.sessionId)
+      || !uuidPattern.test(context.sessionId)
+      || (context.inviteId !== undefined && (typeof context.inviteId !== 'string' || !uuidPattern.test(context.inviteId)))
       || typeof context.expiresAt !== 'number'
       || context.expiresAt <= Date.now()
     ) {
       sessionStorage.removeItem(journeyStorageKey);
       return null;
     }
-    return { sessionId: context.sessionId, expiresAt: context.expiresAt };
+    return {
+      sessionId: context.sessionId,
+      ...(context.inviteId ? { inviteId: context.inviteId } : {}),
+      expiresAt: context.expiresAt
+    };
   } catch (error) {
     console.warn('[SplitPaymentAnalytics] Could not read the split journey context:', error);
     return null;
@@ -73,7 +83,10 @@ async function sendEvent(
         pageUrl,
         properties: {
           ...properties,
-          split_payment_session_id: context.sessionId
+          split_payment_session_id: context.sessionId,
+          ...(properties.split_payment_invite_id || !context.inviteId
+            ? {}
+            : { split_payment_invite_id: context.inviteId })
         }
       })
     });
@@ -96,20 +109,27 @@ export function clearSplitPaymentJourney() {
   }
 }
 
-export async function beginSplitPaymentJourney(sessionId: string) {
+export async function beginSplitPaymentJourney(sessionId: string, inviteId?: string | null) {
   if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
+    !uuidPattern.test(sessionId)
+    || (inviteId && !uuidPattern.test(inviteId))
     || !analyticsEnabled()
   ) {
     return false;
   }
-  const context = { sessionId, expiresAt: Date.now() + journeyLifetimeMs };
+  const context = {
+    sessionId,
+    ...(inviteId ? { inviteId } : {}),
+    expiresAt: Date.now() + journeyLifetimeMs
+  };
   try {
     sessionStorage.setItem(journeyStorageKey, JSON.stringify(context));
   } catch (error) {
     console.warn('[SplitPaymentAnalytics] Could not save the split journey context:', error);
   }
-  return sendEvent('SPLIT_PAYMENT_LINK_OPENED', context);
+  return sendEvent('SPLIT_PAYMENT_LINK_OPENED', context, inviteId
+    ? { split_payment_invite_id: inviteId }
+    : {});
 }
 
 export async function trackSplitPaymentJourneyEvent(

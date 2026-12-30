@@ -24,7 +24,6 @@ export async function GET() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: sessions, error: sessionsError, count: sessionCount } = await database.from('split_payment_sessions')
     .select('id,order_id,status,expires_at,created_at', { count: 'exact' })
-    .gte('created_at', since)
     .order('created_at', { ascending: false })
     .limit(200);
   if (sessionsError) {
@@ -102,7 +101,6 @@ export async function GET() {
   for (let offset = 0; offset < maximumMetricPayments; offset += metricsPageSize) {
     const { data, error } = await database.from('split_order_payments')
         .select('amount_ksh,status')
-        .gte('created_at', since)
         .order('created_at', { ascending: false })
         .range(offset, offset + metricsPageSize - 1);
     if (error) {
@@ -129,8 +127,10 @@ export async function GET() {
         .in('event_name', [
           'SPLIT_PAYMENT_LINK_OPENED',
           'SPLIT_PAYMENT_LINK_SHARED',
+          'SPLIT_PAYMENT_INVITE_CREATED',
           'SPLIT_PAYMENT_ATTEMPTED',
           'SPLIT_PAYMENT_ATTEMPT_FAILED',
+          'SPLIT_PAYMENT_PAGE_VIEWED',
           'SPLIT_PAYMENT_PRODUCT_BROWSED',
           'SPLIT_PAYMENT_CATEGORY_BROWSED'
         ])
@@ -207,7 +207,8 @@ export async function GET() {
             shareActions: journey?.shareActions || 0,
             attemptedVisitors: journey?.attemptedVisitors || 0,
             productBrowsers: journey?.productBrowsers || 0,
-            failedStarts: journey?.failedStarts || 0
+            failedStarts: journey?.failedStarts || 0,
+            invites: journey?.invites || []
           };
         })(),
         contributors: payments.map(payment => ({

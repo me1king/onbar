@@ -55,6 +55,16 @@ interface SplitPaymentReport {
             attemptedVisitors: number;
             productBrowsers: number;
             failedStarts: number;
+            invites: {
+                inviteId: string;
+                recipientLabel: string;
+                linkOpens: number;
+                shareActions: number;
+                attemptedVisitors: number;
+                productBrowsers: number;
+                failedStarts: number;
+                pagesViewed: string[];
+            }[];
         };
         contributors: {
             id: number;
@@ -253,9 +263,9 @@ export default function AdminReportsPage() {
             <Card id="split-payment-usage" className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                     <div>
-                        <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Payment adoption · last 30 days</p>
+                        <p className="text-xs font-black uppercase tracking-widest text-emerald-700">Verified contributions · all time</p>
                         <h2 className="mt-2 text-2xl font-black text-slate-950">Split payment usage</h2>
-                        <p className="mt-1 text-sm text-slate-500">See shared M-Pesa contributions and track partial refunds. Phone numbers are masked; refunds are issued outside OnBar and require a provider reference.</p>
+                        <p className="mt-1 text-sm text-slate-500">See confirmed M-Pesa money and contribution receipts, then track each recipient&apos;s unique link and consented browsing. Phone numbers are masked; refunds are issued outside OnBar and require a provider reference.</p>
                     </div>
                     <Button onClick={() => void fetchSplitPayments()} variant="outline" className="rounded-xl">
                         <RefreshCcw className={cn("mr-2 h-4 w-4", splitPaymentsLoading && "animate-spin")} /> Refresh
@@ -266,7 +276,7 @@ export default function AdminReportsPage() {
                 {!splitPaymentsLoading && splitPayments && (
                     <>
                         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-800">Confirmed money · last 30 days</p><p className="mt-1 text-2xl font-black text-emerald-950">{formatPrice(splitPayments.metrics.confirmedKsh)}</p></div>
+                            <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-800">Received · verified paid, all time</p><p className="mt-1 text-2xl font-black text-emerald-950">{formatPrice(splitPayments.metrics.confirmedKsh)}</p></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Paid contributions</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.paidContributions} / {splitPayments.metrics.contributionCount}</p></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Unique link opens</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.linkOpens}</p></div>
                             <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Share actions</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.linkShares}</p></div>
@@ -276,12 +286,12 @@ export default function AdminReportsPage() {
                             <div className="rounded-2xl bg-slate-50 p-4"><p className="text-xs font-bold uppercase text-slate-500">Browsed products/categories</p><p className="mt-1 text-2xl font-black">{splitPayments.metrics.productBrowsingVisitors}</p></div>
                         </div>
                         <p className="mt-4 text-xs leading-5 text-slate-500">
-                            Link opens and browsing count unique anonymous browsers that consented to analytics, not confirmed recipients. Share actions record copies from the payment page; they do not prove delivery. Open-to-attempt: {splitPayments.metrics.openToAttemptRate === null ? '—' : `${splitPayments.metrics.openToAttemptRate}%`}; product browse rate: {splitPayments.metrics.productBrowseRate === null ? '—' : `${splitPayments.metrics.productBrowseRate}%`}; pending prompts: {splitPayments.metrics.pendingContributions}; failed starts: {splitPayments.metrics.failedStartEvents}.
+                            Received money and contribution counts cover all recorded split payments. Link opens and browsing cover the last 30 days and count unique anonymous browsers who consented to analytics, not confirmed recipients. Share actions record copies; they do not prove delivery. Open-to-attempt: {splitPayments.metrics.openToAttemptRate === null ? '—' : `${splitPayments.metrics.openToAttemptRate}%`}; product browse rate: {splitPayments.metrics.productBrowseRate === null ? '—' : `${splitPayments.metrics.productBrowseRate}%`}; pending prompts: {splitPayments.metrics.pendingContributions}; failed starts: {splitPayments.metrics.failedStartEvents}.
                         </p>
                         {splitPayments.metrics.analyticsError && <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{splitPayments.metrics.analyticsError}</p>}
                         {(splitPayments.truncated || splitPayments.journeyAnalyticsTruncated) && <p className="mt-4 text-xs font-semibold text-amber-700">Some detailed or journey rows reached the reporting limit. Recent rows are shown; the counts above identify capped payment and event samples.</p>}
                         {splitPayments.sessions.length === 0
-                            ? <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No split payment activity in the last 30 days.</p>
+                            ? <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No split payment activity has been recorded.</p>
                             : <div className="mt-5 space-y-3">
                                 {splitPayments.sessions.map(order => (
                                     <details key={order.orderId} className="rounded-2xl border border-slate-200">
@@ -291,6 +301,20 @@ export default function AdminReportsPage() {
                                         </summary>
                                         <div className="border-t border-slate-100 px-4 py-3">
                                             <p className="mb-3 text-xs text-slate-500">Link journey: {order.journey.attemptedVisitors} browsers tried to pay · {order.journey.productBrowsers} browsed products/categories · {order.journey.failedStarts} failed payment starts.</p>
+                                            {order.journey.invites.length > 0 && (
+                                                <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
+                                                    <p className="mb-2 text-xs font-black uppercase tracking-wide text-emerald-900">Recipient link journeys</p>
+                                                    <div className="space-y-2">
+                                                        {order.journey.invites.map(invite => (
+                                                            <div key={invite.inviteId} className="rounded-lg bg-white p-3 text-xs">
+                                                                <p className="font-bold text-slate-900">{invite.recipientLabel || `Invite ${invite.inviteId.slice(0, 8)}`} · {invite.linkOpens} opens · {invite.attemptedVisitors} payment attempts</p>
+                                                                <p className="mt-1 text-slate-600">{invite.productBrowsers} browsed products/categories · {invite.failedStarts} failed starts</p>
+                                                                {invite.pagesViewed.length > 0 && <p className="mt-1 break-words text-slate-500">Pages viewed: {invite.pagesViewed.join(' · ')}</p>}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
                                             {order.contributors.length === 0
                                                 ? <p className="text-sm text-slate-500">No contributions started.</p>
                                                 : <div className="divide-y divide-slate-100">
