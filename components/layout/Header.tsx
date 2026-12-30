@@ -672,10 +672,11 @@ export default function Header({ initialSettings }: { initialSettings?: StoreSet
             </div>
 
             <Link
-              href="/cart"
+              href="/checkout"
               data-cart-motion-target="cart"
               className="relative p-1.5 max-[430px]:p-1 sm:p-2 rounded-full hover:bg-slate-50 transition-all duration-200 group active:scale-95"
-              aria-label="Shopping Cart"
+              aria-label="Go to checkout"
+              title="Go to checkout"
             >
               <ShoppingCart className="h-6 w-6 max-[430px]:h-5 max-[430px]:w-5 max-[360px]:h-5 max-[360px]:w-5 text-slate-600 group-hover:text-primary transition-colors" />
               {cartCount > 0 && (

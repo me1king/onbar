@@ -204,6 +204,15 @@ export default function VendorOnboardingPage() {
     setWhatsappDraft(selectedLead?.whatsapp || '');
   }, [selectedLead?.id, selectedLead?.phone, selectedLead?.whatsapp]);
 
+  useEffect(() => {
+    if (!selectedLead) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedId(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedLead]);
+
   const loadPipeline = useCallback(async (keepSelection = true) => {
     setLoading(true);
     setError(null);
@@ -523,8 +532,11 @@ export default function VendorOnboardingPage() {
   };
   const messagePhone = selectedLead?.whatsapp || selectedLead?.phone || '';
   const messageName = selectedLead?.owner_name || 'there';
+  const whatsappInviteMessage = selectedLead
+    ? `Hi ${messageName}, we’d love to help ${selectedLead.business_name} get set up with Online Bar.\n\nStart your secure onboarding here: ${inviteHref || 'Please contact our team to request your private onboarding link.'}\n\nUse the link to fill in or review your business, contact, store and delivery-area details. You can save your progress and return using the same link. It expires in 7 days.\n\nAfter you submit, our team will review the application and help complete setup. Once approved and your store is live, customers within your delivery area will be able to discover your online store and place orders.\n\n${modeNames[onboardingMode]} Submitting the application does not activate the store automatically. Reply here if you need help.`
+    : '';
   const messageHref = selectedLead
-    ? `https://wa.me/${messagePhone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${messageName}, here is the private Online Bar onboarding link for ${selectedLead.business_name}: ${inviteHref || 'Please contact our team to request your link.'} ${modeNames[onboardingMode]} You can save progress and return using this link. It expires after 7 days. Submitting an application does not activate the store; our team will review it and tell you the next steps.`)}`
+    ? `https://wa.me/${messagePhone.replace(/\D/g, '')}?text=${encodeURIComponent(whatsappInviteMessage)}`
     : '';
   const next = selectedLead ? nextStage(selectedLead.stage) : null;
   const stageBlocked = selectedLead?.stage === 'phone_approved' && !selectedLead.visit_scheduled_at;
@@ -687,11 +699,21 @@ export default function VendorOnboardingPage() {
             </section>;
           })}
         </div>}
-        {selectedLead && <Card className="border-slate-200 bg-white p-5 text-slate-800 shadow-sm">
+        {selectedLead && <div
+          className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-slate-950/50 p-3 sm:items-center sm:p-6"
+          onClick={() => setSelectedId(null)}
+        >
+          <Card
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vendor-lead-detail-title"
+            onClick={event => event.stopPropagation()}
+            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl overflow-y-auto border-slate-200 bg-white p-5 text-slate-800 shadow-xl sm:max-h-[calc(100dvh-3rem)]"
+          >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-emerald-800">{typeLabel(selectedLead.vendor_type)} · {stageLabel(selectedLead.stage)}</div>
-              <h2 className="mt-1 text-xl font-semibold text-slate-950">{selectedLead.business_name}</h2>
+              <h2 id="vendor-lead-detail-title" className="mt-1 text-xl font-semibold text-slate-950">{selectedLead.business_name}</h2>
               <p className="mt-1 text-sm text-slate-600">{selectedLead.owner_name || 'Contact name not listed'} · {selectedLead.area}</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -701,7 +723,7 @@ export default function VendorOnboardingPage() {
                   <Link2 className="mr-2 h-4 w-4" /> {selectedLead.invite_expires_at && new Date(selectedLead.invite_expires_at).getTime() > Date.now() ? 'Reissue private link' : 'Create private link'}
                 </Button>
               )}
-              {inviteHref && (selectedLead.whatsapp || selectedLead.phone) && <a href={messageHref} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-md border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50">Open WhatsApp</a>}
+              {inviteHref && (selectedLead.whatsapp || selectedLead.phone) && <a href={messageHref} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-md border border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50">Review WhatsApp invite</a>}
               {selectedLead.vendor_type !== 'rider' && selectedLead.stage !== 'live' && !selectedLead.invite_application_id && (
                 <Button type="button" variant="outline" disabled={working || !sharedDraftsReady} onClick={() => void copySpecificOnboardingLink()} className="h-9 border-slate-300 px-3 text-sm text-slate-700 hover:bg-slate-50">
                   <Copy className="mr-2 h-4 w-4" /> {inviteHref ? 'Copy onboarding link' : 'Create & copy link'}
@@ -966,7 +988,8 @@ export default function VendorOnboardingPage() {
               {!events.length && <p className="text-xs text-slate-500">No activity recorded yet.</p>}
             </div>
           </section>
-        </Card>}
+          </Card>
+        </div>}
       </> : <>
         <Card className="overflow-x-auto border-slate-200 bg-white p-4 text-slate-800 shadow-sm">
           <h2 className="mb-3 font-semibold text-slate-950">Lead ledger</h2>

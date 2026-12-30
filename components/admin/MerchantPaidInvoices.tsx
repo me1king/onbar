@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CreditCard, Loader2, Search } from 'lucide-react';
+import { CreditCard, Eye, Loader2, Search, X } from 'lucide-react';
 
 type PaidInvoice = {
   id: string;
@@ -46,6 +46,16 @@ export default function MerchantPaidInvoices() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [selectedInvoice, setSelectedInvoice] = useState<PaidInvoice | null>(null);
+
+  useEffect(() => {
+    if (!selectedInvoice) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedInvoice(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [selectedInvoice]);
 
   useEffect(() => {
     let active = true;
@@ -153,6 +163,7 @@ export default function MerchantPaidInvoices() {
                   <th className="p-3">Method / reference</th>
                   <th className="p-3">Paid at</th>
                   <th className="p-3">Coverage</th>
+                  <th className="p-3"><span className="sr-only">Invoice details</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -183,6 +194,16 @@ export default function MerchantPaidInvoices() {
                         {invoice.currentPaidPeriod ? 'Current' : 'Historical'}
                       </span>
                     </td>
+                    <td className="p-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInvoice(invoice)}
+                        aria-label={`View details for invoice ${invoice.invoiceNumber}`}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-bold text-slate-700 transition hover:border-primary hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <Eye size={15} /> Details
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -190,6 +211,64 @@ export default function MerchantPaidInvoices() {
           </div>
         )}
       </section>
+
+      {selectedInvoice && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={event => {
+            if (event.target === event.currentTarget) setSelectedInvoice(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="merchant-invoice-details-title"
+            className="max-h-[min(85dvh,48rem)] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-7"
+          >
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">Paid subscription invoice</p>
+                <h2 id="merchant-invoice-details-title" className="mt-1 text-2xl font-black text-slate-950">
+                  {selectedInvoice.invoiceNumber}
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">{selectedInvoice.businessName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedInvoice(null)}
+                aria-label="Close invoice details"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <X size={20} />
+              </button>
+            </header>
+
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              {[
+                ['Amount paid', currency.format(selectedInvoice.amountKes)],
+                ['Invoice type', selectedInvoice.invoiceType.replace(/_/g, ' ')],
+                ['Plan', selectedInvoice.plan?.replace(/_/g, ' ') || '—'],
+                ['Payment method', selectedInvoice.paymentMethod?.replace(/_/g, ' ') || '—'],
+                ['Paid at', new Date(selectedInvoice.paidAt).toLocaleString('en-KE')],
+                ['Billing period', selectedInvoice.periodStart && selectedInvoice.periodEnd
+                  ? `${selectedInvoice.periodStart} – ${selectedInvoice.periodEnd}`
+                  : 'One-time'],
+                ['Coverage', selectedInvoice.currentPaidPeriod ? 'Currently covered' : 'Historical payment'],
+                ['Merchant code', selectedInvoice.merchantCode || '—'],
+                ['Payment reference', selectedInvoice.paymentReferenceSuffix
+                  ? `••••${selectedInvoice.paymentReferenceSuffix}`
+                  : 'Not recorded'],
+                ['Enrollment ID', selectedInvoice.enrollmentId || '—']
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-2xl bg-slate-50 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+                  <p className="mt-1 break-words text-sm font-semibold capitalize text-slate-900">{value}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
