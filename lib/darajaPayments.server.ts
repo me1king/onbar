@@ -156,12 +156,12 @@ function baseUrl(environment: DarajaEnvironment) {
     : 'https://sandbox.safaricom.co.ke';
 }
 
-async function getAccessToken(credentials: DarajaCredentials) {
+async function getAccessToken(credentials: DarajaCredentials, signal?: AbortSignal) {
   const auth = Buffer.from(`${credentials.consumerKey}:${credentials.consumerSecret}`).toString('base64');
   const response = await fetch(`${baseUrl(credentials.environment)}/oauth/v1/generate?grant_type=client_credentials`, {
     headers: { Authorization: `Basic ${auth}` },
     cache: 'no-store',
-    signal: AbortSignal.timeout(15000)
+    signal: signal ?? AbortSignal.timeout(15000)
   });
   const result = await response.json() as { access_token?: string };
   if (!response.ok || typeof result.access_token !== 'string' || !result.access_token) {
@@ -170,8 +170,8 @@ async function getAccessToken(credentials: DarajaCredentials) {
   return result.access_token;
 }
 
-export async function verifyDarajaCredentials(credentials: DarajaCredentials) {
-  await getAccessToken(credentials);
+export async function verifyDarajaCredentials(credentials: DarajaCredentials, signal?: AbortSignal) {
+  await getAccessToken(credentials, signal);
 }
 
 function darajaTimestamp() {
