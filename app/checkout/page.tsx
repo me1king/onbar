@@ -34,6 +34,7 @@ import { ChristmasLoader } from "@/components/christmas/ChristmasAnimations";
 import { isChristmasMomentEnabled } from "@/lib/christmasMode";
 import EmptyCartSuggestions from "@/components/checkout/EmptyCartSuggestions";
 import { readJsonResponse } from "@/lib/readJsonResponse";
+import { capturePostHogEvent } from "@/lib/posthogAnalytics";
 
 const LocationPicker = dynamic(() => import("@/components/profile/LocationPicker"), {
     ssr: false,
@@ -98,6 +99,7 @@ declare global {
 
 function CheckoutContent() {
   const { cart, clearCart, removeFromCart, updateQuantity } = useCart();
+  const checkoutStartedTracked = useRef(false);
   const [checkoutScreenAssignment, setCheckoutScreenAssignment] = useState<CheckoutScreenAssignment>({
     experimentId: null,
     variant: 'A',
@@ -695,6 +697,21 @@ function CheckoutContent() {
   const totalSavings = discount + pointsDiscount + deliverySavings + buyTwoGetOneSavings;
   const originalTotal = grossSubtotal + deliveryFee;
   const total = subtotal + payableDeliveryFee - discount - pointsDiscount;
+  useEffect(() => {
+    const trackCheckoutStarted = () => {
+      if (checkoutStartedTracked.current || cart.length === 0) return;
+      if (!capturePostHogEvent('checkout_started', {
+        total: Math.round(total),
+        currency: 'KES',
+        item_count: cart.reduce((count, item) => count + item.quantity, 0)
+      })) return;
+      checkoutStartedTracked.current = true;
+    };
+
+    trackCheckoutStarted();
+    window.addEventListener('ob-consent-updated', trackCheckoutStarted);
+    return () => window.removeEventListener('ob-consent-updated', trackCheckoutStarted);
+  }, [cart, total]);
   const checkoutNeedsDeliveryLocation = /estate|delivery zone|delivery area|delivery fee|delivery pin|gps pin/i
     .test(checkoutStatus.message);
 
