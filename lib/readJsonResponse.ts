@@ -7,6 +7,10 @@ export async function readJsonResponse<T>(response: Response, endpointLabel: str
     try {
         return JSON.parse(body) as T;
     } catch {
-        throw new Error(`${endpointLabel} returned invalid JSON (HTTP ${response.status}).`);
+        const plainText = body.trim().replace(/\s+/g, ' ');
+        const safePlainText = plainText.length <= 200 && !/[<>]/.test(plainText)
+            ? `: ${plainText}`
+            : '';
+        throw new Error(`${endpointLabel} returned a non-JSON response (HTTP ${response.status})${safePlainText}.`);
     }
 }

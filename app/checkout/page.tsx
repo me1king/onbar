@@ -33,6 +33,7 @@ import DeliveryPushPreferences from "@/components/profile/DeliveryPushPreference
 import { ChristmasLoader } from "@/components/christmas/ChristmasAnimations";
 import { isChristmasMomentEnabled } from "@/lib/christmasMode";
 import EmptyCartSuggestions from "@/components/checkout/EmptyCartSuggestions";
+import { readJsonResponse } from "@/lib/readJsonResponse";
 
 const LocationPicker = dynamic(() => import("@/components/profile/LocationPicker"), {
     ssr: false,
@@ -953,6 +954,7 @@ function CheckoutContent() {
     setCheckoutStatus({ type: "processing", message: "Submitting your order..." });
 
     let submittedOrderId: number | null = null;
+    let orderResponseWasSuccessful = false;
     try {
       const client = supabase;
       if (!client) throw new Error('Database connection was lost. Your order was not submitted.');
@@ -1042,7 +1044,8 @@ function CheckoutContent() {
           signal: AbortSignal.timeout(15000),
           body: JSON.stringify(checkoutRequest)
       }), 16000, 'The order service did not respond within 15 seconds. Your order may still be processing; check Orders before retrying to avoid a duplicate.');
-      const orderResult = await orderResponse.json() as {
+      orderResponseWasSuccessful = orderResponse.ok;
+      const orderResult = await readJsonResponse<{
           error?: string;
           code?: string;
           stockIssue?: {
@@ -1061,7 +1064,7 @@ function CheckoutContent() {
           paymentStarted?: boolean;
           replayed?: boolean;
           splitPaymentUrl?: string;
-      };
+      }>(orderResponse, 'Order service');
       if (!orderResponse.ok || !orderResult.orderId || typeof orderResult.total !== 'number') {
           if (orderResult.code === 'STOCK_UNAVAILABLE' && orderResult.stockIssue) {
             setUnavailableItem(orderResult.stockIssue);
@@ -1140,7 +1143,10 @@ function CheckoutContent() {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ reference: response.reference })
                         });
-                        const verificationResult = await verification.json() as { error?: string };
+                        const verificationResult = await readJsonResponse<{ error?: string }>(
+                          verification,
+                          'Payment verification service'
+                        );
                         if (!verification.ok) {
                             throw new Error(verificationResult.error || 'Server-side payment verification failed.');
                         }
@@ -1186,6 +1192,8 @@ function CheckoutContent() {
           : err.message || "An unexpected error occurred.";
         const message = submittedOrderId
           ? `${baseMessage} Order #${submittedOrderId} has already been saved. Do not place it again; contact support for help completing payment.`
+          : orderResponseWasSuccessful
+          ? `${baseMessage} The order may have been saved; check Orders before retrying to avoid a duplicate.`
           : baseMessage;
         if (submittedOrderId) setPlacedOrderId(submittedOrderId);
         setCheckoutStatus({ type: "error", message });
