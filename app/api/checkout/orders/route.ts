@@ -357,6 +357,13 @@ function isVisible(product: ProductRow) {
     && !hiddenStatuses.has(String(product.status || '').trim().toLowerCase());
 }
 
+function checkoutIdempotencyUnavailableResponse() {
+  return NextResponse.json({
+    error: 'Checkout is temporarily unavailable. No order was submitted; please contact support and try again later.',
+    code: 'CHECKOUT_IDEMPOTENCY_NOT_INSTALLED'
+  }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(request: Request) {
   const configuration = getDatabase();
   if (!configuration) {
@@ -413,11 +420,11 @@ export async function POST(request: Request) {
         console.error('[CheckoutOrder] Could not look up an idempotent checkout:', existingOrderError);
         const missingMigration = ['42703', 'PGRST204'].includes(existingOrderError.code || '')
           || /idempotency_key|idempotency_fingerprint/i.test(existingOrderError.message);
-        return NextResponse.json({
-          error: missingMigration
-            ? 'Checkout retry protection is not installed yet. Apply supabase/CHECKOUT_IDEMPOTENCY_MIGRATION.sql.'
-            : 'The existing checkout could not be verified. Please try again.'
-        }, { status: 503 });
+        return missingMigration
+          ? checkoutIdempotencyUnavailableResponse()
+          : NextResponse.json({
+            error: 'The existing checkout could not be verified. Please try again.'
+          }, { status: 503 });
       }
       if (!existingOrder) return null;
       if (existingOrder.idempotency_fingerprint !== requestFingerprint) {
@@ -1028,9 +1035,7 @@ export async function POST(request: Request) {
       if (orderError && (['42703', 'PGRST204'].includes(orderError.code || '')
         || /idempotency_key|idempotency_fingerprint/i.test(orderError.message))) {
         console.error('[CheckoutOrder] Checkout idempotency migration is missing:', orderError);
-        return NextResponse.json({
-          error: 'Checkout retry protection is not installed yet. Apply supabase/CHECKOUT_IDEMPOTENCY_MIGRATION.sql.'
-        }, { status: 503 });
+        return checkoutIdempotencyUnavailableResponse();
       }
       console.error('[CheckoutOrder] Could not create order:', orderError);
       return NextResponse.json({ error: 'The order could not be saved. Please try again.' }, { status: 503 });
