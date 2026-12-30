@@ -1,5 +1,7 @@
-import { redirect } from 'next/navigation';
+'use client';
+
+import ReportsPage from '@/app/admin/(dashboard)/reports/page';
 
 export default function LordReportsPage() {
-  redirect('/admin/reports#split-payment-usage');
+  return <ReportsPage />;
 }
