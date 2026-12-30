@@ -2,33 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionCookie } from '@/lib/adminAuth';
 import { canAccessRoute, getAdminLandingPath } from '@/lib/engines/identityEngine';
-import { isPublicSiteLocked, parsePublicLaunchGate } from '@/lib/publicLaunchGate';
-
-const launchGateExemptPaths = [
-  '/tickets/confirmation',
-  '/merchant/onboarding',
-  '/merchant/documents',
-  '/api/merchant-applications',
-  '/api/merchant-onboarding-invite',
-  '/rider',
-  '/api/rider',
-  '/api/mpesa/rider-delivery-callback',
-  '/launch-countdown',
-  '/api/settings',
-  '/api/ticketing/wallet',
-  '/api/ticketing/email',
-  '/api/ticketing/message',
-  '/api/ticketing/theme',
-  '/api/payhero/ticketing',
-  '/api/paystack/webhook',
-  '/api/webhooks',
-  '/api/health',
-  '/api/ready',
-  '/api/public-launch-gate',
-  '/auth/reset-password',
-  '/api/cron/payment-reconciliation',
-  '/api/admin'
-];
+import { isPublicLaunchGateExemptPath, isPublicSiteLocked, parsePublicLaunchGate } from '@/lib/publicLaunchGate';
 
 const retiredApiPaths = [
   '/api/games',
@@ -56,16 +30,6 @@ const retiredPageRedirects = [
 
 function matchesPath(pathname: string, path: string) {
   return pathname === path || pathname.startsWith(`${path}/`);
-}
-
-function isLaunchGateExemptPath(pathname: string) {
-  return launchGateExemptPaths.some(path => matchesPath(pathname, path))
-    || pathname === '/lord'
-    || pathname.startsWith('/lord/')
-    || pathname === '/admin'
-    || pathname.startsWith('/admin/')
-    || pathname === '/supplier'
-    || pathname.startsWith('/supplier/');
 }
 
 function isPublicAssetPath(pathname: string) {
@@ -257,7 +221,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(destination, 308);
   }
 
-  if (!isLaunchGateExemptPath(pathname) && !isPublicAssetPath(pathname)) {
+  if (!isPublicLaunchGateExemptPath(pathname) && !isPublicAssetPath(pathname)) {
     let locked = false;
     try {
       locked = isPublicSiteLocked(await readPublicLaunchGate());

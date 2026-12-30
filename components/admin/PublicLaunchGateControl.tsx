@@ -92,7 +92,7 @@ export default function PublicLaunchGateControl() {
           </p>
           <h2 id="public-launch-gate-title" className="mt-2 text-xl font-black text-slate-950">Public-site launch gate</h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            When enabled, public pages and storefront APIs stay closed until release. Admin access and essential payment callbacks remain available.
+            When enabled, the public catalog stays closed until release. Existing carts can still reach checkout, complete payment, and view order status.
           </p>
           <p role={error ? 'alert' : 'status'} className={`mt-3 text-xs font-semibold ${error ? 'text-rose-700' : 'text-emerald-700'}`}>
             {error || notice || (loading ? 'Loading launch status…' : isLocked
