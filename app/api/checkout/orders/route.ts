@@ -25,6 +25,7 @@ import {
   isTagTreatRewardCode,
   validateTagTreatReward
 } from '@/lib/tagTreat.server';
+import { isMissingCheckoutIdempotencySchema } from '@/lib/checkoutReadiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -357,13 +358,6 @@ function isVisible(product: ProductRow) {
     && !hiddenStatuses.has(String(product.status || '').trim().toLowerCase());
 }
 
-function checkoutIdempotencyUnavailableResponse() {
-  return NextResponse.json({
-    error: 'Checkout is temporarily unavailable. No order was submitted; please contact support and try again later.',
-    code: 'CHECKOUT_IDEMPOTENCY_NOT_INSTALLED'
-  }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
-}
-
 export async function POST(request: Request) {
   const configuration = getDatabase();
   if (!configuration) {
@@ -405,26 +399,31 @@ export async function POST(request: Request) {
 
     const { database } = configuration;
     const requestFingerprint = createCheckoutRequestFingerprint({ ...body, userId }, configuration.idempotencySecret);
+    let idempotencyStorageAvailable = true;
     const splitShareToken = body.splitPayment
       ? createHmac('sha256', configuration.idempotencySecret)
         .update(`split-share:${idempotencyKey}`)
         .digest('hex')
       : null;
     const getIdempotentOrderResponse = async () => {
+      if (!idempotencyStorageAvailable) return null;
       const { data: existingOrder, error: existingOrderError } = await database
         .from('orders')
         .select('id,idempotency_fingerprint,total_price,payment_method,checkout_request_id,status')
         .eq('idempotency_key', idempotencyKey)
         .maybeSingle();
       if (existingOrderError) {
+        if (isMissingCheckoutIdempotencySchema(existingOrderError)) {
+          idempotencyStorageAvailable = false;
+          console.warn('[CheckoutOrder] Retry protection is not installed; continuing without database-backed idempotency.', {
+            code: existingOrderError.code
+          });
+          return null;
+        }
         console.error('[CheckoutOrder] Could not look up an idempotent checkout:', existingOrderError);
-        const missingMigration = ['42703', 'PGRST204'].includes(existingOrderError.code || '')
-          || /idempotency_key|idempotency_fingerprint/i.test(existingOrderError.message);
-        return missingMigration
-          ? checkoutIdempotencyUnavailableResponse()
-          : NextResponse.json({
-            error: 'The existing checkout could not be verified. Please try again.'
-          }, { status: 503 });
+        return NextResponse.json({
+          error: 'The existing checkout could not be verified. Please try again.'
+        }, { status: 503 });
       }
       if (!existingOrder) return null;
       if (existingOrder.idempotency_fingerprint !== requestFingerprint) {
@@ -970,7 +969,7 @@ export async function POST(request: Request) {
         : null
     ].filter(Boolean);
     const tagTreatCustomerKey = createTagTreatCustomerKey(body.customerPhone);
-    const orderPayload = {
+    let orderPayload = {
       user_id: userId,
       session_id: body.sessionId,
       analytics_session_id: body.analyticsSessionId,
@@ -1005,8 +1004,10 @@ export async function POST(request: Request) {
       gift_message: body.giftMessage,
       gift_recipient: body.giftRecipient,
       gift_occasion: body.giftOccasion,
-      idempotency_key: idempotencyKey,
-      idempotency_fingerprint: requestFingerprint,
+      ...(idempotencyStorageAvailable ? {
+        idempotency_key: idempotencyKey,
+        idempotency_fingerprint: requestFingerprint
+      } : {}),
       note: noteParts.join(' | '),
       ...(tagTreatCustomerKey
         ? { tag_treat_customer_key: tagTreatCustomerKey }
@@ -1021,6 +1022,26 @@ export async function POST(request: Request) {
       console.warn('[CheckoutOrder] Tag & Treat migration is not installed; continuing without pilot assignment.');
       const { tag_treat_customer_key: ignoredTagTreatKey, ...legacyOrderPayload } = orderPayload;
       void ignoredTagTreatKey;
+      orderPayload = legacyOrderPayload;
+      orderResult = await database.from('orders')
+        .insert(legacyOrderPayload)
+        .select('id')
+        .single();
+    }
+    if (orderResult.error && isMissingCheckoutIdempotencySchema(orderResult.error)
+      && idempotencyStorageAvailable) {
+      idempotencyStorageAvailable = false;
+      console.warn('[CheckoutOrder] Retry protection columns are unavailable; retrying order creation without them.', {
+        code: orderResult.error.code
+      });
+      const {
+        idempotency_key: ignoredIdempotencyKey,
+        idempotency_fingerprint: ignoredFingerprint,
+        ...legacyOrderPayload
+      } = orderPayload;
+      void ignoredIdempotencyKey;
+      void ignoredFingerprint;
+      orderPayload = legacyOrderPayload;
       orderResult = await database.from('orders')
         .insert(legacyOrderPayload)
         .select('id')
@@ -1031,11 +1052,6 @@ export async function POST(request: Request) {
       if (orderError?.code === '23505') {
         const concurrentReplay = await getIdempotentOrderResponse();
         if (concurrentReplay) return concurrentReplay;
-      }
-      if (orderError && (['42703', 'PGRST204'].includes(orderError.code || '')
-        || /idempotency_key|idempotency_fingerprint/i.test(orderError.message))) {
-        console.error('[CheckoutOrder] Checkout idempotency migration is missing:', orderError);
-        return checkoutIdempotencyUnavailableResponse();
       }
       console.error('[CheckoutOrder] Could not create order:', orderError);
       return NextResponse.json({ error: 'The order could not be saved. Please try again.' }, { status: 503 });

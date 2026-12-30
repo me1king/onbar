@@ -1,3 +1,5 @@
+-- Optional Supabase-specific retry protection.
+-- Checkout can run without this migration, but ambiguous retries may create duplicate orders.
 BEGIN;
 
 DO $$

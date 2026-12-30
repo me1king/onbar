@@ -7,6 +7,11 @@ export interface CheckoutReadinessCheck {
   detail: string;
 }
 
+export function isMissingCheckoutIdempotencySchema(error: { message?: string | null } | null | undefined) {
+  return typeof error?.message === 'string'
+    && /idempotency_key|idempotency_fingerprint/i.test(error.message);
+}
+
 export function summarizeCheckoutReadiness(checks: CheckoutReadinessCheck[]) {
   const blockers = checks.filter(check => check.status === 'blocked');
   const warnings = checks.filter(check => check.status === 'warning');
