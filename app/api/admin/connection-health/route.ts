@@ -117,9 +117,21 @@ async function buildCheckoutReadiness(
     };
   }
 
-  const [ordersSchema, idempotencyReadiness, orderItemsSchema, paymentHistory, settingsResult, connectionChecks] = await Promise.all([
+  const [
+    ordersSchema,
+    orderAttributionSchema,
+    idempotencyReadiness,
+    orderItemsSchema,
+    paymentHistory,
+    settingsResult,
+    connectionChecks
+  ] = await Promise.all([
     database.from('orders')
       .select('id,checkout_request_id,total_price,payment_method,status')
+      .limit(0)
+      .abortSignal(AbortSignal.timeout(8_000)),
+    database.from('orders')
+      .select('analytics_session_id,attribution_id,last_touch_source,last_touch_medium,last_touch_campaign,last_touch_id,last_touch_content')
       .limit(0)
       .abortSignal(AbortSignal.timeout(8_000)),
     database.rpc('checkout_idempotency_is_ready')
@@ -166,6 +178,14 @@ async function buildCheckoutReadiness(
     idempotencyNotReady
       ? 'Database-backed retry protection is not installed. Checkout can still submit orders, but a repeated submission after a timeout may create a duplicate. Apply supabase/CHECKOUT_IDEMPOTENCY_MIGRATION.sql to enable this protection.'
       : 'Database-backed retry protection is installed.'
+  );
+  addCheck(
+    'order-campaign-attribution',
+    'Campaign attribution metadata',
+    orderAttributionSchema.error ? 'warning' : 'ready',
+    orderAttributionSchema.error
+      ? 'Campaign attribution columns are missing. Orders can still be saved, but campaign attribution will be omitted. Apply supabase/CUSTOMER_CAMPAIGN_ATTRIBUTION_MIGRATION.sql to restore it.'
+      : 'Order campaign attribution fields are available.'
   );
   addCheck(
     'order-items-schema',

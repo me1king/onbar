@@ -25,7 +25,10 @@ import {
   isTagTreatRewardCode,
   validateTagTreatReward
 } from '@/lib/tagTreat.server';
-import { isMissingCheckoutIdempotencySchema } from '@/lib/checkoutReadiness';
+import {
+  getMissingOptionalOrderAttributionColumn,
+  isMissingCheckoutIdempotencySchema
+} from '@/lib/checkoutReadiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -1018,32 +1021,36 @@ export async function POST(request: Request) {
       .insert(orderPayload)
       .select('id')
       .single();
-    if (orderResult.error && /tag_treat_customer_key/i.test(orderResult.error.message)) {
-      console.warn('[CheckoutOrder] Tag & Treat migration is not installed; continuing without pilot assignment.');
-      const { tag_treat_customer_key: ignoredTagTreatKey, ...legacyOrderPayload } = orderPayload;
-      void ignoredTagTreatKey;
-      orderPayload = legacyOrderPayload;
+    while (orderResult.error) {
+      const error = orderResult.error;
+      if (/tag_treat_customer_key/i.test(error.message)
+        && Reflect.deleteProperty(orderPayload, 'tag_treat_customer_key')) {
+        console.warn('[CheckoutOrder] Tag & Treat migration is not installed; continuing without pilot assignment.');
+      } else if (isMissingCheckoutIdempotencySchema(error) && idempotencyStorageAvailable) {
+        idempotencyStorageAvailable = false;
+        const {
+          idempotency_key: ignoredIdempotencyKey,
+          idempotency_fingerprint: ignoredFingerprint,
+          ...legacyOrderPayload
+        } = orderPayload;
+        void ignoredIdempotencyKey;
+        void ignoredFingerprint;
+        orderPayload = legacyOrderPayload;
+        console.warn('[CheckoutOrder] Retry protection columns are unavailable; retrying order creation without them.', {
+          code: error.code
+        });
+      } else {
+        const missingAttributionColumn = getMissingOptionalOrderAttributionColumn(error);
+        if (!missingAttributionColumn
+          || !Object.prototype.hasOwnProperty.call(orderPayload, missingAttributionColumn)
+          || !Reflect.deleteProperty(orderPayload, missingAttributionColumn)) break;
+        console.warn('[CheckoutOrder] Campaign attribution column is unavailable; retrying without it.', {
+          column: missingAttributionColumn
+        });
+      }
+
       orderResult = await database.from('orders')
-        .insert(legacyOrderPayload)
-        .select('id')
-        .single();
-    }
-    if (orderResult.error && isMissingCheckoutIdempotencySchema(orderResult.error)
-      && idempotencyStorageAvailable) {
-      idempotencyStorageAvailable = false;
-      console.warn('[CheckoutOrder] Retry protection columns are unavailable; retrying order creation without them.', {
-        code: orderResult.error.code
-      });
-      const {
-        idempotency_key: ignoredIdempotencyKey,
-        idempotency_fingerprint: ignoredFingerprint,
-        ...legacyOrderPayload
-      } = orderPayload;
-      void ignoredIdempotencyKey;
-      void ignoredFingerprint;
-      orderPayload = legacyOrderPayload;
-      orderResult = await database.from('orders')
-        .insert(legacyOrderPayload)
+        .insert(orderPayload)
         .select('id')
         .single();
     }

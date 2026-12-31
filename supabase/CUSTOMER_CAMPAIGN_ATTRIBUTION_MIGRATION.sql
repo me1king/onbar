@@ -1,5 +1,6 @@
 -- Consent-gated first- and last-touch attribution and aggregate campaign spend reporting.
 -- Run after FINAL_ESTABLISHMENT_SQL.sql and LIVE_CUSTOMER_JOURNEY_MIGRATION.sql.
+-- Checkout can save orders without these optional attribution columns, but attribution data will be omitted.
 
 BEGIN;
 

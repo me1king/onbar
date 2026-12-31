@@ -15,7 +15,12 @@ new Function('module', 'exports', 'require', compiled)(
   compiledModule.exports,
   require
 );
-const { isMissingCheckoutIdempotencySchema, summarizeCheckoutReadiness } = compiledModule.exports;
+const {
+  getMissingOptionalOrderAttributionColumn,
+  getMissingPostgrestColumn,
+  isMissingCheckoutIdempotencySchema,
+  summarizeCheckoutReadiness
+} = compiledModule.exports;
 
 test('checkout readiness is blocked when any required check fails', () => {
   const result = summarizeCheckoutReadiness([
@@ -62,4 +67,37 @@ test('checkout recognizes only missing idempotency columns as optional schema ga
     message: "column orders.customer_phone does not exist"
   }), false);
   assert.equal(isMissingCheckoutIdempotencySchema(null), false);
+});
+
+test('checkout identifies missing columns reported by the PostgREST schema cache', () => {
+  assert.deepEqual(getMissingPostgrestColumn({
+    code: 'PGRST204',
+    message: "Could not find the 'analytics_session_id' column of 'orders' in the schema cache"
+  }), {
+    column: 'analytics_session_id',
+    table: 'orders'
+  });
+  assert.equal(getMissingPostgrestColumn({
+    code: 'PGRST204',
+    message: 'A different PostgREST error'
+  }), null);
+  assert.equal(getMissingPostgrestColumn({
+    code: '23502',
+    message: "Could not find the 'analytics_session_id' column of 'orders' in the schema cache"
+  }), null);
+});
+
+test('checkout treats campaign attribution fields as optional when their migration is missing', () => {
+  assert.equal(getMissingOptionalOrderAttributionColumn({
+    code: 'PGRST204',
+    message: "Could not find the 'analytics_session_id' column of 'orders' in the schema cache"
+  }), 'analytics_session_id');
+  assert.equal(getMissingOptionalOrderAttributionColumn({
+    code: 'PGRST204',
+    message: "Could not find the 'customer_phone' column of 'orders' in the schema cache"
+  }), null);
+  assert.equal(getMissingOptionalOrderAttributionColumn({
+    code: 'PGRST204',
+    message: "Could not find the 'last_touch_source' column of 'customer_sessions' in the schema cache"
+  }), null);
 });
