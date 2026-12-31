@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Share2 } from 'lucide-react';
 import { getLocalConsent } from '@/lib/consentService';
@@ -162,9 +162,17 @@ export default function SplitPaymentPage() {
       });
   }, [screenAssignment, summary]);
 
-  const pendingContributions = useMemo(() => summary?.contributors
-    .filter(contributor => ['initializing', 'pending', 'unknown'].includes(contributor.status))
-    .length || 0, [summary]);
+  const startingContributions = summary?.contributors
+    .filter(contributor => contributor.status === 'initializing') || [];
+  const pendingContributions = summary?.contributors
+    .filter(contributor => contributor.status === 'pending') || [];
+  const unconfirmedContributions = summary?.contributors
+    .filter(contributor => contributor.status === 'unknown') || [];
+  const sumContributionAmounts = (contributors: Contributor[]) =>
+    contributors.reduce((sum, contributor) => sum + contributor.amountKsh, 0);
+  const startingKsh = sumContributionAmounts(startingContributions);
+  const pendingPromptKsh = sumContributionAmounts(pendingContributions);
+  const unconfirmedKsh = sumContributionAmounts(unconfirmedContributions);
 
   async function submitPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,14 +196,20 @@ export default function SplitPaymentPage() {
           amountKsh: Number(amount)
         })
       });
-      const result = await response.json() as { message?: string; error?: string };
+      const result = await response.json() as {
+        message?: string;
+        error?: string;
+        paymentStatus?: string;
+      };
       if (!response.ok && response.status !== 202) {
         void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_ATTEMPT_FAILED', {
           httpStatus: response.status
         });
         throw new Error(result.error || 'Could not start this payment.');
       }
-      setNotice(result.message || `Check your phone for the ${summary.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt.`);
+      setNotice(result.paymentStatus === 'unknown'
+        ? ''
+        : result.message || `Check your phone for the ${summary.provider === 'PayHero' ? 'PayHero' : 'Safaricom'} M-Pesa prompt.`);
       if (response.ok || response.status === 202) {
         setPayerName('');
         setPhone('');
@@ -261,7 +275,7 @@ export default function SplitPaymentPage() {
     if (value === 'paid') return 'Payment confirmed';
     if (value === 'pending') return 'Waiting for M-Pesa confirmation';
     if (value === 'initializing') return 'Starting payment prompt';
-    if (value === 'unknown') return 'Confirmation pending — do not retry';
+    if (value === 'unknown') return 'Prompt status unconfirmed — do not retry';
     if (value === 'failed') return 'Payment failed';
     if (value === 'review') return 'Needs payment review';
     return statusLabel(value);
@@ -312,7 +326,7 @@ export default function SplitPaymentPage() {
                     aria-valuemin={0}
                     aria-valuemax={summary.totalKsh}
                     aria-valuenow={summary.paidKsh}
-                    aria-valuetext={`${money(summary.paidKsh)} verified; ${money(summary.reservedKsh)} pending; ${money(summary.remainingKsh)} still to pay`}
+                    aria-valuetext={`${money(summary.paidKsh)} verified; ${money(pendingPromptKsh)} prompt pending; ${money(unconfirmedKsh)} status unconfirmed; ${money(summary.remainingKsh)} still to pay`}
                     className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200"
                   >
                     <div className="h-full bg-emerald-600 transition-all duration-500" style={{ width: `${paidProgress}%` }} />
@@ -320,13 +334,16 @@ export default function SplitPaymentPage() {
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
                     <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-600" /> Verified {money(summary.paidKsh)}</span>
-                    <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-500" /> Prompt pending {money(summary.reservedKsh)}</span>
+                    {startingKsh > 0 && <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-400" /> Request processing {money(startingKsh)}</span>}
+                    {pendingPromptKsh > 0 && <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-500" /> Prompt pending {money(pendingPromptKsh)}</span>}
+                    {unconfirmedKsh > 0 && <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500" /> Status unconfirmed {money(unconfirmedKsh)}</span>}
                     <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-300" /> Balance {money(summary.remainingKsh)}</span>
                   </div>
                 </div>
-                {summary.reservedKsh > 0 && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">{money(summary.reservedKsh)} is in a pending M-Pesa prompt and reserved against the balance. Do not send another payment while it is pending.</p>}
+                {pendingPromptKsh > 0 && <p className="rounded-xl bg-blue-50 p-3 text-sm text-blue-900">{money(pendingPromptKsh)} has a confirmed M-Pesa prompt in progress and is reserved against the balance. Do not send another payment while it is pending.</p>}
+                {unconfirmedKsh > 0 && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">We could not confirm whether the {summary.provider === 'PayHero' ? 'PayHero' : 'M-Pesa'} prompt was sent for {money(unconfirmedKsh)}. Check the payer&apos;s phone and do not submit this contribution again until its status is confirmed or support clears it.</p>}
                 <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
-                  <span>{pendingContributions} pending contribution{pendingContributions === 1 ? '' : 's'}</span>
+                  <span>{startingContributions.length} processing · {pendingContributions.length} prompt pending · {unconfirmedContributions.length} unconfirmed</span>
                   <span>{summary.provider === 'PayHero' ? 'PayHero M-Pesa' : 'Safaricom M-Pesa'}</span>
                   <span>Payment window ends {new Date(summary.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                 </div>

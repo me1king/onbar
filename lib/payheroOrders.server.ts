@@ -14,6 +14,17 @@ type PayHeroResponse = {
   external_reference?: string;
 };
 
+function getPayHeroErrorDetail(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const value = payload as Record<string, unknown>;
+  const detail = [value.message, value.error_description, value.error, value.detail, value.code]
+    .find(candidate => typeof candidate === 'string' && candidate.trim());
+  if (typeof detail !== 'string') return null;
+  return detail
+    .replace(/(?:\+?254|0)(?:[\s()-]*\d){9}/g, '[phone number]')
+    .slice(0, 240);
+}
+
 function getPayHeroConfiguration() {
   const token = process.env.PAYHERO_AUTH_TOKEN?.trim();
   const channelId = Number(process.env.PAYHERO_CHANNEL_ID);
@@ -93,7 +104,11 @@ export async function initializePayHeroOrderPayment(input: {
     reference: result.reference,
     checkoutRequestId: result.CheckoutRequestID
   })) {
-    throw new Error(`PayHero could not confirm the M-Pesa request (${response.status}).`);
+    const providerDetail = getPayHeroErrorDetail(payload);
+    throw new Error(
+      `PayHero could not confirm the M-Pesa request (HTTP ${response.status})`
+      + (providerDetail ? `: ${providerDetail}` : '.')
+    );
   }
   return {
     reference: result.reference,
