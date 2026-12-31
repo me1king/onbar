@@ -234,8 +234,7 @@ export default function SplitPaymentPage() {
       const link = new URL(window.location.href);
       link.searchParams.set('invite', newInviteId);
       await navigator.clipboard.writeText(link.toString());
-      const inviteName = label || `Invite ${newInviteId.slice(0, 8)}`;
-      setNotice(`Unique tracked link for ${inviteName} copied. Analytics appear in Admin → Finance → Split Payment Usage when the recipient consents to analytics.`);
+      setNotice('Payment link copied. Share it with the person contributing to the bill.');
       void trackSplitPaymentJourneyEvent('SPLIT_PAYMENT_LINK_SHARED', {
         split_payment_invite_id: newInviteId
       });
