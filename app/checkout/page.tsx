@@ -105,6 +105,7 @@ function CheckoutContent() {
     variant: 'A',
     inExperiment: false
   });
+  const [checkoutGlobalOfferEnabled, setCheckoutGlobalOfferEnabled] = useState(true);
   const [checkoutScreenReady, setCheckoutScreenReady] = useState(false);
   const [alcoholAgeConfirmed, setAlcoholAgeConfirmed] = useState(false);
   const cartContainsAlcohol = cart.some(item => isAlcoholProduct(item));
@@ -122,6 +123,7 @@ function CheckoutContent() {
         variant: 'A',
         inExperiment: false
       };
+      let globalOfferEnabled = true;
       try {
         const response = await fetch('/api/checkout/screen-experiment', {
           cache: 'no-store',
@@ -131,6 +133,7 @@ function CheckoutContent() {
         if (!response.ok || !result.experiment) {
           throw new Error(result.error || 'Checkout screen configuration could not be loaded.');
         }
+        globalOfferEnabled = result.experiment.buyTwoGetOneEnabled;
         let analyticsConsent = false;
         let visitorId = '';
         if (result.experiment.mode === 'test') {
@@ -148,6 +151,7 @@ function CheckoutContent() {
         console.error('[CheckoutExperiment] Could not resolve checkout screen:', error);
       }
       if (!active) return;
+      setCheckoutGlobalOfferEnabled(globalOfferEnabled);
       setCheckoutScreenAssignment(assignment);
       if (assignment.inExperiment && assignment.experimentId) {
         const exposureKey = `ob_checkout_screen_exposure:${assignment.experimentId}`;
@@ -651,7 +655,7 @@ function CheckoutContent() {
       ? resolveLegacyDeliveryQuote(coords.lat, coords.lng, settings.shipping)
       : null;
   const grossSubtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const buyTwoGetOneEnabled = checkoutScreenAssignment.variant === 'B';
+  const buyTwoGetOneEnabled = checkoutGlobalOfferEnabled && checkoutScreenAssignment.variant === 'B';
   const buyTwoGetOneSavings = buyTwoGetOneEnabled
     ? cart.reduce((sum, item) => {
       if (item.addons?.length || item.engraving || item.engraving_fee || item.gift_packaging_fee) return sum;
@@ -1008,6 +1012,7 @@ function CheckoutContent() {
           : null,
         checkoutScreenExperimentId: checkoutScreenAssignment.experimentId,
         checkoutScreenVariant: checkoutScreenAssignment.variant,
+        checkoutBuyTwoGetOneEnabled: buyTwoGetOneEnabled,
         checkoutScreenVisitorId: localStorage.getItem('ob_checkout_experiment_visitor_id')
           || localStorage.getItem('ob_anonymous_id'),
         deliveryZoneId: selectedZone?.id || null,

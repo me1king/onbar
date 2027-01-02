@@ -59,10 +59,15 @@ test('the buy-two-get-one offer is restricted to the new screen or assigned B te
   assert.equal(isCheckoutBuyTwoGetOneEligible(experiment, experiment.experimentId, 'A', visitorId), false);
   assert.equal(isCheckoutBuyTwoGetOneEligible(experiment, 'different-experiment', 'B', visitorId), false);
   assert.equal(isCheckoutBuyTwoGetOneEligible({ ...experiment, mode: 'new' }, null, 'B', ''), true);
+  assert.equal(isCheckoutBuyTwoGetOneEligible({ ...experiment, buyTwoGetOneEnabled: false }, experiment.experimentId, 'B', visitorId), false);
+  assert.equal(isCheckoutBuyTwoGetOneEligible({ ...experiment, mode: 'new', buyTwoGetOneEnabled: false }, null, 'B', ''), false);
 });
 
 test('experiment configuration rejects invalid modes, rollout levels, and incomplete tests', () => {
   assert.equal(parseCheckoutScreenExperimentConfig(experiment)?.mode, 'test');
+  assert.equal(parseCheckoutScreenExperimentConfig(experiment)?.buyTwoGetOneEnabled, true);
+  assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, buyTwoGetOneEnabled: false })?.buyTwoGetOneEnabled, false);
+  assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, buyTwoGetOneEnabled: 'off' }), null);
   assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, rolloutPercent: 3 }), null);
   assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, experimentId: null }), null);
   assert.equal(parseCheckoutScreenExperimentConfig({ ...experiment, mode: 'other' }), null);

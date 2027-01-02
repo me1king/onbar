@@ -15,6 +15,7 @@ export interface CheckoutScreenExperimentConfig {
   mode: CheckoutScreenMode;
   rolloutPercent: typeof CHECKOUT_SCREEN_ROLLOUT_OPTIONS[number];
   startedAt: string | null;
+  buyTwoGetOneEnabled: boolean;
 }
 
 export interface CheckoutScreenAssignment {
@@ -41,7 +42,8 @@ export const DEFAULT_CHECKOUT_SCREEN_EXPERIMENT: CheckoutScreenExperimentConfig 
   experimentId: null,
   mode: 'current',
   rolloutPercent: 5,
-  startedAt: null
+  startedAt: null,
+  buyTwoGetOneEnabled: true
 };
 
 export function parseCheckoutScreenExperimentConfig(value: unknown): CheckoutScreenExperimentConfig | null {
@@ -52,12 +54,14 @@ export function parseCheckoutScreenExperimentConfig(value: unknown): CheckoutScr
   if (raw.experimentId !== null && (typeof raw.experimentId !== 'string'
     || !/^[0-9a-f-]{36}$/i.test(raw.experimentId))) return null;
   if (raw.startedAt !== null && (typeof raw.startedAt !== 'string' || !Number.isFinite(Date.parse(raw.startedAt)))) return null;
+  if (raw.buyTwoGetOneEnabled !== undefined && typeof raw.buyTwoGetOneEnabled !== 'boolean') return null;
   if (raw.mode === 'test' && (!raw.experimentId || !raw.startedAt)) return null;
   return {
     experimentId: raw.experimentId as string | null,
     mode: raw.mode,
     rolloutPercent: raw.rolloutPercent as CheckoutScreenExperimentConfig['rolloutPercent'],
-    startedAt: raw.startedAt as string | null
+    startedAt: raw.startedAt as string | null,
+    buyTwoGetOneEnabled: raw.buyTwoGetOneEnabled !== false
   };
 }
 
@@ -95,6 +99,7 @@ export function isCheckoutBuyTwoGetOneEligible(
   variant: CheckoutScreenVariant,
   visitorId: string
 ) {
+  if (config.buyTwoGetOneEnabled === false) return false;
   if (variant !== 'B') return false;
   if (config.mode === 'new') return true;
   if (config.mode !== 'test' || !config.experimentId || experimentId !== config.experimentId) return false;

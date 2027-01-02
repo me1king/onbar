@@ -41,6 +41,7 @@ export default function CheckoutScreenExperimentPanel() {
   const [data, setData] = useState<ExperimentData | null>(null);
   const [mode, setMode] = useState<CheckoutScreenMode>('current');
   const [rolloutPercent, setRolloutPercent] = useState<number>(5);
+  const [buyTwoGetOneEnabled, setBuyTwoGetOneEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,6 +59,7 @@ export default function CheckoutScreenExperimentPanel() {
       setData(result);
       setMode(result.experiment.mode);
       setRolloutPercent(result.experiment.rolloutPercent);
+      setBuyTwoGetOneEnabled(result.experiment.buyTwoGetOneEnabled);
     } catch (cause) {
       console.error('[CheckoutExperiment] Admin load failed:', cause);
       setError(cause instanceof Error ? cause.message : 'Checkout experiment data could not be loaded.');
@@ -73,7 +75,11 @@ export default function CheckoutScreenExperimentPanel() {
     return () => window.clearInterval(interval);
   }, [load, mode]);
 
-  async function save(nextMode: CheckoutScreenMode) {
+  async function save(
+    nextMode: CheckoutScreenMode,
+    nextBuyTwoGetOneEnabled = buyTwoGetOneEnabled,
+    nextRolloutPercent = rolloutPercent
+  ) {
     setBusy(true);
     setError('');
     setNotice('');
@@ -81,19 +87,25 @@ export default function CheckoutScreenExperimentPanel() {
       const response = await fetch('/api/admin/checkout-screen-experiment', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: nextMode, rolloutPercent })
+        body: JSON.stringify({
+          mode: nextMode,
+          rolloutPercent: nextRolloutPercent,
+          buyTwoGetOneEnabled: nextBuyTwoGetOneEnabled
+        })
       });
       const result = await response.json() as { experiment?: CheckoutScreenExperimentConfig; error?: string };
       if (!response.ok || !result.experiment) {
         throw new Error(result.error || 'Checkout experiment settings could not be saved.');
       }
       setMode(result.experiment.mode);
+      setRolloutPercent(result.experiment.rolloutPercent);
+      setBuyTwoGetOneEnabled(result.experiment.buyTwoGetOneEnabled);
       setData(previous => previous ? { ...previous, experiment: result.experiment as CheckoutScreenExperimentConfig } : previous);
       setNotice(nextMode === 'test'
-        ? `A/B test started for ${rolloutPercent}% of analytics-consented checkout visitors.`
+        ? `A/B test started for ${result.experiment.rolloutPercent}% of analytics-consented checkout visitors.${result.experiment.buyTwoGetOneEnabled ? ' Buy 2, get 1 is enabled.' : ' Buy 2, get 1 is disabled.'}`
         : nextMode === 'new'
-          ? 'The new checkout screen is now selected for everyone.'
-          : 'The current checkout screen is now selected for everyone.');
+          ? `The new checkout screen is now selected for everyone. Buy 2, get 1 is ${result.experiment.buyTwoGetOneEnabled ? 'enabled' : 'disabled'}.`
+          : `The current checkout screen is now selected for everyone. Buy 2, get 1 is ${result.experiment.buyTwoGetOneEnabled ? 'enabled' : 'disabled'}.`);
       await load(true);
     } catch (cause) {
       console.error('[CheckoutExperiment] Admin save failed:', cause);
@@ -109,7 +121,7 @@ export default function CheckoutScreenExperimentPanel() {
         <div>
           <p className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-primary"><Activity size={15} /> Live checkout screen test</p>
           <h2 className="mt-2 text-2xl font-black">Compare both checkout screens</h2>
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">A is the existing checkout. B adds a free-delivery progress bar and a same-product Buy 2, Get 1 offer alongside the new layout. Compare confirmed revenue as well as conversion; test traffic is split evenly inside your rollout cap.</p>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">A is the existing checkout. B adds a free-delivery progress bar and can show the same-product Buy 2, Get 1 offer when enabled. Compare confirmed revenue as well as conversion; test traffic is split evenly inside your rollout cap.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="rounded-xl" onClick={() => void load()} disabled={loading || busy}>
@@ -154,6 +166,33 @@ export default function CheckoutScreenExperimentPanel() {
               {CHECKOUT_SCREEN_ROLLOUT_OPTIONS.map(percent => <option key={percent} value={percent}>{percent}% of eligible visitors</option>)}
             </select>
             <p className="mt-2 text-xs leading-5 text-slate-500">At 1%, about half see each screen. Assignment stays consistent during a test. Changing the rollout while a test is active starts a fresh test and resets its results. Visitors without analytics consent keep seeing A and aren&apos;t measured.</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+            <label htmlFor="checkout-bogo-enabled" className="flex items-start gap-3 text-sm">
+              <input
+                id="checkout-bogo-enabled"
+                type="checkbox"
+                checked={buyTwoGetOneEnabled}
+                onChange={event => setBuyTwoGetOneEnabled(event.target.checked)}
+                disabled={busy || loading}
+                className="mt-0.5 h-4 w-4 accent-emerald-600"
+              />
+              <span>
+                <span className="block font-bold">Enable Buy 2, Get 1 Free globally</span>
+                <span className="mt-1 block text-xs leading-5 text-slate-500">When off, the offer and its discount are removed from checkout for everyone.</span>
+              </span>
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-xl"
+              onClick={() => {
+                if (data) void save(data.experiment.mode, buyTwoGetOneEnabled, data.experiment.rolloutPercent);
+              }}
+              disabled={busy || loading || data?.experiment.buyTwoGetOneEnabled === buyTwoGetOneEnabled}
+            >
+              Save offer setting
+            </Button>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" className="rounded-xl" onClick={() => void save(mode)} disabled={busy || loading}>

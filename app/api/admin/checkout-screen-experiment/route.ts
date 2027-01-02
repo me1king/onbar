@@ -121,6 +121,9 @@ export async function PUT(request: Request) {
   if (!CHECKOUT_SCREEN_ROLLOUT_OPTIONS.includes(body.rolloutPercent as CheckoutScreenExperimentConfig['rolloutPercent'])) {
     return NextResponse.json({ error: 'Choose a rollout of 1%, 5%, 10%, 25%, or 50%.' }, { status: 400 });
   }
+  if (body.buyTwoGetOneEnabled !== undefined && typeof body.buyTwoGetOneEnabled !== 'boolean') {
+    return NextResponse.json({ error: 'Choose whether the Buy 2, Get 1 offer is enabled.' }, { status: 400 });
+  }
 
   const loaded = await loadExperiment(access.database);
   if (loaded.error || !loaded.experiment) {
@@ -134,6 +137,9 @@ export async function PUT(request: Request) {
   const experiment: CheckoutScreenExperimentConfig = {
     mode: body.mode,
     rolloutPercent: body.rolloutPercent as CheckoutScreenExperimentConfig['rolloutPercent'],
+    buyTwoGetOneEnabled: body.buyTwoGetOneEnabled === undefined
+      ? loaded.experiment.buyTwoGetOneEnabled
+      : body.buyTwoGetOneEnabled,
     experimentId: body.mode === 'test'
       ? continuingTest && loaded.experiment.experimentId
         ? loaded.experiment.experimentId

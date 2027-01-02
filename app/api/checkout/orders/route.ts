@@ -59,6 +59,7 @@ type CheckoutBody = {
   checkoutScreenExperimentId: string | null;
   checkoutScreenVariant: 'A' | 'B' | null;
   checkoutScreenVisitorId: string | null;
+  checkoutBuyTwoGetOneEnabled?: boolean;
   deliveryZoneId: string | null;
   coordinates: { lat: number; lng: number } | null;
   deliveryBuilding: string | null;
@@ -190,6 +191,7 @@ function readBody(value: unknown): CheckoutBody | null {
     checkoutScreenExperimentId,
     checkoutScreenVariant,
     checkoutScreenVisitorId,
+    checkoutBuyTwoGetOneEnabled,
     deliveryZoneId,
     coordinates,
     deliveryBuilding,
@@ -255,6 +257,7 @@ function readBody(value: unknown): CheckoutBody | null {
       && checkoutScreenVariant !== 'A' && checkoutScreenVariant !== 'B')
     || (checkoutScreenVisitorId !== null && checkoutScreenVisitorId !== undefined
       && (typeof checkoutScreenVisitorId !== 'string' || checkoutScreenVisitorId.length > 160))
+    || (checkoutBuyTwoGetOneEnabled !== undefined && typeof checkoutBuyTwoGetOneEnabled !== 'boolean')
     || (deliveryZoneId !== null && typeof deliveryZoneId !== 'string')
     || typeof usePoints !== 'boolean'
     || typeof isGift !== 'boolean'
@@ -328,6 +331,7 @@ function readBody(value: unknown): CheckoutBody | null {
       ? checkoutScreenVariant
       : null,
     checkoutScreenVisitorId: normalizedCheckoutVisitorId,
+    ...(typeof checkoutBuyTwoGetOneEnabled === 'boolean' ? { checkoutBuyTwoGetOneEnabled } : {}),
     deliveryZoneId: typeof deliveryZoneId === 'string' && deliveryZoneId.trim() ? deliveryZoneId.trim() : null,
     coordinates: coordinate,
     deliveryBuilding: building as string | null,
@@ -508,7 +512,11 @@ export async function POST(request: Request) {
         body.checkoutScreenVariant || 'A',
         body.checkoutScreenVisitorId || ''
       ));
-    if (body.checkoutScreenVariant === 'B' && !buyTwoGetOneEnabled) {
+    if ((typeof body.checkoutBuyTwoGetOneEnabled === 'boolean'
+      && body.checkoutBuyTwoGetOneEnabled !== buyTwoGetOneEnabled)
+      || (body.checkoutScreenVariant === 'B'
+        && checkoutExperimentConfig?.buyTwoGetOneEnabled !== false
+        && !buyTwoGetOneEnabled)) {
       return NextResponse.json({
         error: 'The checkout offer changed while you were checking out. Refresh the page to see the current total.',
         code: 'CHECKOUT_OFFER_CHANGED'
