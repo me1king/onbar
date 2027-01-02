@@ -58,6 +58,8 @@ interface DeliveryOrder {
   delivery_landmark: string | null;
   delivery_instructions: string | null;
   delivery_eta_minutes: number | null;
+  delivery_eta_updated_at: string | null;
+  delivered_at: string | null;
   latitude: number | string | null;
   longitude: number | string | null;
   rider_name: string | null;
@@ -92,20 +94,85 @@ interface DeliveryEvent {
   to_status: string;
   actor_type: string;
   actor_id: string | null;
+  metadata?: { label?: unknown; details?: unknown } | null;
   created_at: string;
+}
+
+interface DeliveryIssue {
+  id: number;
+  order_id: number;
+  label: string;
+  details: string | null;
+  actor_id: string | null;
+  created_at: string;
+}
+
+interface DeliveryAttempt {
+  id: number;
+  order_id: number;
+  rider_phone: string;
+  attempt_number: number;
+  arrived_at: string;
+  completed_at: string | null;
+  failure_reason: string | null;
+  failure_details: string | null;
+  resolution_status: 'open';
+  scheduled_at: string | null;
+}
+
+interface DeliveryProof {
+  id: number;
+  order_id: number;
+  attempt_number: number;
+  rider_phone: string;
+  completed_at: string;
+  url: string;
+}
+
+interface ResolutionDraft {
+  action: 'retry' | 'reschedule' | 'reassign';
+  scheduledAt: string;
+  riderPhone: string;
+  reason: string;
+}
+
+interface DeliveryException {
+  id: string;
+  orderId: number;
+  attemptId?: number;
+  isEtaDelay?: boolean;
+  title: string;
+  detail: string;
+  createdAt: string | null;
+  riderPhone: string | null;
 }
 
 interface DeliveryPayload {
   orders: DeliveryOrder[];
   riders: DeliveryRider[];
   activity: DeliveryEvent[];
+  issues: DeliveryIssue[];
+  attempts: DeliveryAttempt[];
+  attemptsWarning: string | null;
+  proofs: DeliveryProof[];
+  proofsWarning: string | null;
   activityWarning: string | null;
+  issuesWarning: string | null;
+  etaMetricsWarning: string | null;
+  attemptMetricsWarning: string | null;
   metrics: {
     waitingDispatch: number;
     inTransit: number;
     verifiedOnlineRiders: number;
     freshRiderLocations: number;
     completedDeliveries: number;
+    etaOnTimePercent: number | null;
+    etaCompletedWithData: number | null;
+    etaTrackedCount: number | null;
+    etaMissingCount: number | null;
+    firstAttemptSuccessPercent: number | null;
+    firstAttemptCompletedWithData: number | null;
+    firstAttemptSuccessCount: number | null;
   };
   updatedAt: string;
 }
@@ -118,6 +185,25 @@ interface ActiveDeliveryRoute {
   durationMinutes: number;
   encodedPolyline: string;
   calculatedAt: string;
+}
+
+interface MultiStopRoutePlan {
+  riderName: string;
+  riderPhone: string;
+  origin: { latitude: number; longitude: number };
+  stops: Array<{
+    orderId: number;
+    customerName: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  }>;
+  provider: 'osrm';
+  distanceKm: number;
+  durationMinutes: number;
+  encodedPolyline: string;
+  calculatedAt: string;
+  suggestionType: 'road_time_heuristic';
 }
 
 interface DispatchCandidate {
@@ -148,7 +234,7 @@ interface DispatchPayload {
   error?: string;
 }
 
-type QueueFilter = 'active' | 'dispatch' | 'completed' | 'all';
+type QueueFilter = 'active' | 'dispatch' | 'exceptions' | 'completed' | 'all';
 
 function statusTone(status: string) {
   if (status === 'Delivered') return 'border-emerald-200 bg-emerald-50 text-emerald-700';
@@ -207,6 +293,14 @@ function getAddress(order: DeliveryOrder) {
   ].filter(Boolean).join(' · ') || 'Delivery address not recorded';
 }
 
+function validCoordinates(latitude: number | string | null, longitude: number | string | null) {
+  if (latitude == null || longitude == null) return false;
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  return Number.isFinite(lat) && lat >= -90 && lat <= 90
+    && Number.isFinite(lng) && lng >= -180 && lng <= 180;
+}
+
 export default function DeliveryOpsPage() {
   const [data, setData] = React.useState<DeliveryPayload | null>(null);
   const [dispatchJobs, setDispatchJobs] = React.useState<DispatchJob[]>([]);
@@ -222,8 +316,19 @@ export default function DeliveryOpsPage() {
   const [activeRoute, setActiveRoute] = React.useState<ActiveDeliveryRoute | null>(null);
   const [routeLoadingOrder, setRouteLoadingOrder] = React.useState<number | null>(null);
   const [routeError, setRouteError] = React.useState<string | null>(null);
+  const [routePlan, setRoutePlan] = React.useState<MultiStopRoutePlan | null>(null);
+  const [routePlanRiderPhone, setRoutePlanRiderPhone] = React.useState('');
+  const [routePlanOrderIds, setRoutePlanOrderIds] = React.useState<number[]>([]);
+  const [routePlanLoading, setRoutePlanLoading] = React.useState(false);
+  const [routePlanError, setRoutePlanError] = React.useState<string | null>(null);
   const [actionOrder, setActionOrder] = React.useState<number | null>(null);
   const [override, setOverride] = React.useState<Record<number, { phone: string; reason: string }>>({});
+  const [resolutionDrafts, setResolutionDrafts] = React.useState<Record<number, ResolutionDraft>>({});
+  const [resolutionBusyId, setResolutionBusyId] = React.useState<number | null>(null);
+  const [delayNoticeOrder, setDelayNoticeOrder] = React.useState<number | null>(null);
+  const [batchReviewOpen, setBatchReviewOpen] = React.useState(false);
+  const [batchAssigning, setBatchAssigning] = React.useState(false);
+  const [batchResult, setBatchResult] = React.useState<string | null>(null);
 
   const refresh = React.useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
@@ -283,6 +388,27 @@ export default function DeliveryOpsPage() {
       setRouteLoadingOrder(null);
     }
   }, []);
+
+  const planMultiStopRoute = React.useCallback(async () => {
+    setRoutePlanError(null);
+    setRoutePlan(null);
+    setRoutePlanLoading(true);
+    try {
+      const response = await fetch('/api/admin/delivery/route-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ riderPhone: routePlanRiderPhone, orderIds: routePlanOrderIds })
+      });
+      const result = await response.json() as MultiStopRoutePlan & { error?: string };
+      if (!response.ok) throw new Error(result.error || 'Could not plan this rider’s route.');
+      setRoutePlan(result);
+    } catch (cause) {
+      setRoutePlan(null);
+      setRoutePlanError(cause instanceof Error ? cause.message : 'Could not plan this rider’s route.');
+    } finally {
+      setRoutePlanLoading(false);
+    }
+  }, [routePlanOrderIds, routePlanRiderPhone]);
 
   const assignRider = React.useCallback(async (
     job: DispatchJob,
@@ -360,8 +486,230 @@ export default function DeliveryOpsPage() {
     }
   }, [refresh]);
 
+  const readyBatchJobs = React.useMemo(() => dispatchJobs
+    .filter(job => job.fulfillment.ready && job.recommendedRider)
+    .slice(0, 10), [dispatchJobs]);
+
+  const assignReadyBatch = React.useCallback(async () => {
+    if (!readyBatchJobs.length) return;
+    setBatchAssigning(true);
+    setBatchResult(null);
+    setNotice(null);
+    let assigned = 0;
+    let customerNoticeFailures = 0;
+    const failures: string[] = [];
+    for (const job of readyBatchJobs) {
+      try {
+        const response = await fetch('/api/admin/dispatch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: job.id, mode: 'automatic' })
+        });
+        const result = await response.json() as { error?: string };
+        if (!response.ok) {
+          failures.push(`#${job.id}: ${result.error || 'assignment revalidation failed'}`);
+          continue;
+        }
+        assigned += 1;
+        try {
+          const notificationResponse = await fetch('/api/admin/notify-customer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId: job.id, status: 'Dispatched' })
+          });
+          if (!notificationResponse.ok) customerNoticeFailures += 1;
+        } catch (notificationError) {
+          console.error('[DeliveryOps] Batch assignment customer notification failed:', notificationError);
+          customerNoticeFailures += 1;
+        }
+      } catch (assignmentError) {
+        failures.push(`#${job.id}: ${assignmentError instanceof Error ? assignmentError.message : 'assignment request failed'}`);
+      }
+    }
+    await refresh(true);
+    const summary = [
+      `Assigned ${assigned} of ${readyBatchJobs.length} reviewed orders.`,
+      failures.length ? `${failures.length} assignment(s) were skipped or failed: ${failures.slice(0, 3).join('; ')}.` : '',
+      customerNoticeFailures ? `Customer updates failed for ${customerNoticeFailures} assigned order(s).` : ''
+    ].filter(Boolean).join(' ');
+    setBatchResult(summary);
+    setNotice({ type: failures.length || customerNoticeFailures ? 'error' : 'success', text: summary });
+    setBatchReviewOpen(false);
+    setBatchAssigning(false);
+  }, [readyBatchJobs, refresh]);
+
+  const resolveAttempt = React.useCallback(async (attempt: DeliveryAttempt) => {
+    const draft = resolutionDrafts[attempt.id] || { action: 'retry', scheduledAt: '', riderPhone: '', reason: '' };
+    if (draft.reason.trim().length < 8) {
+      setNotice({ type: 'error', text: 'Enter an audit reason of at least 8 characters before resolving this issue.' });
+      return;
+    }
+    if (draft.action === 'reschedule'
+      && (!draft.scheduledAt || !Number.isFinite(Date.parse(draft.scheduledAt)) || Date.parse(draft.scheduledAt) <= Date.now())) {
+      setNotice({ type: 'error', text: 'Choose a future date and time for the rescheduled attempt.' });
+      return;
+    }
+    setResolutionBusyId(attempt.id);
+    setNotice(null);
+    try {
+      const response = await fetch('/api/admin/delivery/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          attemptId: attempt.id,
+          action: draft.action,
+          ...(draft.action === 'reschedule' ? { scheduledAt: new Date(draft.scheduledAt).toISOString() } : {}),
+          ...(draft.action === 'reassign' ? { riderPhone: draft.riderPhone } : {}),
+          reason: draft.reason.trim()
+        })
+      });
+      const result = await response.json() as { resolved?: boolean; warning?: string; error?: string };
+      if (!response.ok || !result.resolved) throw new Error(result.error || 'Delivery issue could not be resolved.');
+      setNotice({
+        type: result.warning ? 'error' : 'success',
+        text: result.warning || `Delivery issue resolved: ${draft.action}.`
+      });
+      await refresh(true);
+    } catch (cause) {
+      setNotice({ type: 'error', text: cause instanceof Error ? cause.message : 'Delivery issue could not be resolved.' });
+    } finally {
+      setResolutionBusyId(null);
+    }
+  }, [refresh, resolutionDrafts]);
+
+  const notifyDelayedCustomer = React.useCallback(async (orderId: number) => {
+    setDelayNoticeOrder(orderId);
+    setNotice(null);
+    try {
+      const response = await fetch('/api/admin/delivery/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'notify_delayed', orderId })
+      });
+      const result = await response.json() as { notified?: boolean; warning?: string; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Customer delay update failed.');
+      setNotice({
+        type: result.warning ? 'error' : 'success',
+        text: result.warning || `Delay update sent for order #${orderId}.`
+      });
+    } catch (cause) {
+      setNotice({ type: 'error', text: cause instanceof Error ? cause.message : 'Customer delay update failed.' });
+    } finally {
+      setDelayNoticeOrder(null);
+    }
+  }, []);
+
+  const deliveryExceptions = React.useMemo(() => {
+    const rows: DeliveryException[] = [];
+    const currentOrders = data?.orders || [];
+    const riders = data?.riders || [];
+    const now = Date.now();
+    for (const order of currentOrders) {
+      const active = ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status);
+      if (!active && order.status !== 'Paid') continue;
+      const hasAddress = Boolean(
+        order.delivery_building || order.delivery_address || order.delivery_area || order.delivery_landmark
+      );
+      if (!validCoordinates(order.latitude, order.longitude)) {
+        rows.push({
+          id: `pin-${order.id}`,
+          orderId: order.id,
+          title: 'Destination pin missing',
+          detail: 'Add or confirm the map pin before dispatch or delivery.',
+          createdAt: order.created_at,
+          riderPhone: order.rider_phone
+        });
+      }
+      if (!hasAddress) {
+        rows.push({
+          id: `address-${order.id}`,
+          orderId: order.id,
+          title: 'Drop-off details missing',
+          detail: 'The order has no recorded address, area, building, or landmark.',
+          createdAt: order.created_at,
+          riderPhone: order.rider_phone
+        });
+      }
+      if (!active) continue;
+      if (!order.rider_phone) {
+        rows.push({
+          id: `rider-${order.id}`,
+          orderId: order.id,
+          title: 'Active delivery has no rider',
+          detail: 'Check the assignment in the dispatch queue.',
+          createdAt: order.created_at,
+          riderPhone: null
+        });
+      } else {
+        const rider = riders.find(item => item.rider_phone === order.rider_phone);
+        if (!rider?.locationFresh) {
+          rows.push({
+            id: `gps-${order.id}`,
+            orderId: order.id,
+            title: 'Rider GPS is stale',
+            detail: 'The rider location is older than five minutes or unavailable.',
+            createdAt: rider?.location_updated_at || order.created_at,
+            riderPhone: order.rider_phone
+          });
+        }
+      }
+
+      const etaAt = order.delivery_eta_updated_at ? new Date(order.delivery_eta_updated_at).getTime() : NaN;
+      const etaMinutes = order.delivery_eta_minutes == null ? NaN : Number(order.delivery_eta_minutes);
+      if (Number.isFinite(etaAt) && Number.isFinite(etaMinutes) && etaMinutes >= 0) {
+        if (now > etaAt + etaMinutes * 60_000) {
+          rows.push({
+            id: `eta-${order.id}`,
+            orderId: order.id,
+            isEtaDelay: true,
+            title: 'Recorded delivery ETA passed',
+            detail: 'The saved ETA has passed; contact the rider or update the customer.',
+            createdAt: order.delivery_eta_updated_at,
+            riderPhone: order.rider_phone
+          });
+        }
+      } else if (['Picked Up', 'Out for Delivery'].includes(order.status)) {
+        rows.push({
+          id: `eta-missing-${order.id}`,
+          orderId: order.id,
+          title: 'No delivery ETA recorded',
+          detail: 'This active trip has no saved ETA to compare against.',
+          createdAt: order.created_at,
+          riderPhone: order.rider_phone
+        });
+      }
+    }
+    for (const attempt of data?.attempts || []) {
+      rows.push({
+        id: `attempt-${attempt.id}`,
+        orderId: attempt.order_id,
+        attemptId: attempt.id,
+        title: `Attempt ${attempt.attempt_number} · ${attempt.failure_reason?.replaceAll('_', ' ') || 'Delivery issue'}`,
+        detail: attempt.failure_details || 'Rider reported an issue. Choose retry, reschedule, or reassign after review.',
+        createdAt: attempt.completed_at || attempt.arrived_at,
+        riderPhone: attempt.rider_phone
+      });
+    }
+    for (const issue of data?.issues || []) {
+      rows.push({
+        id: `issue-${issue.id}`,
+        orderId: issue.order_id,
+        title: issue.label,
+        detail: issue.details || 'Rider reported a delivery issue and did not add extra details.',
+        createdAt: issue.created_at,
+        riderPhone: issue.actor_id
+      });
+    }
+    return rows.sort((a, b) => {
+      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return bTime - aTime;
+    });
+  }, [data]);
+
   const filteredOrders = React.useMemo(() => {
     const normalized = search.trim().toLowerCase();
+    const exceptionOrderIds = new Set(deliveryExceptions.map(exception => exception.orderId));
     return (data?.orders || []).filter(order => {
       const matchesSearch = !normalized || [
         String(order.id),
@@ -375,10 +723,21 @@ export default function DeliveryOpsPage() {
       if (!matchesSearch) return false;
       if (filter === 'active') return ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status);
       if (filter === 'dispatch') return order.status === 'Paid' && !order.rider_phone;
+      if (filter === 'exceptions') return exceptionOrderIds.has(order.id);
       if (filter === 'completed') return order.status === 'Delivered';
       return true;
     });
-  }, [data, filter, search]);
+  }, [data, deliveryExceptions, filter, search]);
+
+  const planRiderOptions = React.useMemo(() => (data?.riders || []).filter(rider =>
+    (data?.orders || []).some(order =>
+      order.rider_phone === rider.rider_phone && ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status)
+    )
+  ), [data]);
+  const planRiderOrders = React.useMemo(() => (data?.orders || []).filter(order =>
+    order.rider_phone === routePlanRiderPhone
+    && ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status)
+  ), [data, routePlanRiderPhone]);
 
   const mapRiders = React.useMemo(() => (data?.riders || [])
     .filter(rider => rider.online && rider.locationFresh && rider.lat !== null && rider.lng !== null)
@@ -415,6 +774,21 @@ export default function DeliveryOpsPage() {
     polyline: activeRoute.encodedPolyline,
     color: deliveryFlowColor(data?.orders.find(order => order.id === activeRoute.orderId)?.status || 'Dispatched')
   }] : [], [activeRoute, data?.orders]);
+  const mapRoutes = React.useMemo(() => [
+    ...activeMapRoutes,
+    ...(routePlan ? [{ id: 'multi-stop-plan', polyline: routePlan.encodedPolyline, color: '#8b5cf6' }] : [])
+  ], [activeMapRoutes, routePlan]);
+  const googleMapsRouteUrl = React.useMemo(() => {
+    if (!routePlan || routePlan.stops.length < 2) return null;
+    const parameters = new URLSearchParams({
+      api: '1',
+      origin: `${routePlan.origin.latitude},${routePlan.origin.longitude}`,
+      destination: `${routePlan.stops[routePlan.stops.length - 1].latitude},${routePlan.stops[routePlan.stops.length - 1].longitude}`,
+      waypoints: routePlan.stops.slice(0, -1).map(stop => `${stop.latitude},${stop.longitude}`).join('|'),
+      travelmode: 'driving'
+    });
+    return `https://www.google.com/maps/dir/?${parameters.toString()}`;
+  }, [routePlan]);
 
   return (
     <main className="delivery-ops min-h-screen bg-[#f7f8fa] px-4 py-5 text-left text-[#10231f] selection:bg-amber-400/30 sm:px-6 lg:px-8">
@@ -444,6 +818,15 @@ export default function DeliveryOpsPage() {
               <Link href="/lord/dispatch" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-4 text-xs font-black text-white shadow-sm transition hover:bg-amber-600">
                 <Route size={15} /> Dispatch queue
               </Link>
+              <Button
+                type="button"
+                onClick={() => { setBatchReviewOpen(true); setBatchResult(null); }}
+                disabled={!readyBatchJobs.length || batchAssigning}
+                variant="outline"
+                className="min-h-11 rounded-xl border-emerald-200 bg-emerald-50 px-4 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <CheckCircle2 size={14} className="mr-2" /> Review ready batch ({readyBatchJobs.length})
+              </Button>
               <Link href="/lord/orders" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50">
                 <Package size={15} /> Order desk
               </Link>
@@ -474,6 +857,7 @@ export default function DeliveryOpsPage() {
             {notice.text}
           </div>
         )}
+        {batchResult && <p role="status" className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-xs font-semibold text-sky-900">{batchResult}</p>}
         {dispatchError && (
           <div role="alert" className="flex items-start gap-3 rounded-2xl border border-amber-400/20 bg-amber-400/10 p-4 text-xs font-semibold text-amber-100">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> Dispatch readiness is unavailable: {dispatchError}
@@ -490,20 +874,106 @@ export default function DeliveryOpsPage() {
             {routeError}
           </div>
         )}
+        {data?.issuesWarning && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+            {data.issuesWarning}
+          </div>
+        )}
+        {data?.attemptsWarning && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+            {data.attemptsWarning}
+          </div>
+        )}
+        {data?.proofsWarning && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+            {data.proofsWarning}
+          </div>
+        )}
+        {data?.attemptMetricsWarning && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+            {data.attemptMetricsWarning}
+          </div>
+        )}
+        {data?.etaMetricsWarning && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+            {data.etaMetricsWarning}
+          </div>
+        )}
+        {batchReviewOpen && (
+          <section aria-label="Review ready dispatch batch" className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[9px] font-black uppercase tracking-[0.18em] text-emerald-700">Admin review required</p>
+                <h2 className="mt-1 text-lg font-black text-[#10231f]">Ready dispatch batch · {readyBatchJobs.length} orders</h2>
+                <p className="mt-1 text-xs text-slate-600">Assignments run one at a time; each order rechecks payment, merchant readiness, rider eligibility, and capacity before it is assigned.</p>
+              </div>
+              <button type="button" onClick={() => setBatchReviewOpen(false)} className="text-xs font-bold text-slate-500 underline">Cancel</button>
+            </div>
+            {readyBatchJobs.length ? (
+              <ol className="mt-4 grid gap-2 sm:grid-cols-2">
+                {readyBatchJobs.map(job => (
+                  <li key={job.id} className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 text-xs">
+                    <span className="font-black text-slate-900">Order #{job.id} · {job.customer_name}</span>
+                    <span className="mt-1 block text-slate-600">Recommended: {job.recommendedRider?.riderName}</span>
+                    <span className="mt-1 block text-[10px] text-slate-500">{job.recommendedRider?.activeLoad}/{job.recommendedRider?.maxDeliveries} active before fresh revalidation</span>
+                  </li>
+                ))}
+              </ol>
+            ) : <p className="mt-4 text-xs text-slate-600">No payment-confirmed orders currently pass the merchant readiness checks.</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button type="button" onClick={() => void assignReadyBatch()} disabled={!readyBatchJobs.length || batchAssigning} className="h-10 bg-emerald-700 px-4 text-xs font-black text-white hover:bg-emerald-800">
+                {batchAssigning ? <><RefreshCw size={13} className="mr-2 animate-spin" /> Revalidating each order</> : <><CheckCircle2 size={13} className="mr-2" /> Confirm and assign reviewed batch</>}
+              </Button>
+              {dispatchJobs.filter(job => job.fulfillment.ready && job.recommendedRider).length > readyBatchJobs.length && (
+                <span className="self-center text-[10px] text-slate-500">Showing the first 10 eligible orders.</span>
+              )}
+            </div>
+          </section>
+        )}
 
-        <section aria-label="Delivery overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <section aria-label="Delivery overview" className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
           {[
             { label: 'Orders in transit', value: data?.metrics.inTransit, detail: 'Dispatched through out for delivery', icon: Truck, color: 'text-amber-600', glow: 'bg-amber-50' },
             { label: 'Awaiting dispatch', value: data?.metrics.waitingDispatch, detail: 'Paid, not yet assigned', icon: Clock3, color: 'text-orange-600', glow: 'bg-orange-50' },
             { label: 'Riders online', value: data?.metrics.verifiedOnlineRiders, detail: `${data?.metrics.freshRiderLocations ?? 0} with fresh GPS`, icon: Users, color: 'text-emerald-700', glow: 'bg-emerald-50' },
-            { label: 'Completed deliveries', value: data?.metrics.completedDeliveries, detail: 'All recorded completed orders', icon: CheckCircle2, color: 'text-violet-700', glow: 'bg-violet-50' }
+            { label: 'Completed deliveries', value: data?.metrics.completedDeliveries, detail: 'All recorded completed orders', icon: CheckCircle2, color: 'text-violet-700', glow: 'bg-violet-50' },
+            {
+              label: 'On-time with saved ETA',
+              value: data?.etaMetricsWarning
+                ? 'Unavailable'
+                : data?.metrics.etaCompletedWithData
+                  ? `${data.metrics.etaOnTimePercent}%`
+                  : 'Not measured',
+              detail: data?.etaMetricsWarning
+                ? 'ETA records could not be loaded.'
+                : `${data?.metrics.etaCompletedWithData ?? 0} delivered with ETA · ${data?.metrics.etaMissingCount ?? 0} without ETA (30 days)`,
+              icon: Clock3,
+              color: 'text-sky-700',
+              glow: 'bg-sky-50'
+            },
+            {
+              label: 'First-attempt success',
+              value: data?.attemptMetricsWarning
+                ? 'Unavailable'
+                : data?.metrics.firstAttemptCompletedWithData
+                  ? `${data.metrics.firstAttemptSuccessPercent}%`
+                  : 'Not measured',
+              detail: data?.attemptMetricsWarning
+                ? 'Attempt outcomes could not be loaded.'
+                : `${data?.metrics.firstAttemptSuccessCount ?? 0}/${data?.metrics.firstAttemptCompletedWithData ?? 0} completed deliveries with attempts (30 days)`,
+              icon: Activity,
+              color: 'text-rose-700',
+              glow: 'bg-rose-50'
+            }
           ].map(metric => (
             <article key={metric.label} className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className={cn('absolute -right-5 -top-6 h-24 w-24 rounded-full blur-2xl', metric.glow)} />
               <div className="relative flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[9px] font-black uppercase tracking-[0.16em] text-slate-500">{metric.label}</p>
-                  <p className="mt-2 text-3xl font-black tracking-tight text-[#10231f]">{loading ? '—' : metric.value ?? 0}</p>
+                  <p className={cn('mt-2 font-black tracking-tight text-[#10231f]', typeof metric.value === 'string' && metric.value.length > 8 ? 'text-lg' : 'text-3xl')}>
+                    {loading ? '—' : metric.value ?? 0}
+                  </p>
                   <p className="mt-1 text-[10px] font-medium text-slate-500">{metric.detail}</p>
                 </div>
                 <div className={cn('rounded-xl bg-slate-50 p-3', metric.color)}><metric.icon size={18} /></div>
@@ -527,7 +997,7 @@ export default function DeliveryOpsPage() {
               <LiveDispatchMap
                 riders={mapRiders}
                 showDemand={false}
-                activeRoutes={activeMapRoutes}
+                activeRoutes={mapRoutes}
                 onSelectRider={rider => setSelectedRider(
                   data?.riders.find(item => item.id === Number(rider.id)) || null
                 )}
@@ -536,10 +1006,16 @@ export default function DeliveryOpsPage() {
             {activeRoute && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-[10px] font-semibold text-slate-700 sm:px-6">
                 <span className="inline-flex items-center gap-2">
-                  <span className="h-1 w-8 rounded-full" style={{ backgroundColor: activeMapRoutes[0]?.color }} />
-                  OSRM route · Order #{activeRoute.orderId} · {activeRoute.riderName}
+                  <span className="h-1 w-8 rounded-full" style={{ backgroundColor: deliveryFlowColor(data?.orders.find(order => order.id === activeRoute.orderId)?.status || 'Dispatched') }} />
+                  Road route · Order #{activeRoute.orderId} · {activeRoute.riderName}
                 </span>
                 <span>{activeRoute.distanceKm} road km · {activeRoute.durationMinutes} min estimated</span>
+              </div>
+            )}
+            {routePlan && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-violet-100 bg-violet-50 px-5 py-3 text-[10px] font-semibold text-violet-900 sm:px-6">
+                <span>Multi-stop suggestion · {routePlan.riderName} · {routePlan.stops.length} stops</span>
+                <span>{routePlan.distanceKm} road km · {routePlan.durationMinutes} min estimated</span>
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3 text-[9px] font-semibold text-slate-500 sm:px-6">
@@ -630,6 +1106,298 @@ export default function DeliveryOpsPage() {
           </div>
         </section>
 
+        <section aria-label="Multi-stop route planning" className="rounded-2xl border border-violet-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-[0.18em] text-violet-700">Route planning</p>
+              <h2 className="mt-1 text-lg font-black tracking-tight text-[#10231f]">Plan multiple stops</h2>
+              <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-600">
+                Suggests a road-time stop order for active orders already assigned to one rider. It is a heuristic, not a guaranteed optimum, and does not change assignments.
+              </p>
+            </div>
+            <Route size={19} className="text-violet-600" />
+          </div>
+          <div className="mt-4 grid gap-3 lg:grid-cols-[minmax(220px,0.7fr)_minmax(0,1.3fr)]">
+            <div className="space-y-3">
+              <label className="block text-[10px] font-bold text-slate-600">
+                Rider
+                <select
+                  value={routePlanRiderPhone}
+                  onChange={event => {
+                    setRoutePlanRiderPhone(event.target.value);
+                    setRoutePlanOrderIds([]);
+                    setRoutePlan(null);
+                    setRoutePlanError(null);
+                  }}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 outline-none focus:border-violet-400"
+                >
+                  <option value="">Select a rider</option>
+                  {planRiderOptions.map(rider => (
+                    <option key={rider.rider_phone} value={rider.rider_phone}>
+                      {rider.rider_name} · {rider.locationFresh ? 'fresh GPS' : 'GPS stale'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                type="button"
+                onClick={() => void planMultiStopRoute()}
+                disabled={routePlanLoading || routePlanOrderIds.length < 2 || routePlanOrderIds.length > 10 || !routePlanRiderPhone}
+                className="h-10 w-full rounded-xl bg-violet-600 text-xs font-black text-white hover:bg-violet-700"
+              >
+                {routePlanLoading ? <><RefreshCw size={13} className="mr-2 animate-spin" /> Planning route</> : <><Route size={13} className="mr-2" /> Suggest stop order</>}
+              </Button>
+              {routePlanError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-[10px] font-semibold text-rose-800">{routePlanError}</p>}
+            </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+              <p className="mb-2 text-[9px] font-black uppercase tracking-wide text-slate-500">Choose 2–10 assigned active deliveries</p>
+              {planRiderOrders.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-500">Select a rider with active deliveries to choose route stops.</p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {planRiderOrders.map(order => {
+                    const hasPin = validCoordinates(order.latitude, order.longitude);
+                    const checked = routePlanOrderIds.includes(order.id);
+                    return (
+                      <label key={order.id} className={cn(
+                        'flex items-start gap-2 rounded-lg border p-2.5 text-[10px]',
+                        hasPin ? 'border-slate-200 bg-white text-slate-700' : 'border-amber-200 bg-amber-50 text-amber-800'
+                      )}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!hasPin || (!checked && routePlanOrderIds.length >= 10)}
+                          onChange={event => {
+                            setRoutePlan(null);
+                            setRoutePlanError(null);
+                            setRoutePlanOrderIds(current => event.target.checked
+                              ? [...current, order.id]
+                              : current.filter(id => id !== order.id));
+                          }}
+                          className="mt-0.5 accent-violet-600"
+                        />
+                        <span className="min-w-0">
+                          <span className="block font-bold">Order #{order.id} · {order.customer_name}</span>
+                          <span className="mt-1 block truncate text-slate-500">{hasPin ? getAddress(order) : 'Cannot include: destination pin missing'}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          {routePlan && (
+            <div className="mt-4 rounded-xl border border-violet-200 bg-violet-50/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs font-black text-violet-950">Suggested road-time order · {routePlan.distanceKm} km · about {routePlan.durationMinutes} min · calculated {formatTime(routePlan.calculatedAt)}</p>
+                {googleMapsRouteUrl && (
+                  <a
+                    href={googleMapsRouteUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-violet-700 px-3 text-[10px] font-bold text-white hover:bg-violet-800"
+                  >
+                    <ExternalLink size={12} /> Open route in Google Maps
+                  </a>
+                )}
+              </div>
+              <ol className="mt-3 grid gap-2 sm:grid-cols-2">
+                {routePlan.stops.map((stop, index) => (
+                  <li key={stop.orderId} className="rounded-lg border border-violet-100 bg-white p-3 text-[10px]">
+                    <span className="font-black text-violet-800">Stop {index + 1} · Order #{stop.orderId}</span>
+                    <span className="mt-1 block font-semibold text-slate-800">{stop.customerName}</span>
+                    <span className="mt-1 block text-slate-500">{stop.address}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-3 text-[9px] leading-4 text-violet-900">
+                Review the route and every drop-off before sharing. Google Maps receives the selected route coordinates only if you open it. This suggestion never assigns orders or changes the rider’s queue.
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section aria-label="Delivery exceptions" className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[9px] font-black uppercase tracking-[0.18em] text-rose-700">Exception queue</p>
+              <h2 className="mt-1 text-lg font-black tracking-tight text-[#10231f]">Needs attention <span className="text-rose-600">· {deliveryExceptions.length}</span></h2>
+            </div>
+            <button type="button" onClick={() => setFilter('exceptions')} className="text-[10px] font-bold text-rose-700 underline underline-offset-4">
+              Filter order list
+            </button>
+          </div>
+          {deliveryExceptions.length === 0 ? (
+            <p className="mt-4 rounded-xl bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">No destination, GPS, ETA, or rider-reported issues found in the loaded operations data.</p>
+          ) : (
+            <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {deliveryExceptions.slice(0, 9).map(exception => {
+                const attempt = exception.attemptId
+                  ? data?.attempts.find(item => item.id === exception.attemptId)
+                  : undefined;
+                const draft = attempt
+                  ? resolutionDrafts[attempt.id] || { action: 'retry' as const, scheduledAt: '', riderPhone: '', reason: '' }
+                  : null;
+                const alternatives = attempt
+                  ? (data?.riders || []).filter(rider => {
+                    if (rider.rider_phone === attempt.rider_phone || !rider.online || !rider.locationFresh) return false;
+                    const activeLoad = (data?.orders || []).filter(order =>
+                      order.rider_phone === rider.rider_phone
+                      && ['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status)
+                    ).length;
+                    return activeLoad < Math.max(1, rider.max_deliveries || 3);
+                  })
+                  : [];
+                return (
+                <article key={exception.id} className="rounded-xl border border-rose-100 bg-rose-50/50 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-black text-rose-900">{exception.title}</p>
+                      <p className="mt-1 text-[9px] font-semibold text-slate-700">Order #{exception.orderId} · {formatTime(exception.createdAt)}</p>
+                    </div>
+                    <AlertTriangle size={14} className="shrink-0 text-rose-600" />
+                  </div>
+                  <p className="mt-2 text-[10px] leading-4 text-slate-600">{exception.detail}</p>
+                  <div className="mt-3 flex flex-wrap gap-3 text-[9px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch(String(exception.orderId));
+                        setFilter('all');
+                        window.setTimeout(() => document.getElementById(`delivery-order-${exception.orderId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+                      }}
+                      className="text-sky-700 underline underline-offset-4"
+                    >
+                      View order
+                    </button>
+                    {exception.riderPhone && <a href={`tel:${exception.riderPhone}`} className="text-emerald-700 underline underline-offset-4">Call rider</a>}
+                  </div>
+                  {exception.isEtaDelay && (
+                    <Button
+                      type="button"
+                      disabled={delayNoticeOrder === exception.orderId}
+                      onClick={() => void notifyDelayedCustomer(exception.orderId)}
+                      variant="outline"
+                      className="mt-3 h-8 border-amber-200 bg-amber-50 px-3 text-[9px] font-bold text-amber-900"
+                    >
+                      {delayNoticeOrder === exception.orderId ? 'Sending update…' : 'Notify customer delay'}
+                    </Button>
+                  )}
+                  {attempt && draft && (
+                    <div className="mt-3 space-y-2 border-t border-rose-200 pt-3">
+                      <label className="block text-[9px] font-bold text-slate-700">
+                        Resolution
+                        <select
+                          value={draft.action}
+                          onChange={event => setResolutionDrafts(current => ({
+                            ...current,
+                            [attempt.id]: { ...draft, action: event.target.value as ResolutionDraft['action'] }
+                          }))}
+                          className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-800"
+                        >
+                          <option value="retry">Retry with current rider</option>
+                          <option value="reschedule">Reschedule attempt</option>
+                          <option value="reassign">Reassign to alternate rider</option>
+                        </select>
+                      </label>
+                      {draft.action === 'reschedule' && (
+                        <label className="block text-[9px] font-bold text-slate-700">
+                          New delivery time · your device time zone
+                          <input
+                            type="datetime-local"
+                            value={draft.scheduledAt}
+                            onChange={event => setResolutionDrafts(current => ({
+                              ...current,
+                              [attempt.id]: { ...draft, scheduledAt: event.target.value }
+                            }))}
+                            className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-800"
+                          />
+                        </label>
+                      )}
+                      {draft.action === 'reassign' && (
+                        <label className="block text-[9px] font-bold text-slate-700">
+                          Verified rider with fresh GPS and capacity
+                          <select
+                            value={draft.riderPhone}
+                            onChange={event => setResolutionDrafts(current => ({
+                              ...current,
+                              [attempt.id]: { ...draft, riderPhone: event.target.value }
+                            }))}
+                            className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[10px] text-slate-800"
+                          >
+                            <option value="">Choose alternate rider</option>
+                            {alternatives.map(rider => (
+                              <option key={rider.rider_phone} value={rider.rider_phone}>
+                                {rider.rider_name} · {rider.rider_phone}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <Input
+                        value={draft.reason}
+                        onChange={event => setResolutionDrafts(current => ({
+                          ...current,
+                          [attempt.id]: { ...draft, reason: event.target.value }
+                        }))}
+                        maxLength={500}
+                        placeholder="Required audit reason (8–500 characters)"
+                        className="h-9 border-slate-200 bg-white text-[10px] text-slate-800"
+                      />
+                      <Button
+                        type="button"
+                        disabled={resolutionBusyId === attempt.id
+                          || draft.reason.trim().length < 8
+                          || (draft.action === 'reschedule' && (!draft.scheduledAt || Date.parse(draft.scheduledAt) <= Date.now()))
+                          || (draft.action === 'reassign' && !draft.riderPhone)}
+                        onClick={() => void resolveAttempt(attempt)}
+                        className="h-9 w-full bg-rose-700 text-[9px] font-black text-white hover:bg-rose-800"
+                      >
+                        {resolutionBusyId === attempt.id ? 'Saving resolution…' : 'Confirm resolution'}
+                      </Button>
+                    </div>
+                  )}
+                </article>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-3 text-[9px] leading-4 text-slate-500">
+            Delivery attempt decisions are audited. Reassignment requires a verified rider with fresh GPS and capacity; rescheduled attempts cannot start early.
+          </p>
+        </section>
+
+        {Boolean(data?.proofs.length) && (
+          <section aria-label="Private proof of delivery" className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[9px] font-black uppercase tracking-[0.18em] text-sky-700">Operations-only evidence</p>
+                <h2 className="mt-1 text-lg font-black tracking-tight text-[#10231f]">Recent proof of delivery</h2>
+                <p className="mt-1 text-[10px] text-slate-500">Private links expire after 10 minutes. Photos are never exposed on customer tracking.</p>
+              </div>
+              <ShieldCheck size={18} className="text-sky-700" />
+            </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(data?.proofs || []).map(proof => (
+                <a
+                  key={proof.id}
+                  href={proof.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs hover:border-sky-300"
+                >
+                  <span>
+                    <span className="block font-black text-slate-900">Order #{proof.order_id} · attempt {proof.attempt_number}</span>
+                    <span className="mt-1 block text-[10px] text-slate-500">{formatTime(proof.completed_at)} · rider {proof.rider_phone}</span>
+                  </span>
+                  <ExternalLink size={14} className="shrink-0 text-sky-700" />
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.85fr)]">
           <article className="rounded-2xl border border-white/[0.08] bg-[#0d1728]">
             <div className="flex flex-col gap-4 border-b border-white/[0.07] p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -650,6 +1418,7 @@ export default function DeliveryOpsPage() {
                 >
                   <option value="active">In progress</option>
                   <option value="dispatch">Awaiting dispatch</option>
+                  <option value="exceptions">Needs attention</option>
                   <option value="completed">Delivered</option>
                   <option value="all">All statuses</option>
                 </select>
@@ -666,7 +1435,7 @@ export default function DeliveryOpsPage() {
               ) : filteredOrders.map(order => {
                 const StatusIcon = statusIcon(order.status);
                 return (
-                  <article key={order.id} className="p-4 transition hover:bg-white/[0.025] sm:p-5">
+                  <article id={`delivery-order-${order.id}`} key={order.id} className="p-4 transition hover:bg-white/[0.025] sm:p-5">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">

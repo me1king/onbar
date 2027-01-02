@@ -160,6 +160,23 @@ class RoutingEngine {
         };
     }
 
+    public async computeOsrmRouteThroughPoints(points: GeoPoint[]): Promise<ComputedRoute> {
+        if (!this.osrmBaseUrl) {
+            throw new Error('ROUTING: Set OSRM_BASE_URL to an OSRM service to enable multi-stop road routing.');
+        }
+        if (points.length < 2 || points.length > 12) {
+            throw new Error('ROUTING: A multi-stop route must contain 2–12 points.');
+        }
+        points.forEach(point => this.validatePoint(point));
+        const coordinates = points.map(point => `${point.longitude},${point.latitude}`).join(';');
+        const url = new URL(`${this.osrmBaseUrl}/route/v1/driving/${coordinates}`);
+        url.searchParams.set('overview', 'full');
+        url.searchParams.set('geometries', 'polyline');
+        url.searchParams.set('steps', 'false');
+        url.searchParams.set('alternatives', 'false');
+        return this.normalizeOsrmRoute(await this.fetchOsrm<OsrmRouteResponse>(url));
+    }
+
     private async computeOsrmRoute(origin: GeoPoint, destination: GeoPoint): Promise<ComputedRoute> {
         const coordinates = `${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}`;
         const url = new URL(`${this.osrmBaseUrl}/route/v1/driving/${coordinates}`);
@@ -167,8 +184,10 @@ class RoutingEngine {
         url.searchParams.set('geometries', 'polyline');
         url.searchParams.set('steps', 'false');
         url.searchParams.set('alternatives', 'true');
+        return this.normalizeOsrmRoute(await this.fetchOsrm<OsrmRouteResponse>(url));
+    }
 
-        const result = await this.fetchOsrm<OsrmRouteResponse>(url);
+    private normalizeOsrmRoute(result: OsrmRouteResponse): ComputedRoute {
         const route = result.routes?.[0];
         if (result.code !== 'Ok' || !route || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) {
             throw new Error(`ROUTING: OSRM could not find a road route${result.message ? `: ${result.message}` : '.'}`);

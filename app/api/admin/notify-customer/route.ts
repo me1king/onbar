@@ -15,7 +15,7 @@ import { getTransactionalEmailConfig, sendTransactionalEmail, withTransactionalE
 import { getCustomerOrderEmailDesign, renderCustomerOrderEmail, renderCustomerOrderEmailText } from '@/lib/customerOrderEmail';
 import { isWebPushConfigured, sendWebPush } from '@/lib/webPush.server';
 
-type NotificationBody = { orderId?: unknown; status?: unknown; retryChannel?: unknown };
+type NotificationBody = { orderId?: unknown; status?: unknown; retryChannel?: unknown; notificationKey?: unknown };
 
 const SUPPORTED_TEMPLATE_VARIABLES = new Set([
   'name',
@@ -90,7 +90,10 @@ const POPUP_EVENT_BY_STATUS: Record<CustomerNotificationStatus, string> = {
   Dispatched: 'ORDER_DISPATCHED',
   'Picked Up': 'ORDER_PICKED_UP',
   'Out for Delivery': 'ORDER_OUT_FOR_DELIVERY',
-  Delivered: 'ORDER_DELIVERED'
+  Delivered: 'ORDER_DELIVERED',
+  'Delivery Delayed': 'ORDER_DELIVERY_DELAYED',
+  'Delivery Issue': 'ORDER_DELIVERY_ISSUE',
+  'Delivery Rescheduled': 'ORDER_DELIVERY_RESCHEDULED'
 };
 
 const POPUP_DEFAULTS: Record<CustomerNotificationStatus, { title: string; message: string }> = {
@@ -101,7 +104,10 @@ const POPUP_DEFAULTS: Record<CustomerNotificationStatus, { title: string; messag
   Dispatched: { title: 'Order dispatched', message: 'Your order #{{order_id}} is on its way.' },
   'Picked Up': { title: 'Order picked up', message: 'Your order #{{order_id}} has been picked up.' },
   'Out for Delivery': { title: 'Out for delivery', message: 'Your order #{{order_id}} is on its way to you.' },
-  Delivered: { title: 'Order delivered', message: 'Your order #{{order_id}} has been delivered. Enjoy!' }
+  Delivered: { title: 'Order delivered', message: 'Your order #{{order_id}} has been delivered. Enjoy!' },
+  'Delivery Delayed': { title: 'Delivery delayed', message: 'Delivery of order #{{order_id}} is taking longer than expected. We are checking with the rider.' },
+  'Delivery Issue': { title: 'Delivery needs attention', message: 'Dispatch is reviewing an issue with delivery of order #{{order_id}}.' },
+  'Delivery Rescheduled': { title: 'Delivery plan updated', message: 'Another attempt for order #{{order_id}} has been scheduled.' }
 };
 
 function hydratePopupTemplate(template: string, context: Record<string, string | number>) {
@@ -121,7 +127,8 @@ async function dispatchOrderPopup(
     payment_method: string | null;
     notification_in_app_opt_in: boolean | null;
   },
-  status: CustomerNotificationStatus
+  status: CustomerNotificationStatus,
+  notificationKey = ''
 ) {
   if (!order.user_id || order.notification_in_app_opt_in === false) return 'skipped';
 
@@ -155,11 +162,12 @@ async function dispatchOrderPopup(
   };
   const payload = {
     notification_status: status,
+    ...(notificationKey ? { notification_key: notificationKey } : {}),
     ...context,
     title: template ? hydratePopupTemplate(template.title, context) : POPUP_DEFAULTS[status].title,
     message: template ? hydratePopupTemplate(template.message, context) : hydratePopupTemplate(POPUP_DEFAULTS[status].message, context),
     icon: template?.icon || 'Bell',
-    style: template?.style || (status === 'Payment Failed' ? 'warning' : 'success'),
+    style: template?.style || (['Payment Failed', 'Delivery Delayed', 'Delivery Issue'].includes(status) ? 'warning' : 'success'),
     duration: Number(template?.duration) || 7,
     action_url: template?.cta_url
       ? hydratePopupTemplate(template.cta_url, context)
@@ -171,7 +179,10 @@ async function dispatchOrderPopup(
     .select('id')
     .eq('user_id', order.user_id)
     .eq('order_id', order.id)
-    .contains('payload', { notification_status: status })
+    .contains('payload', {
+      notification_status: status,
+      ...(notificationKey ? { notification_key: notificationKey } : {})
+    })
     .limit(1)
     .maybeSingle();
   if (existingError) throw existingError;
@@ -308,9 +319,10 @@ async function claimDelivery(
   database: NonNullable<ReturnType<typeof createServerSupabaseClient>>,
   orderId: number,
   status: CustomerNotificationStatus,
-  channel: CustomerNotificationChannel
+  channel: CustomerNotificationChannel,
+  notificationKey: string
 ) {
-  const identity = { order_id: orderId, notification_status: status, channel };
+  const identity = { order_id: orderId, notification_status: status, channel, notification_key: notificationKey };
   const { data: inserted, error: insertError } = await database
     .from('customer_notification_deliveries')
     .upsert({ ...identity, delivery_status: 'sending', error_message: null, updated_at: new Date().toISOString() }, {
@@ -375,6 +387,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'A valid order and notification status are required.' }, { status: 400 });
   }
   const status = body.status as CustomerNotificationStatus;
+  const notificationKey = typeof body.notificationKey === 'string' ? body.notificationKey.trim() : '';
+  if (notificationKey.length > 100 || !/^[a-zA-Z0-9_-]*$/.test(notificationKey)) {
+    return NextResponse.json({ error: 'Notification event key is invalid.' }, { status: 400 });
+  }
   const retryChannel = body.retryChannel;
   if (retryChannel !== undefined && !CUSTOMER_NOTIFICATION_CHANNELS.includes(retryChannel as CustomerNotificationChannel)) {
     return NextResponse.json({ error: 'Choose a valid notification channel to retry.' }, { status: 400 });
@@ -385,20 +401,50 @@ export async function POST(request: Request) {
 
   const { data: order, error: orderError } = await database
     .from('orders')
-    .select('id, user_id, customer_email, customer_name, customer_phone, status, total_price, delivery_cost, payment_method, rider_name, rider_phone, delivery_eta_minutes, notification_in_app_opt_in, notification_sms_opt_in, notification_whatsapp_opt_in, created_at')
+    .select('id, user_id, customer_email, customer_name, customer_phone, status, total_price, delivery_cost, payment_method, rider_name, rider_phone, delivery_eta_minutes, delivery_eta_updated_at, notification_in_app_opt_in, notification_sms_opt_in, notification_whatsapp_opt_in, created_at')
     .eq('id', orderId)
     .maybeSingle();
   if (orderError) {
     console.error('[CustomerNotification] Could not verify order:', orderError);
     return NextResponse.json({ error: 'Could not verify the order.' }, { status: 500 });
   }
-  if (!order || order.status !== status) {
+  const deliveryAlertStatus = ['Delivery Delayed', 'Delivery Issue', 'Delivery Rescheduled'].includes(status);
+  if (!order || (deliveryAlertStatus
+    ? !['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status || '')
+    : order.status !== status)) {
     return NextResponse.json({ error: 'The order does not currently have that status.' }, { status: 409 });
+  }
+  if (status === 'Delivery Issue' || status === 'Delivery Rescheduled') {
+    const { data: attempt, error: attemptError } = await database
+      .from('delivery_attempts')
+      .select('id,resolution_status')
+      .eq('order_id', orderId)
+      .order('attempt_number', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (attemptError) {
+      console.error('[CustomerNotification] Could not verify delivery attempt state:', attemptError);
+      return NextResponse.json({ error: 'Delivery attempt state could not be verified.' }, { status: 503 });
+    }
+    const isCurrentAttemptForAlert = status === 'Delivery Issue'
+      ? attempt?.resolution_status === 'open'
+      : attempt?.resolution_status === 'rescheduled';
+    if (!isCurrentAttemptForAlert) {
+      return NextResponse.json({ error: 'There is no matching delivery update to notify the customer about.' }, { status: 409 });
+    }
+  }
+  if (status === 'Delivery Delayed') {
+    const etaAt = order.delivery_eta_updated_at ? new Date(order.delivery_eta_updated_at).getTime() : NaN;
+    const etaMinutes = order.delivery_eta_minutes == null ? NaN : Number(order.delivery_eta_minutes);
+    if (!Number.isFinite(etaAt) || !Number.isFinite(etaMinutes) || etaMinutes < 0
+      || Date.now() <= etaAt + etaMinutes * 60_000) {
+      return NextResponse.json({ error: 'A customer delay update is only allowed after a saved delivery ETA has passed.' }, { status: 409 });
+    }
   }
 
   let popupStatus = 'skipped';
   try {
-    popupStatus = await dispatchOrderPopup(database, order, status);
+    popupStatus = await dispatchOrderPopup(database, order, status, notificationKey);
   } catch (popupError) {
     console.error('[CustomerNotification] Could not dispatch the in-app order popup:', popupError);
     popupStatus = 'failed';
@@ -560,7 +606,7 @@ export async function POST(request: Request) {
         }
       }
 
-      const claim = await claimDelivery(database, orderId, status as CustomerNotificationStatus, channel);
+      const claim = await claimDelivery(database, orderId, status as CustomerNotificationStatus, channel, notificationKey);
       if (!claim.claimed) {
         results.push({ channel, status: 'already_sent_or_in_progress' });
         continue;
@@ -583,7 +629,10 @@ export async function POST(request: Request) {
             Dispatched: 'A rider has been assigned to your order.',
             'Picked Up': 'Your order has been picked up.',
             'Out for Delivery': 'Your order is on its way.',
-            Delivered: 'Your order has been delivered.'
+            Delivered: 'Your order has been delivered.',
+            'Delivery Delayed': 'Your delivery is taking longer than expected.',
+            'Delivery Issue': 'Dispatch is reviewing an issue with your delivery.',
+            'Delivery Rescheduled': 'Another delivery attempt has been scheduled.'
           };
           const outcomes = await Promise.allSettled(pushSubscriptions.map(subscription => sendWebPush(
             { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },

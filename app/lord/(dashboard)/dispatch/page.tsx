@@ -102,10 +102,18 @@ interface DispatchJob {
     id: number;
     status: string;
     customer_name: string;
+    customer_phone: string | null;
     customer_email?: string | null;
     payment_method: string;
     payment_verified_at: string | null;
     total_price: number | string;
+    latitude: number | string | null;
+    longitude: number | string | null;
+    delivery_address: string | null;
+    delivery_area: string | null;
+    delivery_building: string | null;
+    delivery_landmark: string | null;
+    delivery_instructions: string | null;
     fulfillment: {
         ready: boolean;
         reasons: string[];
@@ -614,6 +622,18 @@ export default function AdminDispatchPage() {
                                 const recommendation = order.recommendedRider;
                                 const assignmentMode = assignmentModes[order.id] || 'automatic';
                                 const isCashOnDelivery = ['cod', 'cash on delivery'].includes(order.payment_method.trim().toLowerCase());
+                                const destinationLat = order.latitude === null ? null : Number(order.latitude);
+                                const destinationLng = order.longitude === null ? null : Number(order.longitude);
+                                const hasDestination = destinationLat !== null && Number.isFinite(destinationLat)
+                                    && destinationLat >= -90 && destinationLat <= 90
+                                    && destinationLng !== null && Number.isFinite(destinationLng)
+                                    && destinationLng >= -180 && destinationLng <= 180;
+                                const destination = [
+                                    order.delivery_address,
+                                    order.delivery_building,
+                                    order.delivery_area,
+                                    order.delivery_landmark ? `Near ${order.delivery_landmark}` : null
+                                ].filter(Boolean).join(' · ');
                                 return (
                                     <Card
                                         key={order.id}
@@ -637,6 +657,22 @@ export default function AdminDispatchPage() {
                                                 <p className="mt-1 break-words text-sm text-muted-foreground">
                                                     {order.customer_name} <span aria-hidden="true">·</span> {formatPrice(Number(order.total_price))}
                                                 </p>
+                                                {order.customer_phone && <a href={`tel:${order.customer_phone}`} className="mt-1 inline-block text-xs font-semibold text-primary hover:underline">{order.customer_phone}</a>}
+                                                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                                                    <p className="text-[9px] font-black uppercase tracking-widest text-slate-500">Customer drop-off</p>
+                                                    <p className="mt-1 break-words text-xs font-semibold text-slate-800">{destination || 'No written address provided'}</p>
+                                                    {order.delivery_instructions && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">{order.delivery_instructions}</p>}
+                                                    {hasDestination && (
+                                                        <a
+                                                            href={`https://www.google.com/maps/dir/?api=1&destination=${destinationLat},${destinationLng}`}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="mt-2 inline-flex text-xs font-bold text-primary underline-offset-2 hover:underline"
+                                                        >
+                                                            Open customer pin in Maps
+                                                        </a>
+                                                    )}
+                                                </div>
                                                 <p className={cn(
                                                     'mt-2 text-xs font-medium',
                                                     isCashOnDelivery ? 'text-amber-800' : 'text-emerald-700'

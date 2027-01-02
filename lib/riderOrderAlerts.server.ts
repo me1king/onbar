@@ -135,7 +135,8 @@ export async function alertAssignedRider(
     .eq('id', orderId)
     .maybeSingle();
   if (orderError) throw orderError;
-  if (!order || order.rider_phone !== riderPhone || order.status !== 'Dispatched') {
+  if (!order || order.rider_phone !== riderPhone
+    || !['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status || '')) {
     return { pushSent: 0, smsQueued: false, warning: 'The rider assignment changed before its alert could be sent.' };
   }
 

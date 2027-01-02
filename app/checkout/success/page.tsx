@@ -12,7 +12,7 @@ import { useSettings } from "@/lib/useSettings";
 import ReceiptPrintButton from "@/components/receipt/ReceiptPrintButton";
 import TagTreatOrderInvite from "@/components/marketing/TagTreatOrderInvite";
 import { generateReceiptPDF } from "@/lib/receiptService";
-import DeliveryCountdown from "@/components/tracking/DeliveryCountdown";
+import DeliveryEtaCard from "@/components/tracking/DeliveryEtaCard";
 import {
     ChristmasCheersMoment,
     ChristmasLoader,
@@ -487,7 +487,7 @@ function SuccessContent() {
 
             {order && !isPaymentFailed && (
                 <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-left">
-                    <DeliveryCountdown createdAt={order.created_at} status={order.status} deliveryArea={order.delivery_area} />
+                    <DeliveryEtaCard status={order.status} etaMinutes={null} basis={null} />
                 </div>
             )}
 

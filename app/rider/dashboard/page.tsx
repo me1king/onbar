@@ -51,11 +51,25 @@ interface Mission {
     longitude?: number;
     delivery_address?: string | null;
     delivery_area?: string | null;
+    delivery_building?: string | null;
     delivery_landmark?: string | null;
+    delivery_instructions?: string | null;
     rider_offer_status?: 'pending' | 'accepted' | 'declined' | 'expired' | null;
     rider_offer_expires_at?: string | null;
     rider_pickup_arrived_at?: string | null;
     rider_handover_verified_at?: string | null;
+    deliveryAttempt?: {
+        id: number;
+        attempt_number: number;
+        status: 'in_progress' | 'failed' | 'delivered';
+        arrived_at: string;
+        completed_at: string | null;
+        failure_reason: string | null;
+        failure_details: string | null;
+        resolution_status: 'not_required' | 'open' | 'retry' | 'rescheduled' | 'reassigned';
+        scheduled_at: string | null;
+        has_proof: boolean;
+    } | null;
     items?: Array<{ id: number; name: string; quantity: number }>;
     merchants?: Array<{
         id: string;
@@ -141,6 +155,9 @@ function RiderDashboardContent() {
     const [offerSeconds, setOfferSeconds] = useState(0);
     const [arrivalMessage, setArrivalMessage] = useState<string | null>(null);
     const [arrivalBusy, setArrivalBusy] = useState(false);
+    const [deliveryProofFile, setDeliveryProofFile] = useState<File | null>(null);
+    const [deliveryProofBusy, setDeliveryProofBusy] = useState(false);
+    const [deliveryProofMessage, setDeliveryProofMessage] = useState<string | null>(null);
     const [issueType, setIssueType] = useState('');
     const [issueDetails, setIssueDetails] = useState('');
     const [issueMessage, setIssueMessage] = useState<string | null>(null);
@@ -366,11 +383,27 @@ function RiderDashboardContent() {
                 body: JSON.stringify({ orderId }),
                 cache: 'no-store'
             });
-            const result = await response.json() as { sent?: boolean; alreadySent?: boolean; error?: string };
+            const result = await response.json() as { sent?: boolean; alreadySent?: boolean; attemptId?: number | null; attemptNumber?: number | null; attemptArrivedAt?: string | null; error?: string };
             if (!response.ok || !result.sent) throw new Error(result.error || 'Customer arrival message could not be sent.');
+            if (result.attemptNumber && result.attemptId) {
+                const attempt = {
+                    id: result.attemptId,
+                    attempt_number: result.attemptNumber,
+                    status: 'in_progress' as const,
+                    arrived_at: result.attemptArrivedAt || new Date().toISOString(),
+                    completed_at: null,
+                    failure_reason: null,
+                    failure_details: null,
+                    resolution_status: 'not_required' as const,
+                    scheduled_at: null,
+                    has_proof: false
+                };
+                setActiveMission(current => current?.id === orderId ? { ...current, deliveryAttempt: attempt } : current);
+                setMissions(current => current.map(mission => mission.id === orderId ? { ...mission, deliveryAttempt: attempt } : mission));
+            }
             setArrivalMessage(result.alreadySent
-                ? 'The customer already has an active handover code on WhatsApp.'
-                : 'Arrival and a fresh four-digit handover code were sent to the customer’s WhatsApp.');
+                ? `Attempt ${result.attemptNumber || ''} recorded. The customer already has an active handover code on WhatsApp.`
+                : `Attempt ${result.attemptNumber || ''} recorded. Arrival and a fresh four-digit handover code were sent to WhatsApp.`);
         } catch (error) {
             setArrivalMessage(error instanceof Error ? error.message : 'Customer arrival message could not be sent.');
         } finally {
@@ -456,11 +489,29 @@ function RiderDashboardContent() {
                 body: JSON.stringify({ orderId, issue: issueType, details: issueDetails }),
                 cache: 'no-store'
             });
-            const result = await response.json() as { recorded?: boolean; error?: string };
+            const result = await response.json() as { recorded?: boolean; attemptId?: number | null; attemptNumber?: number | null; attemptArrivedAt?: string | null; warning?: string; error?: string };
             if (!response.ok || !result.recorded) throw new Error(result.error || 'Delivery issue could not be recorded.');
-            setIssueMessage(['no_valid_id', 'underage_customer', 'intoxicated_customer', 'customer_refused'].includes(issueType)
+            const attempt = {
+                id: result.attemptId || 0,
+                attempt_number: result.attemptNumber || 1,
+                status: 'failed' as const,
+                arrived_at: result.attemptArrivedAt || new Date().toISOString(),
+                completed_at: new Date().toISOString(),
+                failure_reason: issueType,
+                failure_details: issueDetails || null,
+                resolution_status: 'open' as const,
+                scheduled_at: null,
+                has_proof: false
+            };
+            setActiveMission(current => current?.id === orderId ? { ...current, deliveryAttempt: attempt } : current);
+            setMissions(current => current.map(mission => mission.id === orderId ? { ...mission, deliveryAttempt: attempt } : mission));
+            setCustomerIdVerified(false);
+            setHandoverCode('');
+            setHandoverMessage(null);
+            const text = ['no_valid_id', 'underage_customer', 'intoxicated_customer', 'customer_refused'].includes(issueType)
                 ? 'Safety issue recorded. Do not hand over; dispatch review is required.'
-                : 'Issue recorded for dispatch review.');
+                : 'Issue recorded for dispatch review.';
+            setIssueMessage([text, result.warning].filter(Boolean).join(' '));
             setIssueType('');
             setIssueDetails('');
         } catch (error) {
@@ -470,11 +521,44 @@ function RiderDashboardContent() {
         }
     }, [issueDetails, issueType, sessionToken]);
 
+    const uploadDeliveryProof = useCallback(async (orderId: number) => {
+        if (!sessionToken || !deliveryProofFile) return;
+        setDeliveryProofBusy(true);
+        setDeliveryProofMessage(null);
+        try {
+            const form = new FormData();
+            form.set('orderId', String(orderId));
+            form.set('proof', deliveryProofFile);
+            const response = await fetch('/api/rider/delivery-proof', {
+                method: 'POST',
+                headers: riderAuthHeaders(sessionToken),
+                body: form,
+                cache: 'no-store'
+            });
+            const result = await response.json() as { uploaded?: boolean; warning?: string; error?: string };
+            if (!response.ok || !result.uploaded) throw new Error(result.error || 'Delivery proof could not be uploaded.');
+            setActiveMission(current => current?.id === orderId && current.deliveryAttempt
+                ? { ...current, deliveryAttempt: { ...current.deliveryAttempt, has_proof: true } }
+                : current);
+            setMissions(current => current.map(mission => mission.id === orderId && mission.deliveryAttempt
+                ? { ...mission, deliveryAttempt: { ...mission.deliveryAttempt, has_proof: true } }
+                : mission));
+            setDeliveryProofFile(null);
+            setDeliveryProofMessage(result.warning || 'Photo uploaded to the private operations record.');
+        } catch (error) {
+            setDeliveryProofMessage(error instanceof Error ? error.message : 'Delivery proof could not be uploaded.');
+        } finally {
+            setDeliveryProofBusy(false);
+        }
+    }, [deliveryProofFile, sessionToken]);
+
     useEffect(() => {
         setCustomerIdVerified(false);
         setHandoverCode('');
         setHandoverMessage(null);
         setArrivalMessage(null);
+        setDeliveryProofFile(null);
+        setDeliveryProofMessage(null);
     }, [activeMission?.id]);
 
     useEffect(() => {
@@ -821,7 +905,9 @@ function RiderDashboardContent() {
                     longitude: number | null;
                     delivery_address?: string | null;
                     delivery_area?: string | null;
+                    delivery_building?: string | null;
                     delivery_landmark?: string | null;
+                    delivery_instructions?: string | null;
                     rider_pickup_arrived_at?: string | null;
                     rider_handover_verified_at?: string | null;
                     items: Array<{ id: number; name: string; quantity: number }>;
@@ -896,7 +982,9 @@ function RiderDashboardContent() {
                 longitude: order.longitude ?? undefined,
                 delivery_address: order.delivery_address,
                 delivery_area: order.delivery_area,
+                delivery_building: order.delivery_building,
                 delivery_landmark: order.delivery_landmark,
+                delivery_instructions: order.delivery_instructions,
                 rider_pickup_arrived_at: order.rider_pickup_arrived_at,
                 rider_handover_verified_at: order.rider_handover_verified_at,
                 items: order.items,
@@ -1257,7 +1345,7 @@ function RiderDashboardContent() {
                                             <PhoneCall className="h-4 w-4" /> Call customer
                                         </a>
                                     )}
-                                    {activeMission.latitude && activeMission.longitude && (
+                                    {deliveryDestination && (
                                         <a href={`https://www.google.com/maps/dir/?api=1&destination=${activeMission.latitude},${activeMission.longitude}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs font-bold text-white/80 hover:bg-white/5">
                                             <Navigation className="h-4 w-4" /> Navigate
                                         </a>
@@ -1268,6 +1356,27 @@ function RiderDashboardContent() {
                                         </Button>
                                     )}
                                 </div>
+                                {isAssignedMission && (
+                                    <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
+                                        <h2 className="text-xs font-black uppercase tracking-[0.18em] text-white/60">Drop-off details</h2>
+                                        <p className="mt-2 text-sm font-semibold text-white/90">
+                                            {[
+                                                activeMission.delivery_address,
+                                                activeMission.delivery_building,
+                                                activeMission.delivery_area,
+                                                activeMission.delivery_landmark ? `Near ${activeMission.delivery_landmark}` : null
+                                            ].filter(Boolean).join(' · ') || 'No written address provided'}
+                                        </p>
+                                        {activeMission.delivery_instructions && (
+                                            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-amber-100">
+                                                <span className="font-bold">Customer instructions: </span>{activeMission.delivery_instructions}
+                                            </p>
+                                        )}
+                                        {!deliveryDestination && (
+                                            <p className="mt-2 text-xs text-amber-200">No map pin is available. Call the customer or ask dispatch to confirm the location before leaving.</p>
+                                        )}
+                                    </div>
+                                )}
                                 {merchantGroups.length > 0 ? (
                                     <div className="mt-6 space-y-3">
                                         <h2 className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-white/60"><Store className="h-4 w-4" /> Merchant pickups</h2>
@@ -1309,12 +1418,45 @@ function RiderDashboardContent() {
                                                 <p className="text-sm font-bold">Customer handover</p>
                                                 <p className="mt-1 text-xs text-white/50">Notify the customer, verify their one-time code, then record payment.</p>
                                             </div>
-                                            <Button type="button" onClick={() => void notifyCustomerArriving(activeMission.id)} disabled={arrivalBusy} variant="outline" className="h-10 border-white/15 bg-white/5 text-xs font-bold text-white hover:bg-white/10">
+                                            <Button type="button" onClick={() => void notifyCustomerArriving(activeMission.id)} disabled={arrivalBusy || (activeMission.deliveryAttempt?.status === 'failed' && activeMission.deliveryAttempt.resolution_status === 'open') || Boolean(activeMission.deliveryAttempt?.resolution_status === 'rescheduled' && activeMission.deliveryAttempt.scheduled_at && new Date(activeMission.deliveryAttempt.scheduled_at).getTime() > Date.now())} variant="outline" className="h-10 border-white/15 bg-white/5 text-xs font-bold text-white hover:bg-white/10">
                                                 {arrivalBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Bell className="mr-2 h-4 w-4" />} I&apos;m outside
                                             </Button>
                                         </div>
+                                        {activeMission.deliveryAttempt?.status === 'failed' && activeMission.deliveryAttempt.resolution_status === 'open' && (
+                                            <p role="alert" className="rounded-lg border border-rose-300/20 bg-rose-300/5 p-3 text-xs font-bold text-rose-200">
+                                                Attempt #{activeMission.deliveryAttempt.attempt_number} is with dispatch for review. Do not retry or hand over until it is resolved.
+                                            </p>
+                                        )}
+                                        {activeMission.deliveryAttempt?.resolution_status === 'rescheduled' && activeMission.deliveryAttempt.scheduled_at && (
+                                            <p role="status" className="rounded-lg border border-sky-300/20 bg-sky-300/5 p-3 text-xs font-bold text-sky-100">
+                                                Next attempt scheduled for {new Date(activeMission.deliveryAttempt.scheduled_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.
+                                            </p>
+                                        )}
                                         {arrivalMessage && <p role="status" className="text-xs text-white/65">{arrivalMessage}</p>}
                                         {handoverMessage && <p role="status" className="text-xs text-white/65">{handoverMessage}</p>}
+                                        {activeMission.deliveryAttempt?.status === 'in_progress' && (
+                                            <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
+                                                <p className="text-xs font-bold text-white/80">
+                                                    Delivery attempt #{activeMission.deliveryAttempt.attempt_number} · started {new Date(activeMission.deliveryAttempt.arrived_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                </p>
+                                                <label className="block text-[10px] leading-4 text-white/55">
+                                                    Optional package/drop-off photo for operations only. Do not include a person or ID document.
+                                                    <input
+                                                        type="file"
+                                                        accept="image/jpeg,image/png,image/webp"
+                                                        onChange={event => setDeliveryProofFile(event.target.files?.[0] || null)}
+                                                        className="mt-2 block w-full text-xs text-white/70 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-white"
+                                                        aria-label="Choose a delivery proof photo"
+                                                    />
+                                                </label>
+                                                <Button type="button" onClick={() => void uploadDeliveryProof(activeMission.id)} disabled={!deliveryProofFile || deliveryProofBusy} variant="outline" className="h-9 border-white/15 bg-white/5 px-3 text-[10px] font-bold text-white">
+                                                    {deliveryProofBusy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-2 h-3.5 w-3.5" />}
+                                                    {activeMission.deliveryAttempt.has_proof ? 'Replace proof photo' : 'Upload proof photo'}
+                                                </Button>
+                                                {activeMission.deliveryAttempt.has_proof && <p className="text-[10px] font-bold text-emerald-200">Private proof photo saved for operations.</p>}
+                                                {deliveryProofMessage && <p role="status" className="text-[10px] text-white/65">{deliveryProofMessage}</p>}
+                                            </div>
+                                        )}
                                         {!activeMission.rider_handover_verified_at ? (
                                             <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                                                 <Input value={handoverCode} onChange={event => setHandoverCode(event.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="one-time-code" maxLength={4} placeholder="Customer’s 4-digit code" aria-label="Customer's four-digit handover code" className="h-12 border-white/10 bg-black/30 text-center text-lg font-black tracking-[0.4em] text-white placeholder:text-white/25" />
@@ -1381,7 +1523,7 @@ function RiderDashboardContent() {
                                     </Button>
                                 )}
                                 {activeMission.status === 'Out for Delivery' && (
-                                    <Button onClick={() => void handleAdvanceMission(activeMission.id)} disabled={loading || !customerIdVerified || !activeMission.rider_handover_verified_at || paymentStatus !== 'paid'} className="mt-4 h-14 w-full rounded-xl text-sm font-black uppercase tracking-widest" style={{ backgroundColor: accentColor, color: '#08100c' }}>
+                                    <Button onClick={() => void handleAdvanceMission(activeMission.id)} disabled={loading || !customerIdVerified || !activeMission.rider_handover_verified_at || paymentStatus !== 'paid' || activeMission.deliveryAttempt?.status !== 'in_progress'} className="mt-4 h-14 w-full rounded-xl text-sm font-black uppercase tracking-widest" style={{ backgroundColor: accentColor, color: '#08100c' }}>
                                         {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />} Complete secure handover
                                     </Button>
                                 )}

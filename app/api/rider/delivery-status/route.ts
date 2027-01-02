@@ -9,13 +9,6 @@ const allowedTransitions: Record<string, string> = {
   'Picked Up': 'Out for Delivery',
   'Out for Delivery': 'Delivered'
 };
-const handoverBlockingIssues = [
-  'Issue reported: No valid ID',
-  'Issue reported: Possible underage customer',
-  'Issue reported: Customer appears intoxicated',
-  'Issue reported: Customer refused handover'
-];
-
 async function recordMerchantDeliveryAndRewards(
   database: SupabaseClient,
   orderId: number,
@@ -180,24 +173,27 @@ export async function POST(request: Request) {
   if (nextStatus === 'Picked Up' && !order.rider_pickup_arrived_at) {
     return NextResponse.json({ error: 'Record arrival at the merchant before confirming pickup.' }, { status: 409 });
   }
-  if (nextStatus === 'Delivered' && order.status !== 'Delivered') {
-    const { data: handoverIssue, error: issueError } = await database.from('delivery_events')
-      .select('id')
+  if (nextStatus === 'Out for Delivery') {
+    const { data: latestAttempt, error: attemptError } = await database.from('delivery_attempts')
+      .select('resolution_status,scheduled_at')
       .eq('order_id', orderId)
-      .in('to_status', handoverBlockingIssues)
+      .order('attempt_number', { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (issueError) {
-      console.error('[RiderDelivery] Could not verify handover issues:', issueError);
-      return NextResponse.json({ error: 'Handover safety issues could not be verified.' }, { status: 503 });
-    }
-    if (handoverIssue) {
+    if (attemptError) {
+      console.error('[RiderDelivery] Could not verify a rescheduled attempt:', attemptError);
       return NextResponse.json({
-        error: 'Handover is blocked because an ID, age, intoxication, or refusal issue was reported. Contact dispatch for review.'
-      }, { status: 409 });
+        error: /delivery_attempts|schema cache/i.test(attemptError.message)
+          ? 'Delivery attempt tracking is not installed. Apply supabase/DELIVERY_ATTEMPTS_AND_RESOLUTION_MIGRATION.sql.'
+          : 'The scheduled delivery window could not be verified.'
+      }, { status: 503 });
+    }
+    if (latestAttempt?.resolution_status === 'rescheduled'
+      && latestAttempt.scheduled_at
+      && new Date(latestAttempt.scheduled_at).getTime() > Date.now()) {
+      return NextResponse.json({ error: 'Wait until the admin-selected delivery time before starting this delivery.' }, { status: 409 });
     }
   }
-
   let checkedItemIds: number[] = [];
   if (nextStatus === 'Picked Up') {
     if (!Array.isArray(body.checkedItemIds)
@@ -233,11 +229,13 @@ export async function POST(request: Request) {
     });
   if (transitionError) {
     console.error('[RiderDelivery] Could not advance delivery:', transitionError);
-    const conflict = /cannot advance|not assigned|invalid delivery status|handover|payment|customer ID|safety issue|blocked/i.test(transitionError.message);
+    const conflict = /cannot advance|not assigned|invalid delivery status|handover|payment|customer ID|safety issue|blocked|delivery attempt|dispatch must resolve/i.test(transitionError.message);
     return NextResponse.json({
       error: conflict
         ? 'Delivery status, secure handover, or payment changed. Refresh the mission and confirm everything again.'
-        : /complete_rider_delivery/i.test(transitionError.message)
+        : /complete_rider_delivery|delivery_attempts/i.test(transitionError.message)
+          ? 'Delivery attempt tracking is not installed. Apply supabase/DELIVERY_ATTEMPTS_AND_RESOLUTION_MIGRATION.sql after the rider safety migrations.'
+          : /complete_rider_delivery/i.test(transitionError.message)
           ? 'Delivery completion is not installed. Apply supabase/RIDER_DOORSTEP_PAYMENT_MIGRATION.sql after the rider safety migrations.'
           : /advance_rider_delivery|schema cache/i.test(transitionError.message)
           ? 'Delivery safety migration is missing. Run supabase/RIDER_DELIVERY_SAFETY_MIGRATION.sql after the delivery and dispatch migrations.'

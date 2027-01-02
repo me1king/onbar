@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Polygon, Tooltip, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Button } from '@/components/ui/button';
-import { MapPin, Navigation, CheckCircle2, Loader2, X } from 'lucide-react';
+import { MapPin, Navigation, CheckCircle2, Loader2, Search, X } from 'lucide-react';
 import { getCartoVoyagerTileUrl } from '@/lib/cartoMaps';
 import { DeliveryArea, findDeliveryZones, getDeliveryAreaColor } from '@/lib/deliveryAreas';
 
@@ -27,6 +27,13 @@ interface LocationPickerProps {
     deliveryAreas?: DeliveryArea[];
     onConfirm: (lat: number, lng: number) => void;
     onClose: () => void;
+}
+
+interface PlaceSearchResult {
+    place_id: number;
+    lat: string;
+    lon: string;
+    display_name: string;
 }
 
 function MapEvents({ onLocationSelect }: { onLocationSelect: (lat: number, lng: number) => void }) {
@@ -56,7 +63,67 @@ export default function LocationPicker({ initialLat, initialLng, autoDetect = fa
     );
     const [detecting, setDetecting] = useState(false);
     const [locationMessage, setLocationMessage] = useState<string | null>(null);
+    const [placeQuery, setPlaceQuery] = useState('');
+    const [placeResults, setPlaceResults] = useState<PlaceSearchResult[]>([]);
+    const [searchingPlaces, setSearchingPlaces] = useState(false);
+    const lastPlaceSearchAt = useRef(0);
     const matchingZones = findDeliveryZones(pos[0], pos[1], deliveryAreas);
+
+    const searchPlaces = async () => {
+        const query = placeQuery.trim();
+        if (query.length < 3) {
+            setLocationMessage('Enter a public place, estate, or landmark with at least 3 characters.');
+            return;
+        }
+        const wait = 1100 - (Date.now() - lastPlaceSearchAt.current);
+        if (wait > 0) {
+            setLocationMessage('Please wait a moment before searching again.');
+            return;
+        }
+
+        lastPlaceSearchAt.current = Date.now();
+        setSearchingPlaces(true);
+        setPlaceResults([]);
+        setLocationMessage(null);
+        try {
+            const url = new URL('https://nominatim.openstreetmap.org/search');
+            url.searchParams.set('format', 'jsonv2');
+            url.searchParams.set('limit', '5');
+            url.searchParams.set('countrycodes', 'ke');
+            url.searchParams.set('q', query);
+            url.searchParams.set('accept-language', 'en');
+            const response = await fetch(url, {
+                headers: { Accept: 'application/json' },
+                signal: AbortSignal.timeout(10000)
+            });
+            if (!response.ok) throw new Error('Place search is temporarily unavailable. Try again or move the pin manually.');
+            const found = await response.json() as PlaceSearchResult[];
+            if (!Array.isArray(found) || found.length === 0) {
+                setLocationMessage('No matching places found. Try a nearby public landmark or place the pin manually.');
+                return;
+            }
+            setPlaceResults(found);
+            setLocationMessage('Choose a matching place, then check the pin on the map.');
+        } catch (error) {
+            setLocationMessage(error instanceof Error ? error.message : 'Place search failed. You can still place the pin manually.');
+        } finally {
+            setSearchingPlaces(false);
+        }
+    };
+
+    const selectPlace = (result: PlaceSearchResult) => {
+        const latitude = Number(result.lat);
+        const longitude = Number(result.lon);
+        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
+            || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+            setLocationMessage('That search result has no usable map pin. Choose another place or move the pin manually.');
+            return;
+        }
+        setPos([latitude, longitude]);
+        setPlaceQuery(result.display_name);
+        setPlaceResults([]);
+        setLocationMessage('Place found. Verify the exact drop-off point on the map before confirming.');
+    };
 
     useEffect(() => {
         fixLeafletIcons();
@@ -196,6 +263,59 @@ export default function LocationPicker({ initialLat, initialLng, autoDetect = fa
                             <p className="text-slate-600 text-xs leading-relaxed mt-2">
                                 We only request device location when you tap the button. If you confirm a pin, it is saved to your profile for delivery planning and shown to authorized store admins only as an approximate grouped area. You can also place the pin manually.
                             </p>
+                        </div>
+
+                        <div className="space-y-2 border-t border-slate-50 pt-4 sm:pt-6">
+                            <label htmlFor="delivery-place-search" className="text-[10px] font-bold text-slate-700">
+                                Search a public place or landmark
+                            </label>
+                            <div className="flex gap-2">
+                                <input
+                                    id="delivery-place-search"
+                                    value={placeQuery}
+                                    onChange={event => {
+                                        setPlaceQuery(event.target.value);
+                                        setPlaceResults([]);
+                                    }}
+                                    onKeyDown={event => {
+                                        if (event.key === 'Enter') {
+                                            event.preventDefault();
+                                            void searchPlaces();
+                                        }
+                                    }}
+                                    maxLength={200}
+                                    placeholder="Estate, public building, landmark"
+                                    className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-xs text-slate-900 outline-none focus:border-primary"
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => void searchPlaces()}
+                                    disabled={searchingPlaces}
+                                    aria-label="Search public places"
+                                    className="h-10 shrink-0 rounded-xl px-3"
+                                >
+                                    {searchingPlaces ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                                </Button>
+                            </div>
+                            <p className="text-[9px] leading-4 text-slate-500">
+                                Search is sent to OpenStreetMap. Use a public place only; apartment numbers, gate codes, phone numbers, and delivery instructions stay private and should not be searched.
+                            </p>
+                            {placeResults.length > 0 && (
+                                <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                                    {placeResults.map(result => (
+                                        <button
+                                            type="button"
+                                            key={result.place_id}
+                                            onClick={() => selectPlace(result)}
+                                            className="flex w-full items-start gap-2 border-b border-slate-100 px-3 py-2.5 text-left text-[10px] text-slate-700 last:border-0 hover:bg-emerald-50"
+                                        >
+                                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                                            <span>{result.display_name}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-2 sm:grid-cols-1 gap-4 pt-4 sm:pt-6 border-t border-slate-50">

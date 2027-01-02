@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { verifyRiderSession } from '@/lib/riderSession.server';
+import { sendCustomerDeliveryAlert } from '@/lib/customerDeliveryAlerts.server';
 
 export const dynamic = 'force-dynamic';
 
 const issueLabels: Record<string, string> = {
+  merchant_unavailable: 'Merchant unavailable',
   no_valid_id: 'No valid ID',
   underage_customer: 'Possible underage customer',
   intoxicated_customer: 'Customer appears intoxicated',
@@ -66,21 +68,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Issues can only be reported on an active delivery.' }, { status: 409 });
   }
 
-  const { error: eventError } = await database.from('delivery_events').insert({
-    order_id: orderId,
-    from_status: order.status,
-    to_status: `Issue reported: ${issueLabels[issue]}`,
-    actor_type: 'rider',
-    actor_id: session.phone,
-    metadata: { issue, label: issueLabels[issue], details: details || null }
+  const { data: attempt, error: attemptError } = await database.rpc('fail_rider_delivery_attempt', {
+    p_order_id: orderId,
+    p_rider_phone: session.phone,
+    p_issue: issue,
+    p_label: issueLabels[issue],
+    p_details: details
   });
-  if (eventError) {
-    console.error('[RiderIssue] Could not save delivery issue:', eventError);
+  if (attemptError) {
+    console.error('[RiderIssue] Could not save delivery attempt issue:', attemptError);
+    const conflict = /not assigned|active delivery|previous failed|different rider|rescheduled delivery window/i.test(attemptError.message);
     return NextResponse.json({
-      error: /delivery_events|schema cache/i.test(eventError.message)
-        ? 'Delivery issue audit is not installed. Apply supabase/DELIVERY_ENGINE_AND_BUZZ_MIGRATION.sql.'
-        : 'The delivery issue could not be recorded.'
-    }, { status: 503 });
+      error: /fail_rider_delivery_attempt|delivery_attempts|schema cache/i.test(attemptError.message)
+        ? 'Delivery attempt tracking is not installed. Apply supabase/DELIVERY_ATTEMPTS_AND_RESOLUTION_MIGRATION.sql.'
+        : conflict
+          ? attemptError.message
+          : 'The delivery issue could not be recorded.'
+    }, { status: conflict ? 409 : 503 });
   }
-  return NextResponse.json({ recorded: true }, { headers: { 'Cache-Control': 'no-store' } });
+  const notificationWarning = await sendCustomerDeliveryAlert(
+    request.url,
+    orderId,
+    'Delivery Issue',
+    typeof attempt?.attempt_id === 'number' ? `attempt-${attempt.attempt_id}` : undefined
+  );
+  return NextResponse.json({
+    recorded: true,
+    attemptId: typeof attempt?.attempt_id === 'number' ? attempt.attempt_id : null,
+    attemptNumber: typeof attempt?.attempt_number === 'number' ? attempt.attempt_number : null,
+    attemptArrivedAt: typeof attempt?.arrived_at === 'string' ? attempt.arrived_at : null,
+    ...(notificationWarning ? { warning: notificationWarning } : {})
+  }, { headers: { 'Cache-Control': 'no-store' } });
 }

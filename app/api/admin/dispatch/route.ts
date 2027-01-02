@@ -16,11 +16,17 @@ type Order = {
   payment_method: string | null;
   payment_verified_at: string | null;
   customer_name: string;
+  customer_phone: string | null;
   customer_email: string | null;
   total_price: number | string;
   checkout_request_id: string | null;
   latitude: number | string | null;
   longitude: number | string | null;
+  delivery_address: string | null;
+  delivery_area: string | null;
+  delivery_building: string | null;
+  delivery_landmark: string | null;
+  delivery_instructions: string | null;
   note: string | null;
   created_at: string;
   rider_name: string | null;
@@ -619,7 +625,7 @@ async function getRiderVerificationUrl(database: SupabaseClient, value: unknown,
 async function loadDispatchData(database: SupabaseClient, includeSensitiveRiderData: boolean) {
   const [ordersResult, ridersResult, loadResult, decisionResult, directoryRidersResult, zonesResult] = await Promise.all([
     database.from('orders')
-      .select('id, status, payment_method, payment_verified_at, checkout_request_id, customer_name, customer_email, total_price, latitude, longitude, note, created_at, rider_name, rider_phone')
+      .select('id, status, payment_method, payment_verified_at, checkout_request_id, customer_name, customer_phone, customer_email, total_price, latitude, longitude, delivery_address, delivery_area, delivery_building, delivery_landmark, delivery_instructions, note, created_at, rider_name, rider_phone')
       .in('status', ['Paid', 'Confirmed'])
       .in('payment_method', ['Paystack', 'PayHero', 'COD'])
       .is('rider_phone', null)

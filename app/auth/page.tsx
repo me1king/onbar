@@ -10,8 +10,15 @@ function getSafeReturnPath(value: string | string[] | undefined) {
   if (!candidate?.startsWith('/') || candidate.startsWith('//')) return undefined;
   try {
     const target = new URL(candidate, 'https://onlinebar.invalid');
+    const trackOrderIds = target.searchParams.getAll('id');
+    const trackOrderId = trackOrderIds[0] || '';
+    const isTrackReturn = target.pathname === '/track'
+      && [...target.searchParams.keys()].every(key => key === 'id')
+      && trackOrderIds.length === 1
+      && /^[1-9]\d*$/.test(trackOrderId)
+      && Number.isSafeInteger(Number(trackOrderId));
     if (target.origin !== 'https://onlinebar.invalid'
-      || !['/merchant/onboarding', '/shop'].includes(target.pathname)) return undefined;
+      || (!['/merchant/onboarding', '/shop'].includes(target.pathname) && !isTrackReturn)) return undefined;
     return `${target.pathname}${target.search}${target.hash}`;
   } catch {
     return undefined;

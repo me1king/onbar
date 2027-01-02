@@ -1,4 +1,16 @@
-export const CUSTOMER_NOTIFICATION_STATUSES = ['Pending', 'Confirmed', 'Payment Failed', 'Paid', 'Dispatched', 'Picked Up', 'Out for Delivery', 'Delivered'] as const;
+export const CUSTOMER_NOTIFICATION_STATUSES = [
+  'Pending',
+  'Confirmed',
+  'Payment Failed',
+  'Paid',
+  'Dispatched',
+  'Picked Up',
+  'Out for Delivery',
+  'Delivered',
+  'Delivery Delayed',
+  'Delivery Issue',
+  'Delivery Rescheduled'
+] as const;
 export type CustomerNotificationStatus = typeof CUSTOMER_NOTIFICATION_STATUSES[number];
 
 export const CUSTOMER_NOTIFICATION_CHANNELS = ['email', 'whatsapp', 'sms', 'push'] as const;
@@ -64,6 +76,21 @@ const DEFAULT_EMAIL_DESIGNS: Record<CustomerNotificationStatus, Pick<CustomerNot
     emailHeadline: 'Delivered. Enjoy every moment.',
     emailButtonLabel: 'View order details',
     emailAccentColor: '#00a884'
+  },
+  'Delivery Delayed': {
+    emailHeadline: 'Your delivery is taking longer',
+    emailButtonLabel: 'Track my delivery',
+    emailAccentColor: '#d97706'
+  },
+  'Delivery Issue': {
+    emailHeadline: 'We are checking your delivery',
+    emailButtonLabel: 'Track my delivery',
+    emailAccentColor: '#e11d48'
+  },
+  'Delivery Rescheduled': {
+    emailHeadline: 'Your delivery plan was updated',
+    emailButtonLabel: 'View delivery update',
+    emailAccentColor: '#2563eb'
   }
 };
 
@@ -131,6 +158,30 @@ export const DEFAULT_CUSTOMER_NOTIFICATION_CONFIG: CustomerNotificationConfig = 
     message: 'Hi {name}, order #{orderId} has been delivered. Receipt: {total} paid via {payment_method}. Payment reference: {payment_receipt}. We hope you enjoy your order!',
     smsMessage: 'Hi {name}, order #{orderId} has been delivered. Receipt: {total} via {payment_method}. Ref: {payment_receipt}.',
     ...DEFAULT_EMAIL_DESIGNS.Delivered
+  },
+  'Delivery Delayed': {
+    enabled: true,
+    channels: ['email', 'sms', 'whatsapp', 'push'],
+    subject: 'An update about delivery for order #{orderId}',
+    message: 'Hi {name}, delivery of order #{orderId} is taking longer than expected. We are checking with the rider. Track your delivery: {trackingUrl}',
+    smsMessage: 'Order #{orderId} is taking longer than expected. We are checking with the rider. Track: {trackingUrl}',
+    ...DEFAULT_EMAIL_DESIGNS['Delivery Delayed']
+  },
+  'Delivery Issue': {
+    enabled: true,
+    channels: ['email', 'sms', 'whatsapp', 'push'],
+    subject: 'We are reviewing delivery for order #{orderId}',
+    message: 'Hi {name}, the rider reported an issue while attempting delivery of order #{orderId}. Dispatch is reviewing it and will update you. Track your order: {trackingUrl}',
+    smsMessage: 'Rider reported an issue with delivery of order #{orderId}. Dispatch is reviewing it. Track: {trackingUrl}',
+    ...DEFAULT_EMAIL_DESIGNS['Delivery Issue']
+  },
+  'Delivery Rescheduled': {
+    enabled: true,
+    channels: ['email', 'sms', 'whatsapp', 'push'],
+    subject: 'Delivery plan updated for order #{orderId}',
+    message: 'Hi {name}, another delivery attempt for order #{orderId} has been scheduled. View the latest delivery details here: {trackingUrl}',
+    smsMessage: 'Another delivery attempt for order #{orderId} has been scheduled. Details: {trackingUrl}',
+    ...DEFAULT_EMAIL_DESIGNS['Delivery Rescheduled']
   }
 };
 

@@ -37,7 +37,7 @@ async function loadTrackingOrder(orderId: number) {
 
   const { data: order, error } = await database
     .from('orders')
-    .select('id, status, customer_name, customer_phone, total_price, created_at, payment_method, delivery_area, rider_name, rider_phone, delivery_eta_minutes, delivery_eta_updated_at, delivered_at, latitude, longitude')
+    .select('id, status, customer_name, customer_phone, total_price, created_at, payment_method, delivery_address, delivery_area, delivery_building, delivery_landmark, delivery_instructions, rider_name, rider_phone, delivery_eta_minutes, delivery_eta_updated_at, delivered_at, latitude, longitude')
     .eq('id', orderId)
     .maybeSingle();
   if (error) {
@@ -45,6 +45,17 @@ async function loadTrackingOrder(orderId: number) {
     return { response: NextResponse.json({ error: 'Delivery tracking could not be loaded.' }, { status: 503 }) };
   }
   if (!order) return { response: NextResponse.json({ error: 'Order or contact details did not match.' }, { status: 404 }) };
+
+  const { data: latestAttempt, error: attemptError } = await database.from('delivery_attempts')
+    .select('attempt_number,resolution_status,scheduled_at')
+    .eq('order_id', orderId)
+    .order('attempt_number', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (attemptError) console.error('[DeliveryTracking] Could not load the current delivery schedule:', attemptError);
+  const attemptScheduleWarning = attemptError
+    ? 'Scheduled retry information is temporarily unavailable.'
+    : null;
 
   let riderLocation: { latitude: number; longitude: number; updatedAt: string } | null = null;
   let riderLocationMessage: string | null = null;
@@ -137,9 +148,17 @@ async function loadTrackingOrder(orderId: number) {
       total_price: order.total_price,
       created_at: order.created_at,
       payment_method: order.payment_method,
+      delivery_address: order.delivery_address,
       delivery_area: order.delivery_area,
+      delivery_building: order.delivery_building,
+      delivery_landmark: order.delivery_landmark,
+      delivery_instructions: order.delivery_instructions,
       delivery_eta_minutes: order.delivery_eta_minutes,
       delivery_eta_updated_at: order.delivery_eta_updated_at,
+      next_attempt_scheduled_at: latestAttempt?.resolution_status === 'rescheduled'
+        ? latestAttempt.scheduled_at
+        : null,
+      attempt_schedule_warning: attemptScheduleWarning,
       delivered_at: order.delivered_at,
       rider_name: order.status === 'Dispatched' || order.status === 'Picked Up' || order.status === 'Out for Delivery'
         ? order.rider_name

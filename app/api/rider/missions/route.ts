@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
   const [ordersResult, walletResult] = await Promise.all([
     database.from('orders')
-      .select('id, customer_name, customer_phone, customer_email, status, total_price, payment_method, payment_verified_at, note, created_at, latitude, longitude, delivery_address, delivery_area, delivery_landmark, rider_offer_status, rider_offer_expires_at, rider_pickup_arrived_at, rider_handover_verified_at')
+      .select('id, customer_name, customer_phone, customer_email, status, total_price, payment_method, payment_verified_at, note, created_at, latitude, longitude, delivery_address, delivery_area, delivery_building, delivery_landmark, delivery_instructions, rider_offer_status, rider_offer_expires_at, rider_pickup_arrived_at, rider_handover_verified_at')
       .eq('rider_phone', session.phone)
       .order('created_at', { ascending: false }),
     database.from('rider_wallets')
@@ -43,6 +43,11 @@ export async function GET(request: Request) {
 
   if (ordersResult.error || walletResult.error) {
     console.error('[RiderMissions] Could not load rider missions or wallet:', ordersResult.error || walletResult.error);
+    if (/delivery_building|delivery_instructions/i.test((ordersResult.error || walletResult.error)?.message || '')) {
+      return NextResponse.json({
+        error: 'Delivery directions are not installed. Apply supabase/DELIVERY_ENGINE_AND_BUZZ_MIGRATION.sql.'
+      }, { status: 503 });
+    }
     if (/rider_handover_verified_at|schema cache/i.test((ordersResult.error || walletResult.error)?.message || '')) {
       return NextResponse.json({
         error: 'Secure doorstep handover is not installed. Apply supabase/RIDER_DOORSTEP_PAYMENT_MIGRATION.sql.'
@@ -57,6 +62,27 @@ export async function GET(request: Request) {
   }
 
   const orderIds = (ordersResult.data || []).map(order => order.id);
+  const attemptsResult = orderIds.length
+    ? await database.from('delivery_attempts')
+      .select('id,order_id,rider_phone,attempt_number,status,arrived_at,completed_at,failure_reason,failure_details,resolution_status,scheduled_at,proof_path')
+      .in('order_id', orderIds)
+      .eq('rider_phone', session.phone)
+      .order('attempt_number', { ascending: false })
+    : { data: [], error: null };
+  if (attemptsResult.error) {
+    console.error('[RiderMissions] Could not load delivery attempts:', attemptsResult.error);
+    return NextResponse.json({
+      error: /delivery_attempts|schema cache/i.test(attemptsResult.error.message)
+        ? 'Delivery attempt tracking is not installed. Apply supabase/DELIVERY_ATTEMPTS_AND_RESOLUTION_MIGRATION.sql.'
+        : 'Delivery attempt history could not be loaded.'
+    }, { status: 503 });
+  }
+  const latestAttemptByOrder = new Map<number, (typeof attemptsResult.data)[number]>();
+  for (const attempt of attemptsResult.data || []) {
+    if (!latestAttemptByOrder.has(Number(attempt.order_id))) {
+      latestAttemptByOrder.set(Number(attempt.order_id), attempt);
+    }
+  }
   const itemResult = orderIds.length
     ? await database.from('order_items')
       .select('id, order_id, quantity, product:products(name), trace:merchant_order_item_trace(quantity, batch:merchant_product_batches(application:merchant_applications(id, business_name, phone)))')
@@ -125,6 +151,22 @@ export async function GET(request: Request) {
   return NextResponse.json({
     missions: (ordersResult.data || []).map(order => ({
       ...order,
+      deliveryAttempt: (() => {
+        const attempt = latestAttemptByOrder.get(Number(order.id));
+        if (!attempt) return null;
+        return {
+          id: attempt.id,
+          attempt_number: attempt.attempt_number,
+          status: attempt.status,
+          arrived_at: attempt.arrived_at,
+          completed_at: attempt.completed_at,
+          failure_reason: attempt.failure_reason,
+          failure_details: attempt.failure_details,
+          resolution_status: attempt.resolution_status,
+          scheduled_at: attempt.scheduled_at,
+          has_proof: Boolean(attempt.proof_path)
+        };
+      })(),
       items: itemsByOrder.get(order.id) || [],
       merchants: Array.from(merchantsByOrder.get(order.id)?.values() || [])
     })),

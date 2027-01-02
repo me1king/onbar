@@ -19,7 +19,7 @@ test('distinguishes known late deliveries from records without ETA', () => {
         id: 2,
         status: 'Delivered',
         delivery_eta_minutes: null,
-        delivery_eta_updated_at: null,
+        delivery_eta_updated_at: '2026-04-20T10:00:00.000Z',
         delivered_at: '2026-04-20T10:30:00.000Z'
       }
     ]

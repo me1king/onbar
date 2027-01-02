@@ -101,6 +101,22 @@ export async function POST(request: Request) {
     }, { status: 503 });
   }
 
+  const { data: attempt, error: attemptError } = await database.rpc('start_rider_delivery_attempt', {
+    p_order_id: orderId,
+    p_rider_phone: session.phone
+  });
+  if (attemptError) {
+    console.error('[RiderArrival] Could not start delivery attempt:', attemptError);
+    const conflict = /not assigned|different rider|resolve the previous|rescheduled delivery window|out for delivery/i.test(attemptError.message);
+    return NextResponse.json({
+      error: /start_rider_delivery_attempt|delivery_attempts|schema cache/i.test(attemptError.message)
+        ? 'Delivery attempt tracking is not installed. Apply supabase/DELIVERY_ATTEMPTS_AND_RESOLUTION_MIGRATION.sql.'
+        : conflict
+          ? attemptError.message
+          : 'The delivery arrival could not be recorded.'
+    }, { status: conflict ? 409 : 503 });
+  }
+
   const handoverCode = randomInt(0, 10000).toString().padStart(4, '0');
   const codeHash = createHmac('sha256', handoverSecret)
     .update(`${orderId}:${session.phone}:${handoverCode}`)
@@ -132,7 +148,13 @@ export async function POST(request: Request) {
     const alreadySent = ['sent', 'verified', 'consumed'].includes(existing?.status || '')
       && new Date(existing?.expires_at || 0).getTime() > Date.now();
     return alreadySent
-      ? NextResponse.json({ sent: true, alreadySent: true }, { headers: { 'Cache-Control': 'no-store' } })
+      ? NextResponse.json({
+        sent: true,
+        alreadySent: true,
+        attemptId: typeof attempt?.attempt_id === 'number' ? attempt.attempt_id : null,
+        attemptNumber: typeof attempt?.attempt_number === 'number' ? attempt.attempt_number : null,
+        attemptArrivedAt: typeof attempt?.arrived_at === 'string' ? attempt.arrived_at : null
+      }, { headers: { 'Cache-Control': 'no-store' } })
       : NextResponse.json({ error: 'A handover code is already being sent. Try again shortly.' }, { status: 409 });
   }
 
@@ -192,7 +214,12 @@ export async function POST(request: Request) {
       console.error('[RiderArrival] Code was sent but arrival audit could not be updated:', arrivalAuditError);
       return NextResponse.json({ error: 'The code was sent, but the arrival audit could not be saved.' }, { status: 503 });
     }
-    return NextResponse.json({ sent: true }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({
+      sent: true,
+      attemptId: typeof attempt?.attempt_id === 'number' ? attempt.attempt_id : null,
+      attemptNumber: typeof attempt?.attempt_number === 'number' ? attempt.attempt_number : null,
+      attemptArrivedAt: typeof attempt?.arrived_at === 'string' ? attempt.arrived_at : null
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Arrival message could not be sent.';
     const { error: updateError } = await database.from('rider_handover_codes')

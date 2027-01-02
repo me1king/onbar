@@ -335,7 +335,8 @@ async function processRiderSms(job) {
   if (alertId.error) throw alertId.error;
   if (typeof alertId.data !== 'string') return;
 
-  if (!order || order.rider_phone !== job.riderPhone || order.status !== 'Dispatched') {
+  if (!order || order.rider_phone !== job.riderPhone
+    || !['Dispatched', 'Picked Up', 'Out for Delivery'].includes(order.status || '')) {
     const { error } = await database.from('rider_order_alert_log')
       .update({ status: 'stopped', error: 'The rider assignment changed before SMS delivery.' })
       .eq('id', alertId.data);
@@ -351,10 +352,13 @@ async function processRiderSms(job) {
     throw new Error(message);
   }
 
+  const smsMessage = order.status === 'Dispatched'
+    ? `Online Bar: You have been assigned delivery order #${job.orderId}. Open Rider Command: ${publicBaseUrl}/rider/dashboard?orderId=${job.orderId}`
+    : `Online Bar: Delivery order #${job.orderId} has been reassigned to you while it is in progress. Open Rider Command: ${publicBaseUrl}/rider/dashboard?orderId=${job.orderId}`;
   const form = new URLSearchParams({
     To: job.riderPhone,
     From: twilioNumber,
-    Body: `Online Bar: You have been assigned delivery order #${job.orderId}. Open Rider Command: ${publicBaseUrl}/rider/dashboard?orderId=${job.orderId}`
+    Body: smsMessage
   });
   const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`, {
     method: 'POST',
